@@ -91,8 +91,8 @@ namespace TacSim.Tests
             Assert.AreEqual("PORTS, BY FLIGHT TIME\nLOAD NOW\nFULL HOLD\nTRADE THERE", string.Join("\n", Map.Places.List.Shown.Split('\n').Take(4)));
             StringAssert.StartsWith("Aitken Highport | Orbital port over the Moon | 3 h 35 min | 44 t | 4 h 36 min | 49 t | ", Row("luna"));
             StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 4 h 08 min | 50 t | 5 h 21 min | 57 t | ", Row("stickney"));
-            // Without a flight the server says nothing of a port but its name, and the client writes none.
-            foreach (var (venue, name) in new[] { ("isidis", "Isidis Concession"), ("titan", "Ligeia Terminal"), ("deimos", "Voltaire Anchorage") }) Assert.AreEqual($"{name} | No route from here | –", Row(venue));
+            // Without a flight the server says what a port is, and no figure.
+            foreach (var (venue, name, kind) in new[] { ("isidis", "Isidis Concession", "Treaty enclave on Mars"), ("titan", "Ligeia Terminal", "Company port over Titan, Saturn"), ("deimos", "Voltaire Anchorage", "Bonded anchorage on Deimos, Mars") }) Assert.AreEqual($"{name} | No route from here | – | {kind}", Row(venue));
             Assert.AreEqual("Landing sites on Ceres | by name · the way out alone", Row("group:ceres"));
             Assert.AreEqual("Ahuna Flank | 3 min · 1 t | 4 min · 1 t | no market", Row("ahuna"));
             Assert.AreEqual("Rheasilvia Commons | Mining ground, Vesta | 4 h 41 min | 55 t | 6 h 09 min | 75 t | no market", Row("rheasilvia"));
@@ -118,7 +118,7 @@ namespace TacSim.Tests
         {
             Show(TacSimChartDataTests.Recorded());
             StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 57 t | ", Row("stickney"));
-            Assert.AreEqual("Isidis Concession | No route from here | –", Row("isidis"));
+            Assert.AreEqual("Isidis Concession | No route from here | – | Treaty enclave on Mars", Row("isidis"));
             Assert.AreEqual("PORTS, BY FLIGHT TIME\nFULL HOLD\nTRADE THERE", string.Join("\n", Map.Places.List.Shown.Split('\n').Take(3)));
             StringAssert.EndsWith("DRAY-CLASS BULK HAULER · FULL HOLD", Map.Chart.Shown);
         }
@@ -183,7 +183,7 @@ namespace TacSim.Tests
             _trade.ApplyPortTradeFeed(frame);
             Map.SelectBody("phobos");
             Assert.AreEqual("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 57 t", Row("stickney"));
-            Assert.AreEqual("Isidis Concession | no route", Row("isidis"));
+            Assert.AreEqual("Isidis Concession | no route | Treaty enclave on Mars", Row("isidis"));
             StringAssert.StartsWith("Figures from Ceres Freeport, with a full hold.\n", Map.DossierSnapshot);
             StringAssert.EndsWith("From Ceres Freeport\n", Map.Chart.Shown);
             Assert.AreEqual(-27f, _root.GetComponentsInChildren<RectTransform>(true).First(one => one.name == "PlaceTable").offsetMax.y);
@@ -380,8 +380,14 @@ namespace TacSim.Tests
         public void APortWithoutARouteSaysSo_AndHasNoFoot()
         {
             Show(Own(), "isidis");
-            Assert.AreEqual("Mars\nIsidis Concession\n3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)\nNo route from here.", Card);
+            StringAssert.StartsWith("Treaty enclave on Mars\nIsidis Concession\n3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)\nA landing field on the plains of Isidis", Card);
+            StringAssert.Contains("\nThe tank farm buys reaction mass.", Card);
+            StringAssert.EndsWith("\nNo route from here.", Card);
             Assert.AreEqual("No route from here", Map.DepartButtonLabelSnapshot);
+
+            // A server of before does not say what it is.
+            Show(Own(chart => chart.AsObject().Remove("other_ports")), "isidis");
+            Assert.AreEqual("Mars\nIsidis Concession\n3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)\nNo route from here.", Card);
         }
 
         [Test]

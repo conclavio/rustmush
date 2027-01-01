@@ -64,7 +64,7 @@ namespace TacSim.UI
             if (trade == null || frame == null) return Heres.You;
             string of = TacSimTradeAndShipState.VenueNamed(frame.Vantage.Port, out _), stands = TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _);
             if (stands.Length > 0 && (stands == of || of.Length == 0)) return Heres.You;
-            return new TacSimChartStand(trade, null).IsAway ? Heres.Nobody : stands.Length > 0 ? Heres.Ship : Heres.You;
+            return new TacSimShipStand(trade, null).IsAway ? Heres.Nobody : stands.Length > 0 ? Heres.Ship : Heres.You;
         }
 
         internal static string Words(Heres here) => here switch

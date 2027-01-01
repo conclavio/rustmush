@@ -78,6 +78,13 @@ namespace TacSim.Space
         public TacSimPlaceAbout About;
     }
 
+    public sealed class SolarChartOtherPort
+    {
+        public string Venue = string.Empty;
+        public string Name = string.Empty;
+        public TacSimPlaceAbout About;
+    }
+
     public sealed class SolarChartWindowDay
     {
         public int OffsetDays;
@@ -124,6 +131,8 @@ namespace TacSim.Space
         public readonly List<SolarChartBody> Bodies = new List<SolarChartBody>();
         public readonly List<SolarChartRoute> Routes = new List<SolarChartRoute>();
         public readonly List<SolarChartWindow> Windows = new List<SolarChartWindow>();
+        /// <summary>The market ports that no route from here leads to, each with what it is.</summary>
+        public readonly List<SolarChartOtherPort> OtherPorts = new List<SolarChartOtherPort>();
 
         public static TacSimSolarChartFrame FromJson(JsonNode raw)
         {
@@ -215,6 +224,10 @@ namespace TacSim.Space
                     });
                 }
             }
+
+            foreach (var port in c["other_ports"].AsArray() ?? new List<JsonNode>())
+                if (!string.IsNullOrEmpty(port.Str("venue")))
+                    frame.OtherPorts.Add(new SolarChartOtherPort { Venue = port.Str("venue"), Name = port.Str("port_name", string.Empty), About = TacSimPlaceAbout.Of(port) });
 
             var routesArr = c["routes"].AsArray();
             if (routesArr != null)

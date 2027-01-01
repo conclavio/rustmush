@@ -442,37 +442,6 @@ namespace TacSim.Space
             return false;
         }
 
-        public bool TryGetLockedBallisticLeadDeg(out int leadBrgDeg, out int leadPitchDeg, out float flightSec)
-        {
-            leadBrgDeg = 0;
-            leadPitchDeg = 0;
-            flightSec = 0f;
-            int flightMs = BestBallisticFlightMs;
-            if (flightMs <= 0) return false;
-            string lid = !string.IsNullOrEmpty(LockedContactId)
-                ? LockedContactId
-                : (ActiveLock != null ? ActiveLock.ShipId : string.Empty);
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly || !b.IsHostile) continue;
-                bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
-                if (!isTarget) continue;
-                if (TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
-                    b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
-                    b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
-                    flightMs,
-                    out _, out _, out _,
-                    out leadBrgDeg, out leadPitchDeg))
-                {
-                    flightSec = flightMs / 1000f;
-                    return true;
-                }
-                return false;
-            }
-            return false;
-        }
-
         public bool TryGetNearestHostileContactId(out string contactId)
         {
             contactId = string.Empty;
@@ -2556,8 +2525,7 @@ namespace TacSim.Space
                                 b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
                                 b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
                                 flightMs,
-                                out double leadXKm, out double leadYKm, out double leadZKm,
-                                out _, out _))
+                                out double leadXKm, out double leadYKm, out double leadZKm))
                         {
                             double distKm = Math.Sqrt(leadXKm * leadXKm + leadYKm * leadYKm + leadZKm * leadZKm);
                             float stageR = distKm > 1e-4 ? Mathf.Clamp(22f + (float)(Math.Log10(1.0 + distKm) * 58.0), 22f, 220f) : 48f;

@@ -127,7 +127,7 @@ namespace TacSim.Tests
             {
                 Key = key, Dot = here,
                 Cells = new[] { new TacSimKitCell { IsStrong = true, Parts = new[] { (from, here ? null : Nowhere), (" → ", null), (to, Nowhere) } }, Figure(buy), Figure(sell), Figure(more), Figure(takes) }.Concat(rest).ToArray(),
-                Acts = here && rest.Length > 1 ? new[] { new TacSimAct { Id = key, Label = "Load plan", Local = Nowhere } } : null,
+                Acts = here && rest.Length > 1 ? new[] { new TacSimAct { Id = key, Label = "Add to the plan", Local = Nowhere } } : null,
             };
             var stickney = Run("metals", true, "Ceres", "Stickney", "200", "280", "+80 · 40%", "2,142 t", Figure("79 t", "· cash"), Figure("3 h 16 min"), Figure("1,480 cr", ink: TacSimKitInk.Second), Figure("+4,840 cr", ink: TacSimKitInk.Gain), Figure("+1,482 cr", ink: TacSimKitInk.Gain));
             stickney.Under = "Refined first, Stickney pays +79 cr a tonne more, before the works fee. It takes 10 t.";

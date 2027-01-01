@@ -17,14 +17,25 @@ namespace TacSim.UI
         // ---- The trip -----------------------------------------------------------------------------------------
 
         /// <summary>The player goes on about a trip to this port: the sailing desk is on it, and the supplies are for it.</summary>
-        private void PickTripTo(string port)
+        internal void PickTripTo(string port)
         {
             _boundTradeState?.PickTrip(port);
             SelectDestinationPort(port);
         }
 
         /// <summary>A trip that is over, or that was picked for another quest, holds no longer.</summary>
-        private void FollowTrip() => _boundTradeState?.FollowTrip(PortOfTheQuest);
+        private void FollowTrip()
+        {
+            string sailsTo = TryResolveSailingQuestDestination(out var quest) ? quest.PortId : null;
+            _boundTradeState?.FollowTrip(PortOfTheQuest, sailsTo);
+            if (IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) PutThePortOfTheQuest(sailsTo);
+        }
+
+        /// <summary>The sailing desk shows the port of the quest while the player has picked none.</summary>
+        private void PutThePortOfTheQuest(string port)
+        {
+            if (_boundTradeState != null && string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort) && _boundTradeState.Passages.CanClearFor(port)) _boundTradeState.PickForQuest(port);
+        }
 
         /// <summary>The port where the quest goes on: the one that the journal knows, or else where its load is sold. Null without one.</summary>
         internal string PortOfTheQuest =>
@@ -82,7 +93,7 @@ namespace TacSim.UI
 
         public bool JumpFromExchangeToQuestSailing()
         {
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OpenSailing(TacSimSailingPage.Departure);
             return ApplyQuestDestinationPort();
         }
 

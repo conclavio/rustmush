@@ -840,7 +840,7 @@ namespace TacSim.UI
                 return string.Empty;
             if (string.IsNullOrEmpty(asOrg) && _hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
                 return string.Empty;
-            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            string dest = _resolveSelectedPort?.Invoke() ?? string.Empty;
             int qty = ResolveHaulQuantity();
             int fee = ResolveHaulOrEscortFee(250);
             int declared = ResolveHaulDeclaredValueCredits();
@@ -853,7 +853,8 @@ namespace TacSim.UI
         {
             string mode = SelectedEscortMode;
             string hull = ResolveEscortHullDbref();
-            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            // The form of the escort has no place to pick a port, so it keeps this one until it is built anew.
+            string dest = _resolveSelectedPort?.Invoke() is { Length: > 0 } picked ? picked : "stickney";
             int fee = ResolveHaulOrEscortFee(300);
             string haulJob = _jobIdInput != null ? _jobIdInput.text.Trim() : string.Empty;
             string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
@@ -1693,7 +1694,8 @@ namespace TacSim.UI
             WordProblem(_haulIntoOrgInput, "Into org", TacSimEconomyParsers.OrgWordHint),
             string.IsNullOrWhiteSpace(_haulIntoOrgInput?.text) || !string.IsNullOrWhiteSpace(_haulAsOrgInput?.text)
                 ? string.Empty
-                : "Into org needs As org: only an organization's haul goes to an organization.");
+                : "Into org needs As org: only an organization's haul goes to an organization.",
+            string.IsNullOrEmpty(_resolveSelectedPort?.Invoke()) ? "Pick the port where it goes under Sailing plan." : string.Empty);
 
         public void SetPersonalBidDraftForTests(
             string goodSlug,
@@ -2731,12 +2733,12 @@ namespace TacSim.UI
                 return;
             }
 
-            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            string dest = _resolveSelectedPort?.Invoke() ?? string.Empty;
             int qty = ResolveHaulQuantity();
             int fee = ResolveHaulOrEscortFee(250);
             string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
             string wordProblem = HaulWordProblem();
-            if (asOrg.Length > 0)
+            if (asOrg.Length > 0 || dest.Length == 0)
             {
                 // The goods and the fee are the organization's, so the player's own locker and balance say nothing.
                 _hasLatestHaulReadiness = false;
@@ -4172,6 +4174,8 @@ namespace TacSim.UI
 
         /// <summary>Asks for the sections that the open tab shows. It may run in every frame.</summary>
         internal TacSimSailingPlan SailingPlan = new TacSimSailingPlan();
+        /// <summary>The same with the new orders behind it.</summary>
+        internal Func<TacSimPlanAhead> Ahead;
 
         public void FollowFeeds(PortFeedStore feeds, TradeTerminalTab? tab)
         {
@@ -5736,7 +5740,7 @@ namespace TacSim.UI
                 if (LatestRoundTripCircuits.Count + LatestTriangleTradeLoops.Count > 0)
                 {
                     LatestLoopAutopilotSequence = TacSimEconomyParsers.BuildLoopAutopilotSequencer(
-                        tradeForIndustry, SailingPlan, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
+                        tradeForIndustry, SailingPlan, LatestRoundTripCircuits, LatestTriangleTradeLoops, true, Ahead?.Invoke());
                     var las = LatestLoopAutopilotSequence;
                     var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
                     var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)}, before fuel", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
@@ -5751,7 +5755,7 @@ namespace TacSim.UI
                     {
                         var batchCmds = new List<string>(las.Commands);
                         string batchLabel = las.RouteLabel;
-                        _loopAutopilotQueueAllBtn = CreateButton(lasc.transform, $"CHECK ({batchCmds.Count})", new Color(0.14f, 0.50f, 0.34f), () => OnDraftRequested?.Invoke(batchLabel, batchCmds));
+                        _loopAutopilotQueueAllBtn = CreateButton(lasc.transform, $"ADD TO PLAN ({batchCmds.Count})", new Color(0.14f, 0.50f, 0.34f), () => OnDraftRequested?.Invoke(batchLabel, batchCmds));
                         SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                     }
                 }

@@ -22,7 +22,7 @@ namespace TacSim.UI
 
         internal static TacSimChartQuest Of(TacSimChartState state)
         {
-            var (journal, stand) = (state.Journal, TacSimChartStand.Of(state));
+            var (journal, stand) = (state.Journal, TacSimShipStand.Of(state));
             var place = state.QuestPort == null ? null : state.Frame?.FindPlace(state.QuestPort);
             var quest = new TacSimChartQuest
             {

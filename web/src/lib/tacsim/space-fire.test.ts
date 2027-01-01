@@ -1216,8 +1216,6 @@ describe("space-fire combat tactics", () => {
     );
     expect(cuLeadPlot?.leadPip).not.toBeNull();
     expect(cuLeadPlot!.leadPip!.flightSec).toBe(5);
-    expect(cuLeadPlot!.leadPip!.bearingDeg).toBe(6);
-    expect(cuLeadPlot!.leadPip!.command).toBe("+helm/heading 6,0");
     expect(cuLeadPlot!.leadPip!.x).toBeGreaterThan(cuLeadPlot!.lockedBlip!.x);
 
     // Wave CX: Own-ship live burn endurance (`Burn 1.6G · 31s dV` & low-dV warning <= 15s)
@@ -1279,7 +1277,7 @@ describe("space-fire combat tactics", () => {
     expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual(["+helm/decouple"]);
     expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual(["+helm/heading 225,-10"]);
     expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual([]);
-    // Wave DI: O (align prograde), Y (approach lock), J (aim/lead nose slew) hotkeys
+    // Wave DI: O (align prograde), Y (approach lock), J (aim nose slew) hotkeys
     expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual(["+helm/heading 45,10"]);
     expect(resolveSpaceBridgeHotkey("y", dhSnap, { lockIsDerelict: true })).toEqual(["+helm/approach raider_dh"]);
     expect(resolveSpaceBridgeHotkey("j", dhSnap, { slew: "+helm/heading 12,-3" })).toEqual(["+helm/heading 12,-3"]);

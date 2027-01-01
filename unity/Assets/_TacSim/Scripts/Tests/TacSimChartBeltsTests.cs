@@ -122,7 +122,7 @@ namespace TacSim.Tests
             // Every letter is 8 wide here, so a price takes two lines, which it does not in the game.
             float high = table.sizeDelta.y;
             Assert.AreEqual(TacSimKitTable.HeadHeight + belts.List.ContentHeight, belts.List.Needs);
-            Assert.AreEqual((46f, TacSimChartCard.Share(611f, 28f + belts.List.ContentHeight).Table), (Top(table), high));
+            Assert.AreEqual((46f, TacSimKitCard.Share(611f, 28f + belts.List.ContentHeight).Table), (Top(table), high));
             Assert.AreEqual((46f + high + 10f, 657f), (Top(card), Top(card) + card.sizeDelta.y));
             // A pick moves no row and no card.
             _map.SelectOrbitalCluster("pallas_inclined_belt");
@@ -510,7 +510,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(root.anchoredPosition.x >= 15f && root.anchoredPosition.x + root.sizeDelta.x <= 482f - 15f, id);
                 Assert.AreEqual(TacSimKitButton.InCard, ((RectTransform)Act(id).Button.transform).sizeDelta.y);
             }
-            Assert.GreaterOrEqual(_map.Belts.Card.MiddleRoom, TacSimChartCard.LeastMiddle);
+            Assert.GreaterOrEqual(_map.Belts.Card.MiddleRoom, TacSimKitCard.LeastMiddle);
         }
 
         [Test]

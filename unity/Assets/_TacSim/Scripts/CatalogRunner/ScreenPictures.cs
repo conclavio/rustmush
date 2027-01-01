@@ -189,7 +189,7 @@ namespace TacSim.Tests
         {
             Id = id, At = $"trade {at}", Words = words, Top = top, Before = before,
             // A tab goes by its name, since the quick bar has an act with the same words. So does a part of the row under the tabs.
-            Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
+            Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one.StartsWith(TacSimSailingDesk.ViewsName) || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
         };
 
         private static ScreenPicture Works(string id, string words, string top, Action<ScreenStage> before, params string[] presses) =>
@@ -267,24 +267,6 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
             Works("trade-operations", "hold the refinery", null, null, "Operations"),
             Works("trade-advisors", "[PORT ATLAS", null, null, "Smelt/Routes"),
-            Sailing("sailing-route", null, "CORRIDOR PORT:", null),
-            Sailing("sailing-plan", Take("port.fleet", "port_fleet_plan.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
-            Sailing("sailing-plan-held", Take("port.fleet", "port_fleet_held.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
-            new ScreenPicture
-            {
-                Id = "sailing-under-way", Room = "underWay", At = "trade Sailing", Words = "Next due: nothing; the plan is done.", Go = Ways(Press("Sailing plan")),
-                Before = stage => stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."),
-            },
-            Sailing("sailing-stopped", stage => stage.AtSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), "She can clear for no port from here.", null),
-            Sailing("trade-journeys", stage =>
-            {
-                stage.Take("port.fleet", "port_fleet_under_way.json", "hulls");
-                var hulls = stage.Server.Frames["port.fleet"]["hulls"];
-                hulls["rows"].Add(RecordedPortServer.Sample("port_fleet_stopped.json")["hulls"]["rows"][0]);
-                hulls["total"] = JsonNode.FromLong(hulls["rows"].Count);
-            }, "Her passage stopped:", "The passage of the Passenger Moth"),
-            Draft("sailing-draft", "port_plan.json", "Trade run"),
-            Draft("sailing-draft-refused", "port_plan_refused.json", "Trade run"),
             new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Named("Nav_Cargo")) },
             new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
             new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
@@ -297,22 +279,6 @@ namespace TacSim.Tests
         };
 
         private static JsonNode NoRows() => JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
-
-        private static ScreenPicture Sailing(string id, Action<ScreenStage> before, string words, string top) => Trade(id, "Sailing", words, top, before, "TradeTab_Sailing");
-
-        /// <summary>A run of orders that the player is about to file, and the server's check of it.</summary>
-        private static ScreenPicture Draft(string id, string file, string words) => new ScreenPicture
-        {
-            Id = id, At = "trade Sailing", Words = words, Top = words,
-            Go = Ways(Press(Board), Named("TradeTab_Sailing"), stage =>
-            {
-                var frame = RecordedPortServer.Sample(file);
-                stage.Hud.PlanDraft.Start("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());
-                frame["act"] = JsonNode.FromString("check");
-                frame["filed"] = JsonNode.FromBool(false);
-                stage.Push("port.plan", frame);
-            }),
-        };
 
         // ---- The other windows ------------------------------------------------------------------------------
 
@@ -431,7 +397,8 @@ namespace TacSim.Tests
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
-            .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures()).ToArray();
+            .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
+            .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).ToArray();
     }
 }
 #endif

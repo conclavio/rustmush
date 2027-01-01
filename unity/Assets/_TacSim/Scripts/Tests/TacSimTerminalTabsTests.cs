@@ -188,20 +188,15 @@ namespace TacSim.Tests
         [TestCase("sailing-plan")]
         [TestCase("sailing-plan-held")]
         [TestCase("sailing-draft-refused")]
-        public void ThePlanHasRoom_AndTheAnswersUnderItToo(string id) => With(id, stage =>
+        public void ThePlanHasRoom(string id) => With(id, stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })
             {
                 Frame(stage, screen);
-                var box = (RectTransform)Body(stage).transform.Find("SailingOutputViewport");
-                var (top, foot) = Place(stage, box);
-                Assert.AreEqual(stage.Hud.Terminal.BodyHeight, foot);
                 RectTransform Part(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).First(part => part.name == name);
-                var plan = Part("SailingOrdersCardsPanel");
-                var answers = Part("SailingTextScrollViewport");
-                Assert.Greater(plan.offsetMax.y - plan.offsetMin.y, 180f, $"the plan at {screen}");
-                Assert.LessOrEqual(-plan.offsetMin.y, -answers.offsetMax.y, "the answers begin under it");
-                Assert.GreaterOrEqual(foot - top + answers.offsetMax.y, 80f, $"the answers at {screen}");
+                // The band of the quest takes 44 and 10 under it.
+                Assert.AreEqual(stage.Hud.Terminal.BodyHeight - 46f - 54f, stage.Hud.Sailing.Size.y);
+                Assert.Greater(Part("PlanOrders").sizeDelta.y, 180f, $"the plan at {screen}");
             }
         });
 
@@ -466,13 +461,14 @@ namespace TacSim.Tests
         [TestCase("trade-jobs-salvage", 9)]
         [TestCase("trade-works", 10)]
         [TestCase("trade-mind-berth", 12)]
-        [TestCase("sailing-plan", 4)]
-        [TestCase("sailing-draft", 5)]
-        [TestCase("sailing-draft-refused", 5)]
+        [TestCase("sailing-plan", 3)]
+        [TestCase("sailing-draft", 4)]
+        [TestCase("sailing-draft-refused", 4)]
         public void TheFirstEscLeavesAnyFieldOfTheTab_AndTheWordsStay(string id, int least) => WithKeys(id, stage =>
         {
             var hud = stage.Hud;
             var tab = hud.ActiveTradeTab;
+            var page = hud.Sailing.Page;
             List<InputField> Fields() => Body(stage).GetComponentsInChildren<InputField>(true).ToList();
             // The field for the amount of a row goes away when the player leaves it, and has a test of its own.
             var paths = Fields().Where(field => field != hud.Sale.Field.Input).Select(field => PathOf(stage, field.transform)).ToList();
@@ -494,7 +490,8 @@ namespace TacSim.Tests
 
                 Esc(stage);
                 Assert.AreEqual((false, false), (hud.IsTradePanelOpen, hud.BatchQueue.IsInFlight), path);
-                hud.OpenTerminal(tab);
+                if (tab == TradeTerminalTab.Sailing) hud.OpenSailing(page);
+                else hud.OpenTerminal(tab);
             }
         });
 
@@ -503,14 +500,16 @@ namespace TacSim.Tests
         {
             var hud = stage.Hud;
             int at = hud.PlanDraft.Orders.FindIndex(order => order.LimitWord.Length > 0);
-            Writes(stage, hud.SailingPlanRowsForTests.Boxes.First());
+            Writes(stage, LimitOf(hud));
             Esc(stage, "2");
             Assert.AreEqual("42", hud.PlanDraft.Orders[at].Limit);
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
             hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
             stage.Pass(ScreenStage.SettleMs);
-            Assert.AreEqual("42", hud.SailingPlanRowsForTests.Boxes.First().text);
+            Assert.AreEqual("42", LimitOf(hud).text);
         });
+
+        private static InputField LimitOf(TacSimHudController hud) => hud.PlanPage.List.Table.Standing.Select(row => hud.PlanPage.List.Table.PartOf(row.Key)).OfType<TacSimKitFieldPart>().First(part => part.Root.gameObject.activeSelf).Input;
 
         [Test]
         public void EscInAFieldDropsAFirstPress() => WithKeys("trade-listings-confirm", stage =>

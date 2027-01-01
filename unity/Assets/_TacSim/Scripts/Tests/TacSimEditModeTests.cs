@@ -9,7 +9,7 @@ using static TacSim.Tests.TalkPress;
 
 namespace TacSim.Tests
 {
-    public sealed class TacSimEditModeTests
+    public sealed partial class TacSimEditModeTests
     {
         /// <summary>The `tv.status` of a rig 1 that still stands on the ground.</summary>
         private static readonly JsonNode RigOut = JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }");
@@ -4973,110 +4973,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SolarSystemOrrery_DecodesSkyChartComputesLogScaleLagRings3DProjectionBridgeHoloAndEscClose()
-        {
-            const string skyChartJson = @"{
-                ""schema"": { ""id"": ""sky.chart"", ""version"": 1, ""shape"": ""grid"" },
-                ""chart"": {
-                    ""date"": ""2351-05-13"",
-                    ""ic_now"": 74152540800,
-                    ""model"": ""ephemeris"",
-                    ""rate_permille"": 1000,
-                    ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 42000, ""load"": ""aboard"" },
-                    ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
-                    ""bodies"": [
-                        { ""id"": ""earth"", ""label"": ""Earth"", ""glyph"": ""E"", ""parent"": null, ""r_au"": 1.010, ""lon_deg"": 232.0, ""lat_deg"": 0.0, ""x_au"": -0.62, ""y_au"": -0.80, ""z_au"": 0.0, ""period_days"": 365.25, ""here"": false, ""from_here_au"": 2.412, ""lag_s"": 1203.0 },
-                        { ""id"": ""luna"", ""label"": ""Luna"", ""glyph"": ""l"", ""parent"": ""earth"", ""r_au"": 1.012, ""lon_deg"": 232.2, ""lat_deg"": 0.1, ""x_au"": -0.62, ""y_au"": -0.80, ""z_au"": 0.0, ""period_days"": 365.25, ""here"": false, ""from_here_au"": 2.414, ""lag_s"": 1204.0 },
-                        { ""id"": ""mars"", ""label"": ""Mars"", ""glyph"": ""M"", ""parent"": null, ""r_au"": 1.524, ""lon_deg"": 120.0, ""lat_deg"": 1.8, ""x_au"": -0.76, ""y_au"": 1.32, ""z_au"": 0.05, ""period_days"": 687.0, ""here"": false, ""from_here_au"": 1.482, ""lag_s"": 739.0 },
-                        { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""parent"": null, ""r_au"": 2.768, ""lon_deg"": 45.0, ""lat_deg"": 9.4, ""x_au"": 1.95, ""y_au"": 1.95, ""z_au"": 0.45, ""period_days"": 1680.0, ""here"": true, ""from_here_au"": null, ""lag_s"": null }
-                    ],
-                    ""routes"": [
-                        {
-                            ""to"": ""stickney"",
-                            ""venue"": ""stickney"",
-                            ""body"": ""mars"",
-                            ""legs"": [ { ""from"": ""ceres"", ""to"": ""mars"" } ],
-                            ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 },
-                            ""full"": { ""total_s"": 151200, ""burn_t"": 12.1, ""crew_days"": 3.5 },
-                            ""direct"": { ""km"": 221704044, ""total_s"": 180000, ""burn_t"": 17.0 }
-                        }
-                    ],
-                    ""window"": [
-                        {
-                            ""to"": ""stickney"",
-                            ""now"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 },
-                            ""fastest"": { ""offset_days"": 42, ""total_s"": 158400, ""burn_t"": 14.2 },
-                            ""cheapest"": { ""offset_days"": 48, ""total_s"": 162000, ""burn_t"": 13.8 },
-                            ""worst"": { ""offset_days"": 210, ""total_s"": 312000, ""burn_t"": 31.5 }
-                        }
-                    ]
-                }
-            }";
-
-            var frame = TacSim.Space.TacSimSolarChartFrame.FromJson(TacSim.Core.JsonNode.Parse(skyChartJson));
-            Assert.IsNotNull(frame);
-            Assert.AreEqual("2351-05-13", frame.Date);
-            Assert.AreEqual(4, frame.Bodies.Count);
-            Assert.AreEqual(1, frame.Routes.Count);
-            Assert.AreEqual(1, frame.Windows.Count);
-            Assert.AreEqual("ceres", frame.FindHereBody()?.Id);
-
-            // Logarithmic radial scale matches web/src/lib/chart.ts formula exactly
-            double fCeres = TacSim.Space.TacSimSolarChartFrame.RadialFraction(2.768, 10.0, 0.3);
-            double expected = System.Math.Log(1.0 + 2.768 / 0.3) / System.Math.Log(1.0 + 10.0 / 0.3);
-            Assert.AreEqual(expected, fCeres, 1e-6);
-
-            // Light-lag ring sampling & 3D tilt elevation stems
-            var lag12 = frame.ComputeLagRingUv(12, 1.0f, UnityEngine.Vector2.zero, tiltDeg: 38f, yawDeg: 0f, steps: 48);
-            Assert.AreEqual(49, lag12.Count);
-
-            var ceres = frame.FindBody("ceres");
-            var uvTilted = frame.ProjectBodyToUv(ceres, 1.0f, UnityEngine.Vector2.zero, tiltDeg: 38f, yawDeg: 0f, out var footTilted);
-            Assert.Greater(uvTilted.y, footTilted.y, "Inclined Ceres (+9.4 deg lat) must lift above ecliptic plane in 3D tilt mode");
-
-            // The least fuel is on another day than the fastest one
-            var window = frame.FindWindowForPort("stickney");
-            Assert.IsFalse(window.IsTheSameEveryDay);
-            Assert.AreEqual((42, 48, 210), (window.Fastest.OffsetDays, window.Cheapest.OffsetDays, window.Worst.OffsetDays));
-            Assert.AreEqual(17.0, frame.Routes[0].Direct.BurnTonnes);
-
-            // HUD SolarMap modal integration + Bridge 3D Holo-Tank solar system projection
-            var rootGo = new UnityEngine.GameObject("SolarOrreryHudTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                Assert.IsNotNull(hud.SolarMap); ChartRig.AtCeres(hud);
-
-                var cmds = new List<string>();
-                hud.SolarMap.OnCommandRequested += cmds.Add;
-                hud.SolarMap.ApplyChartFrame(frame); hud.SolarMap.SelectBody("mars"); // The chart picks nothing by itself.
-                Assert.AreEqual("stickney", hud.SolarMap.SelectedPortId);
-
-                hud.SolarMap.SetOpen(true);
-                Assert.IsTrue(hud.SolarMap.IsOpen);
-                hud.SolarMap.SelectBody(hud.SolarMap.SelectedBodyId);
-                ChartRig.Depart(hud.SolarMap);
-                CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, cmds);
-
-                Assert.IsTrue(hud.TryCloseTopmostModal(), "ESC must close Solar System Orrery");
-                Assert.IsFalse(hud.SolarMap.IsOpen);
-
-                // Bridge 3D Holo-Tank projects solar system when docked
-                var shipGo = new UnityEngine.GameObject("BridgeHoloSolarTest");
-                shipGo.transform.SetParent(rootGo.transform, false);
-                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
-                ship.BuildInterior(null);
-                ship.ApplySolarChartFrame(frame);
-                Assert.IsTrue(ship.IsHoloShowingSolarSystem, "Docked Bridge Holo-Tank must display live Solar System projection");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void MmorpgHud_UnitFramesMinimapTabbedChatHistoryAndNumberedHotbar()
         {
             // 1. The tabs of the chat have tests of their own (TacSimLogLineTests).
@@ -6631,131 +6527,6 @@ namespace TacSim.Tests
                 Assert.Greater(tiltDeg, 5f, "Sloped terrain must tilt rover chassis onto local grade");
                 Assert.LessOrEqual(tiltDeg, 40f);
                 Assert.Greater(UnityEngine.Quaternion.Angle(UnityEngine.Quaternion.identity, aligned), 5f);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void GroundChartModalAndMultiRigQuarryOps_DecodesBodyGroundSwitchesRigsAndDispatchesPlans()
-        {
-            // 1. Equirectangular lat/lon projection & wash palette
-            var uvEq = TacSim.UI.GroundChartFrame.ProjectLatLonToUv(latMdeg: 0, lonMdeg: 180000);
-            Assert.AreEqual(0.5f, uvEq.x, 0.001f);
-            Assert.AreEqual(0.5f, uvEq.y, 0.001f);
-            Assert.AreEqual(218, TacSim.UI.TacSimGroundChartModal.WashColorForGlyph('*').r);
-
-            var rootGo = new UnityEngine.GameObject("Wave4PR1_GroundChartTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                Assert.IsNotNull(hud.GroundChart, "BuildHud must wire [G] Planetary Ground Survey modal");
-
-                string lastCmd = null;
-                string lastRefreshFam = null;
-                string lastSailingVenue = null;
-                hud.GroundChart.OnCommandRequested += c => lastCmd = c;
-                hud.GroundChart.OnRefreshGroundChartRequested += f => lastRefreshFam = f;
-                hud.GroundChart.OnOpenSailingPlanRequested += v => lastSailingVenue = v;
-
-                // 2. Decode live `body.ground` frame with RLE rows, ports & sites
-                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
-                    ""width"": 8, ""height"": 4, ""title"": ""Ceres — Volatiles Wash"",
-                    ""rows"": [ ""8."", ""4-4+"", ""2+4*2."", ""8."" ],
-                    ""ground"": {
-                        ""body"": ""ceres"", ""name"": ""Ceres"",
-                        ""family"": ""volatiles"", ""family_word"": ""volatiles"",
-                        ""families"": [ ""volatiles"", ""metals"", ""strategic"" ],
-                        ""footer"": ""Registry R0 survey — Ceres"",
-                        ""ports"": [
-                            { ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }
-                        ],
-                        ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""survey"": ""rich volatiles"", ""tenure"": ""open"", ""passage"": ""1h 20m / 0.8 t"", ""here"": true, ""dark"": false, ""best_line"": ""Best: rich brines at rim"", ""best_family"": ""volatiles"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 1, ""passage_ic_secs"": 4800 },
-                            { ""letter"": ""B"", ""site"": ""Juling Shadow"", ""venue"": ""juling"", ""lat_mdeg"": -35900, ""lon_mdeg"": 168200, ""survey"": ""fair ice"", ""tenure"": ""claimed"", ""passage"": ""2h 10m / 1.3 t"", ""here"": false, ""dark"": true, ""best_line"": ""Best: dark permanent ice"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 2, ""passage_ic_secs"": 7800 }
-                        ],
-                        ""lines"": [ ""A Occator Rim — rich volatiles"" ]
-                    }
-                }"));
-
-                Assert.IsNotNull(hud.GroundChart.CurrentFrame);
-                Assert.AreEqual(2, hud.GroundChart.CurrentFrame.Sites.Count);
-                Assert.AreEqual("occator", hud.GroundChart.SelectedSiteVenue, "Default selection should highlight active `here` landing site");
-
-                // Selecting site B & dispatching verified commands
-                hud.GroundChart.SelectSite("juling", "B");
-                hud.GroundChart.DispatchPlanPassage();
-                Assert.AreEqual("+ship/plan juling", lastCmd);
-                hud.GroundChart.DispatchQueueDepart();
-                Assert.AreEqual("+ship/order depart juling", lastCmd);
-                hud.GroundChart.DispatchChartWindow();
-                Assert.AreEqual("+chart juling", lastCmd);
-
-                hud.GroundChart.SelectFamily("metals");
-                Assert.AreEqual("metals", hud.GroundChart.ActiveFamily);
-                Assert.AreEqual("metals", lastRefreshFam);
-
-                hud.GroundChart.SetOpen(true);
-                Assert.IsTrue(hud.IsModalOpen);
-                hud.GroundChart.DispatchOpenSailingPlan();
-                Assert.IsFalse(hud.GroundChart.IsOpen);
-                Assert.AreEqual("juling", lastSailingVenue);
-
-                // Esc closes GroundChart cleanly
-                hud.GroundChart.SetOpen(true);
-                Assert.IsTrue(hud.TryCloseTopmostModal());
-                Assert.IsFalse(hud.GroundChart.IsOpen);
-
-                // 3. Multi-Rig Quarry Operations (`site.map` with 2 rigs, run, plan, queued & presence_line)
-                var catalog = TacSimAssetCatalog.LoadOrDefault();
-                var surfGo = new UnityEngine.GameObject("Wave4PR1_MultiRigSurface");
-                surfGo.transform.SetParent(rootGo.transform);
-                var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
-                surf.BuildSurfaceStage(catalog, "occator_rim");
-
-                int selectedSlotEvent = 0;
-                surf.OnRigSlotSelected += s => selectedSlotEvent = s;
-
-                surf.ApplySiteMapFrame(JsonNode.Parse(@"{
-                    ""width"": 4, ""height"": 4, ""title"": ""Occator Rim"",
-                    ""rows"": [ ""4,"", ""4,"", ""4,"", ""4,"" ],
-                    ""you"": [ 1, 1 ],
-                    ""site"": {
-                        ""site"": ""Occator Rim"", ""family_word"": ""volatiles"", ""addressed"": 1,
-                        ""grid"": { ""x0"": 120, ""y0"": 120, ""span"": 1, ""cell_cm"": 1000 },
-                        ""hold"": { ""room_t"": 74 },
-                        ""presence_line"": ""Presence: 1 other flight in basin."",
-                        ""rigs"": [
-                            {
-                                ""slot"": 1, ""mark"": ""@"", ""cell"": [121, 121], ""charge_pct"": 82, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000,
-                                ""line"": ""Rig 1 (82%, 3/6 t)"",
-                                ""run"": { ""text"": ""Drilling pocket A (2/4 cycles)"" },
-                                ""plan"": { ""text"": ""Plan #3 live: step 2/5"" },
-                                ""queued"": ""Unload queued at pad""
-                            },
-                            {
-                                ""slot"": 2, ""mark"": ""2"", ""cell"": [122, 122], ""charge_pct"": 95, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000,
-                                ""line"": ""Rig 2 (95%, 0/6 t)""
-                            }
-                        ]
-                    }
-                }"));
-
-                Assert.AreEqual(2, surf.OwnedRigs.Count, "All owned rigs from site.rigs[] must be retained for multi-rig switching");
-                Assert.AreEqual("Drilling pocket A (2/4 cycles)", surf.ActiveRunSummary);
-                Assert.AreEqual("Plan #3 live: step 2/5", surf.ActivePlanSummary);
-                Assert.AreEqual("Unload queued at pad", surf.ActiveQueuedSummary);
-                Assert.AreEqual("Presence: 1 other flight in basin.", surf.PresenceLine);
-
-                surf.SelectRigSlot(2);
-                Assert.AreEqual(2, surf.AddressedRigSlot);
-                Assert.AreEqual(2, selectedSlotEvent);
-
-                hud.ResetSessionState();
-                Assert.IsNull(hud.GroundChart.CurrentFrame);
             }
             finally
             {
@@ -10993,9 +10764,9 @@ namespace TacSim.Tests
                 // 3. Sailing Plan tab shows golden destination banner, highlights Stickney button, and 1-click selects port
                 tradeState.SelectedDestinationPort = "ceres";
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.IsTrue(hud.IsSailingQuestBannerVisible, "Sailing Plan must show golden Quest Destination banner");
-                StringAssert.Contains("STICKNEY YARDS", hud.SailingQuestBannerText);
-                Assert.AreEqual(hud.SailingPortIndex("stickney"), hud.HighlightedQuestPortIndex);
+                Assert.IsTrue(hud.IsSailingQuestBannerVisible, "the band of the quest stands over the page");
+                StringAssert.Contains("Deliver Metals to Stickney · sell 5 t of metal concentrate · 0 of 5 t aboard", hud.SailingQuestBannerText);
+                Assert.AreEqual("stickney", TacSim.UI.TacSimDepartureView.QuestPlace(hud));
                 Assert.IsTrue(hud.ApplyQuestDestinationPort());
                 Assert.AreEqual("stickney", tradeState.SelectedDestinationPort);
 
@@ -12159,7 +11930,7 @@ namespace TacSim.Tests
                 }");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(questJson));
 
-                // Missing fuel, stores, and only 2/5 metals -> [CARGO MISSING] + EXCHANGE button visible
+                // Only 2 of 5 t are aboard -> the band leads to the board, and the page says what the flight lacks
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -12176,16 +11947,15 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[CARGO MISSING]", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("[CARGO MISSING] ✗ metals 2/5 · +1 t fuel, +1 d provisions", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("[CARGO MISSING]", hud.SailingQuestBannerText);
+                StringAssert.Contains("2 of 5 t aboard", hud.SailingQuestBannerText);
+                StringAssert.Contains("Fuel 0 of 1 t · 1 t short", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 0 of 1 crew-days · 1 short", hud.SailingOutputSnapshot);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
 
-                // Clicking Exchange jump switches to Exchange tab
-                hud.JumpFromSailingToExchange();
+                Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
 
-                // Top up fuel, stores, and 5/5 metals -> [READY TO LEAVE] and hides EXCHANGE jump button
+                // With all of it aboard the ship can leave, and that is the one amber act
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -12201,11 +11971,11 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Fuel 14/1 t", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Provisions 12/1 d", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains(" · metals 5/5", hud.SailingPreflightSummarySnapshot);
+                Assert.AreEqual(string.Empty, hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 14 of 1 t", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 12 of 1 crew-days", hud.SailingOutputSnapshot);
+                StringAssert.Contains("5 t of metal concentrate aboard for Stickney Yards", hud.SailingQuestBannerText);
             }
             finally
             {
@@ -12962,8 +12732,8 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 Assert.AreEqual("stickney", trade.SelectedDestinationPort);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("STICKNEY YARDS", hud.SailingQuestBannerText);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingPreflightSummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
 
                 // Once already at Stickney Yards -> off-station Next Guided sailing banner clears
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -15445,7 +15215,7 @@ namespace TacSim.Tests
                     ""listings"": []
                 }"));
 
-                // 1. Step 6 Stickney haul -> Stickney port button shows [Q], Ceres button shows [HERE]
+                // 1. Step 6 Stickney haul -> the box with the picked place has the diamond of the quest
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -15462,10 +15232,9 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                StringAssert.StartsWith("[Q] ", hud.QuestHighlightedPortLabelSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.QuestHighlightedPortLabelSnapshot);
+                StringAssert.Contains("To ◆ Stickney Yards", hud.SailingOutputSnapshot.Replace('\n', ' '));
 
-                // 2. Step 3 surface extraction -> Freeport Commons gets [Q] highlight & banner
+                // 2. Step 3 surface extraction -> the quest goes on at Freeport Commons
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -15480,9 +15249,8 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("FREEPORT COMMONS", hud.SailingQuestBannerText);
-                StringAssert.StartsWith("[Q] ", hud.QuestHighlightedPortLabelSnapshot);
-                StringAssert.Contains("Freeport Commons", hud.QuestHighlightedPortLabelSnapshot);
+                StringAssert.Contains("Freeport Commons", hud.SailingQuestBannerText);
+                Assert.AreEqual("commons", TacSim.UI.TacSimDepartureView.QuestPlace(hud));
             }
             finally
             {
@@ -16117,9 +15885,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("buy 5 t of metal concentrate", hud.ExchangeQuestBannerText);
 
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[Step 7/8]", hud.SailingQuestBannerText);
+                StringAssert.Contains("buy 5 t of metal concentrate", hud.SailingQuestBannerText);
 
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
                 StringAssert.Contains("[Step 7/8]", hud.EconomyPanels.HistoryQuestBannerTextForTests);
@@ -17507,27 +17275,22 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
 
-                // 1. Aboard ship docked at Stickney Yards -> [QUEST ARRIVED] + STEP ASHORE (+ship/leave) & suppresses pre-flight
+                // 1. Aboard ship docked at Stickney Yards -> the band leads ashore (+ship/leave)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":"""",""aboard_docked_port"":""stickney"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""cargo_limit_kg"":100000,""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 hud.OpenTradeAndSailingModal("STICKNEY SAILING", openSailingTab: true);
 
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[QUEST ARRIVED]", hud.SailingQuestBannerText);
-                StringAssert.Contains("DOCKED AT STICKNEY YARDS", hud.SailingQuestBannerText);
-                Assert.AreEqual(string.Empty, hud.SailingPreflightSummarySnapshot);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("STEP ASHORE", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("sell 5 t of metal concentrate here", hud.SailingQuestBannerText);
+                Assert.AreEqual("Step ashore", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, submitted);
 
-                // 2. Ashore at Stickney Yards -> OPEN EXCHANGE switches straight to Exchange tab
+                // 2. Ashore at Stickney Yards -> the band opens the Exchange
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""stickney"",""aboard_docked_port"":"""",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""cargo_limit_kg"":100000,""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 hud.OpenTradeAndSailingModal("STICKNEY SAILING", openSailingTab: true);
 
-                StringAssert.Contains("[QUEST ARRIVED]", hud.SailingQuestBannerText);
-                StringAssert.Contains("AT STICKNEY YARDS", hud.SailingQuestBannerText);
-                StringAssert.Contains("Sell 5 × METALS at Exchange", hud.SailingQuestBannerText);
-                Assert.AreEqual("OPEN EXCHANGE", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("sell 5 t of metal concentrate here", hud.SailingQuestBannerText);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
             }
@@ -18763,17 +18526,13 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.SailingQuestBannerText);
-                StringAssert.Contains("[Step 4/8]", hud.SailingQuestBannerText);
-                Assert.AreEqual("RECOVER RIG", hud.SailingQuestActionLabelSnapshot);
-                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.r, 0.90f, "Recover Rig sailing banner accent should be coral/crimson");
-                Assert.Less(hud.SailingQuestBannerAccentColorSnapshot.g, 0.60f, "Recover Rig sailing banner accent should not be gold/green");
-                Assert.Greater(hud.SailingQuestActionColorSnapshot.r, 0.60f, "Recover Rig sailing button should be crimson");
+                StringAssert.Contains("is still with the rig", hud.SailingQuestBannerText);
+                Assert.AreEqual("Recover rig", hud.SailingQuestActionLabelSnapshot);
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
-                Assert.IsFalse(hud.IsModalOpen, "Triggering RECOVER RIG should close the Sailing modal");
+                Assert.IsFalse(hud.IsModalOpen, "the window closes for the rig");
 
-                // 2. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] Return: CERES FREEPORT + SELECT QUEST PORT
+                // 2. Rig recovered (1t carbon_ore stowed) -> the quest goes on at Ceres Freeport
                 sentCmd = string.Empty;
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: true);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -18789,12 +18548,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[ORE HOLD READY] Return: CERES FREEPORT", hud.SailingQuestBannerText);
-                StringAssert.Contains("[Step 4/8]", hud.SailingQuestBannerText);
-                Assert.AreEqual("SELECT QUEST PORT", hud.SailingQuestActionLabelSnapshot);
-                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.g, 0.80f, "Ore Hold Ready sailing banner accent should be emerald");
-                Assert.Greater(hud.SailingQuestActionColorSnapshot.g, 0.45f, "Ore Hold Ready sailing button should be emerald");
-                Assert.IsTrue(hud.TriggerSailingQuestAction());
+                StringAssert.Contains("the quest goes on at Ceres Freeport", hud.SailingQuestBannerText);
                 Assert.AreEqual("ceres", tradeState.SelectedDestinationPort);
             }
             finally
@@ -19600,7 +19354,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.ShowLoginOverlay(false);
                 var tradeState = new TacSimTradeAndShipState();
-                hud.BindTradeState(tradeState);
+                hud.BindTradeState(tradeState); tradeState.PickTrip("stickney");
                 hud.OpsDirectory.SetOpen(true);
 
                 // 1. Step 3 post-mine with 0t ore stowed -> [Step 4/8] + [RECOVER RIG FIRST], suppresses premature [READY TO LEAVE]
@@ -19715,7 +19469,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.BindTradeState(tradeState);
+                hud.BindTradeState(tradeState); tradeState.PickTrip("stickney");
                 hud.CharacterSheet.SetOpen(true);
 
                 // 1. Step 3 post-mine with 0t carbon_ore -> coral #FF7766 [RECOVER RIG FIRST] on BOTH Pilot and Ship & Cargo tabs, no premature [READY TO LEAVE]
@@ -20862,9 +20616,8 @@ namespace TacSim.Tests
                 }")));
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("Provisions 0 of 1 crew-days · 1 short", hud.SailingOutputSnapshot);
+                StringAssert.Contains("The flight lacks 1 crew-day of provisions", hud.SailingQuestBannerText);
                 hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard ship docked at Ceres -> Sailing jump flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
@@ -20881,9 +20634,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("Step ashore to restock", hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
+                Assert.IsTrue(hud.TriggerSailingQuickTopUpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
@@ -21170,9 +20922,8 @@ namespace TacSim.Tests
                 }")));
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.AreEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot);
+                StringAssert.Contains("of voyage provisions before the flight", hud.SailingQuestBannerText);
                 hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard Dray-P docked at Ceres -> Sailing Plan flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
@@ -21189,9 +20940,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("Step ashore", hud.SailingQuestActionLabelSnapshot);
+                Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
@@ -21210,8 +20960,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("provisions", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
@@ -21705,12 +21455,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Recover Rig", sugLbl);
 
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
-                Assert.AreEqual("RECOVER RIG", hud.SailingExchangeJumpLabelForTests);
-                StringAssert.Contains("Stow/mine carbon ore (+tv/1 recover go or +chart/ground)", hud.SailingQuestBannerText);
-                StringAssert.DoesNotContain("buy carbon ore", hud.SailingQuestBannerText.ToLowerInvariant());
-                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
-                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+                StringAssert.Contains("0 of 1 t aboard", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("buy ", hud.SailingQuestBannerText.ToLowerInvariant());
 
                 hud.SolarMap.FocusPort("stickney"); StringAssert.Contains("carbon ore", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
                 StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
@@ -21734,8 +21480,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out _, out string readyCmd));
                 Assert.AreEqual("+ship/plan stickney", readyCmd);
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("provisions", hud.SailingQuestBannerText);
+                StringAssert.Contains("Ready to leave", hud.SailingOutputSnapshot);
                 hud.SolarMap.SetOpen(true);
                 StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
@@ -21806,9 +21552,8 @@ namespace TacSim.Tests
 
                 // 2. Sailing Plan hides phantom EXCHANGE button and shows surface pad no-market note
                 hud.OpenTradeAndSailingModal("Sailing", true);
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "must hide phantom EXCHANGE button on surface pad");
-                StringAssert.Contains("[PROVISIONS SHORT]", hud.SailingQuestBannerText);
-                StringAssert.Contains("Surface pad (no market) — return to Ceres Freeport to restock", hud.SailingQuestBannerText);
+                Assert.AreNotEqual("Open the Exchange", hud.SailingQuestActionLabelSnapshot, "a pad has no market");
+                StringAssert.DoesNotContain("buy ", hud.SailingQuestBannerText);
 
                 // 3. The solar chart sends nobody to a market from a pad
                 StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
@@ -23601,7 +23346,7 @@ namespace TacSim.Tests
                 coord.Hud.OnCommandSubmitted += emitted.Add;
 
                 // 2. The voyage takes 59 t and 5 d of this ship. The chart's 50 t is not what she needs, and no window here reads it.
-                PassageFeed.Need("stickney", 59, 5, 356_451);
+                PassageFeed.Need("stickney", 59, 5, 356_451); coord.TradeState.PickTrip("stickney");
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
                     ""chart"": {
@@ -23640,9 +23385,9 @@ namespace TacSim.Tests
 
                 // 3. The verdict, the figures and the reason are the server's, and she cannot leave
                 Assert.IsTrue(coord.Hud.IsSailingViaToggleVisible, "Ceres -> Stickney must show the ways of the server");
-                Assert.AreEqual("Route: The fastest", coord.Hud.SailingViaToggleLabelSnapshot);
-                StringAssert.Contains("[FUEL AND PROVISIONS SHORT] Fuel 20/59 t (39 t short) · Provisions 3/5 d (2 d short)", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("~4h 08m real", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("✓ The fastest · Via Kirkwood Depot", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Fuel 20 of 59 t · 39 t short", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Provisions 3 of 5 crew-days · 2 short", coord.Hud.SailingOutputSnapshot);
                 StringAssert.Contains("The tank is short.", coord.Hud.SailingOutputSnapshot);
                 Assert.IsFalse(coord.Hud.IsSailingUndockInteractable);
                 coord.Hud.TriggerSailingUndockForTests();
@@ -23650,11 +23395,11 @@ namespace TacSim.Tests
 
                 // 4. With enough aboard she can, by the way that was picked, with the arrival that was picked
                 PassageFeed.Need("stickney", 15, 2, 356_451);
-                coord.Hud.ToggleSailingViaModeForTests();
-                Assert.AreEqual("Route: Kirkwood Depot", coord.Hud.SailingViaToggleLabelSnapshot);
-                coord.Hud.TriggerSailingUndockForTests();
-                coord.Hud.TriggerSailingArrivalForTests();
-                coord.Hud.TriggerSailingUndockForTests();
+                System.Linq.Enumerable.First(coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true), one => one.name == "SailingRoute_kirkwood_depot").onClick.Invoke(); Time.unscaledTime += 1f;
+                StringAssert.Contains("The fastest · ✓ Via Kirkwood Depot", coord.Hud.SailingOutputSnapshot);
+                coord.Hud.TriggerSailingUndockForTests(); CollectionAssert.IsEmpty(emitted); coord.Hud.TriggerSailingUndockForTests();
+                coord.Hud.TriggerSailingArrivalForTests(); Time.unscaledTime += 6f; coord.Hud.Departure.Desk.Tick();
+                coord.Hud.TriggerSailingUndockForTests(); coord.Hud.TriggerSailingUndockForTests();
                 CollectionAssert.AreEqual(new[] { "+ship/undock stickney via=kirkwood_depot", "+ship/undock stickney via=kirkwood_depot arrive=+6h" }, emitted);
             }
             finally
@@ -23808,8 +23553,7 @@ namespace TacSim.Tests
 
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("Your cargo there about 10,400 cr before fuel", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24476,7 +24220,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Ashore with low fuel (10/50t) & low stores (2/5d) and live asks ->
-                //    Sailing Tab guards Undock in amber and surfaces 1-click Top Up All (1630.00cr)
+                //    the page shuts the button that leaves, and offers all that lacks for one price
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""balance_text"": ""5000.00cr"", ""credits_minor"": 500000,
@@ -24492,12 +24236,9 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
 
-                Assert.AreEqual("[FUEL AND PROVISIONS SHORT] Undock", coord.Hud.SailingUndockLabelSnapshot);
-                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.r, coord.Hud.SailingUndockColorSnapshot.g,
-                    "Low-fuel Undock button must tint warm amber");
+                Assert.AreEqual(("Clear and undock", false), (coord.Hud.SailingUndockLabelSnapshot, coord.Hud.IsSailingUndockInteractable));
                 Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
-                StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.SailingQuickTopUpLabelSnapshot);
-                StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
+                Assert.AreEqual("Top up 1,630 cr", coord.Hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
 
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.IsEmpty(emitted);
@@ -24518,7 +24259,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
-                Assert.AreEqual("Step Ashore (Refuel)", coord.Hud.SailingQuickTopUpLabelSnapshot);
+                Assert.AreEqual("Step ashore to restock", coord.Hud.SailingQuickTopUpLabelSnapshot); Time.unscaledTime += 1f;
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
@@ -24531,8 +24272,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
-                Assert.AreEqual("Clear & Undock", coord.Hud.SailingUndockLabelSnapshot);
-                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.g, coord.Hud.SailingUndockColorSnapshot.r);
+                StringAssert.Contains("Ready to leave", coord.Hud.SailingOutputSnapshot);
                 Assert.IsFalse(coord.Hud.IsSailingQuickTopUpVisible);
             }
             finally
@@ -24931,7 +24671,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Sell ashore: ~10,400 cr", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
-                emitted.Clear();
+                emitted.Clear(); coord.TradeState.PickTrip("stickney");
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"",
@@ -28978,21 +28718,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickFaceClosestThreatForTests());
                 CollectionAssert.AreEqual(new[] { "HEADING 180 QUIET" }, emittedArenaVerbs);
 
-                // Wave CV: Arena Minimap live hostile tally & Unity Space 1-Click LEAD NOSE ballistic slew
+                // Wave CV: Arena Minimap live hostile tally & key J at the lock
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
                 StringAssert.Contains("1 FOE", hud.Minimap.HeaderText);
 
                 arena.ExitArena();
                 hud.Overlays.SetHelmSeatedVisible(true);
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("LEAD 006° +0° (5.0s)", hud.Overlays.SpaceLeadNoseButtonLabelSnapshot);
-                string cvLeadCmd = null;
-                System.Action<string> cvSpaceHandler = c => cvLeadCmd = c;
+                string cvAimCmd = null;
+                System.Action<string> cvSpaceHandler = c => cvAimCmd = c;
                 hud.Overlays.OnCommandRequested += cvSpaceHandler;
                 try
                 {
-                    Assert.IsTrue(hud.Overlays.ClickSpaceLeadNoseForTests());
-                    Assert.AreEqual("+helm/heading 6,0", cvLeadCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.J));
+                    Assert.AreEqual("+helm/heading 0,0", cvAimCmd, "J points at where the moving lock is now");
                 }
                 finally
                 {
@@ -29190,7 +28929,7 @@ namespace TacSim.Tests
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.B));
                     Assert.AreEqual("+helm/heading 225,-10", dhCmd);
                     Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H), "H must not dispatch +helm/match for ship locks");
-                    // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
+                    // Wave DI: J (Aim slew), O (Align Prograde), Y (Approach Lock) hotkeys
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
                     Assert.AreEqual("+helm/heading 45,10", dhCmd);
                     Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y), "Y must not dispatch +helm/approach for a ship lock");
@@ -29213,7 +28952,7 @@ namespace TacSim.Tests
 
                 // Wave DJ: Unity [F1] Keybind Help documents U/O/B/J/H/Y space hotkeys & Gunner Optics shows live combat tally
                 StringAssert.Contains("[U]</b> Decouple", hud.KeybindHelp.SpaceKeybindCardSnapshot);
-                StringAssert.Contains("[J]</b> Aim/Lead", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[J]</b> Aim  ", hud.KeybindHelp.SpaceKeybindCardSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""score"": { ""shots"": 2, ""hits"": 1, ""kills"": 1, ""text"": ""1/2 shots hit (50%), 1 kill"" },
@@ -30135,7 +29874,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("SCAN 18s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
                 arena.ResetSessionState();
 
-                // Wave EP: Space Aim/Lead bore-alignment highlight & Ground Target Dossier Face Target aligned highlight
+                // Wave EP: Space Aim bore-alignment highlight & Ground Target Dossier Face Target aligned highlight
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 12,
                     ""contacts"": [
@@ -30153,7 +29892,6 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceAimNoseAligned, "Nose pointed at target bearing (0°,0°) must flag Aim aligned");
-                Assert.IsFalse(hud.Overlays.IsSpaceLeadNoseAligned, "Moving target lead vector is offset from raw bearing");
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 6, ""pitch_deg"": 0,
                     ""fire"": {
@@ -30163,7 +29901,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(hud.Overlays.IsSpaceLeadNoseAligned, "Nose slewed to ballistic lead vector (6°,0°) must flag Lead aligned");
+                Assert.IsFalse(hud.Overlays.IsSpaceAimNoseAligned, "A nose 6° off the contact is not aligned with it");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -34285,7 +34023,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(8000, space.BestBallisticFlightMs,
                     "Loaded cycling ballistic mount must supply BestBallisticFlightMs over dry mount");
 
-                // 2. Moving locked derelict suppresses TryGetLockedBallisticLeadDeg, 3D lead pip, and Orbital Radar lead pip
+                // 2. Moving locked derelict suppresses 3D lead pip, and Orbital Radar lead pip
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""hulk_hh"",
                     ""contacts"": [
@@ -34294,8 +34032,6 @@ namespace TacSim.Tests
                         { ""id"": ""raider_hh"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                Assert.IsFalse(space.TryGetLockedBallisticLeadDeg(out _, out _, out _),
-                    "Locked derelict must not compute a ballistic lead intercept");
                 Assert.IsFalse(space.IsBallisticLeadPipVisible,
                     "3D ballistic lead pip must stay hidden on locked derelict");
                 minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
@@ -36098,9 +35834,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIC_SpaceNonThreatBallisticLeadSlewAlphaBadgesAndHotbarParity()
+        public void WaveIC_SpaceNonThreatSlewAlphaBadgesAndHotbarParity()
         {
-            var rootGo = new UnityEngine.GameObject("WaveIC_SpaceNonThreatLeadAndBadgesTest");
+            var rootGo = new UnityEngine.GameObject("WaveIC_SpaceNonThreatSlewAndBadgesTest");
             try
             {
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
@@ -36111,7 +35847,7 @@ namespace TacSim.Tests
                 coord.Player.IsSeatedAtHelm = true;
                 overlays.SetHelmSeatedVisible(true);
 
-                // 1. Moving hostile off-bore: LEAD NOSE, SLEW LOCK, and ALPHA STRIKE active
+                // 1. Moving hostile off-bore: SLEW LOCK and ALPHA STRIKE active
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_ic"",
                     ""contacts"": [
@@ -36132,11 +35868,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(overlays.IsSpaceLeadNoseInteractableForTests, "Moving hostile must enable LEAD NOSE");
                 Assert.IsTrue(overlays.IsSpaceSlewLockButtonVisible, "Off-bore hostile must show SLEW LOCK");
                 StringAssert.Contains("ALPHA", overlays.SpaceAlphaStrikeLabelSnapshot);
 
-                // 2. Moving friendly ship: LEAD NOSE disabled, SLEW LOCK hidden, Alpha says ALLY LOCKED
+                // 2. Moving friendly ship: SLEW LOCK hidden, Alpha says ALLY LOCKED
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""ally_ic"",
                     ""contacts"": [
@@ -36157,8 +35892,6 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Locked friendly must disable ballistic LEAD NOSE");
-                Assert.AreEqual("LEAD NOSE", overlays.SpaceLeadNoseButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Locked friendly must hide SLEW LOCK");
                 Assert.AreEqual("ALLY LOCKED", overlays.SpaceAlphaStrikeLabelSnapshot);
 
@@ -36394,7 +36127,7 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var arena = coord.ArenaStage;
 
-                // 1. Space Helm seated: suppresses G (Alpha Strike), O (Align Prograde), J (Aim/Lead) modal toggles
+                // 1. Space Helm seated: suppresses G (Alpha Strike), O (Align Prograde), J (Aim Nose) modal toggles
                 //    while preserving M (Solar Map) and N (Ops)
                 overlays.SetHelmSeatedVisible(true);
                 Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.G));
@@ -39396,7 +39129,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Wrecked hull must disable Torpedo");
                 Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable, "Wrecked hull must disable Laser mode toggles");
                 Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Wrecked hull must disable Cut Thrust");
-                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Wrecked hull must disable Lead Nose");
+                Assert.IsFalse(overlays.SpaceAimNoseButtonForTests.interactable, "Wrecked hull must disable Aim Nose");
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Wrecked hull must hide Slew Lock CTA");
                 Assert.IsFalse(overlays.IsSpaceApproachInteractable, "Wrecked hull must disable Approach");
                 Assert.IsFalse(overlays.IsSpaceMatchInteractable, "Wrecked hull must disable Match");
@@ -39416,7 +39149,7 @@ namespace TacSim.Tests
                 coord.TriggerSpaceCombatHotkeyForTests("scan");
                 Assert.AreEqual(0, sent.Count, "Wrecked ship hull must suppress all space combat hotkeys");
 
-                // 2. Restored hull during active 6-DOF docking disables Lead Nose / Slew Lock / vector alignment while keeping ABORT DOCK live
+                // 2. Restored hull during active 6-DOF docking disables Slew Lock / vector alignment while keeping ABORT DOCK live
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
                     ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
@@ -40023,7 +39756,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveJW_SolarChartHelmBarAndSailingPlanGuardDepartureWhenWreckedDockingOrUnderWay()
+        public void WaveJW_SailingPlanGuardsDepartureWhenWreckedDockingOrUnderWay()
         {
             var rootGo = new UnityEngine.GameObject("WaveJW_Root");
             try
@@ -40035,74 +39768,34 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var trade = coord.TradeState;
 
-                var solarCmds = new List<string>();
-                hud.SolarMap.OnCommandRequested += solarCmds.Add;
                 var hudCmds = new List<string>();
                 hud.OnCommandSubmitted += hudCmds.Add;
 
-                var chartFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
-                    ""chart"": {
-                        ""date"": ""2351-05-13"", ""ic_now"": 74152540800, ""model"": ""ephemeris"", ""rate_permille"": 1000,
-                        ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 10000, ""occupants"": 1 },
-                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
-                        ""bodies"": [
-                            { ""id"": ""mars"", ""label"": ""Mars"", ""glyph"": ""M"", ""parent"": null, ""r_au"": 1.524, ""lon_deg"": 120.0, ""lat_deg"": 1.8, ""x_au"": -0.76, ""y_au"": 1.32, ""z_au"": 0.05, ""period_days"": 687.0, ""here"": false, ""from_here_au"": 1.482, ""lag_s"": 739.0 },
-                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""parent"": null, ""r_au"": 2.768, ""lon_deg"": 45.0, ""lat_deg"": 9.4, ""x_au"": 1.95, ""y_au"": 1.95, ""z_au"": 0.45, ""period_days"": 1680.0, ""here"": true, ""from_here_au"": null, ""lag_s"": null }
-                        ],
-                        ""routes"": [
-                            { ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""mars"", ""legs"": [{ ""from"": ""ceres"", ""to"": ""mars"" }], ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 } }
-                        ],
-                        ""window"": []
-                    }
-                }"));
-                hud.SolarMap.ApplyChartFrame(chartFrame);
-                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-
-                // 1. Wrecked hull disables SolarMap QUEUE DEPART, Helm Flight Bar DEPART, and Sailing Plan Clear & Undock
+                // 1. Wrecked hull disables Sailing Plan Clear & Undock: the word of the wreck stands on the button
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
-                hud.SolarMap.RefreshQuestGuidance();
-                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("Hull wrecked", hud.SolarMap.DepartButtonLabelSnapshot);
-                hud.SolarMap.DispatchQueueDepart();
-                Assert.AreEqual(0, solarCmds.Count, "Wrecked hull must block SolarMap DispatchQueueDepart");
-
-                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 5f, space: space);
-                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
-                Assert.AreEqual("HULL WRECKED", hud.HelmDepartPrimaryLabelSnapshot);
-                StringAssert.Contains("HULL WRECKED", hud.HelmPrimarySummarySnapshot);
-
-                hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+                trade.PickTrip("stickney"); hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Hull Wrecked", hud.SailingUndockLabelSnapshot);
+                Assert.AreEqual("Hull wrecked", hud.SailingUndockLabelSnapshot);
                 hud.TriggerSailingUndockForTests();
                 Assert.AreEqual(0, hudCmds.Count, "Wrecked hull must block Sailing Plan +ship/undock");
 
-                // 2. Restored hull + active 6-DOF docking disables departure across SolarMap, Helm Bar, and Sailing Plan
+                // 2. Restored hull + active 6-DOF docking disables it
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
                 space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jw.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
-                hud.SolarMap.RefreshQuestGuidance();
-                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("Docking", hud.SolarMap.DepartButtonLabelSnapshot);
-                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 6f, space: space);
-                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
-                Assert.AreEqual("DOCKING ACTIVE", hud.HelmDepartPrimaryLabelSnapshot);
                 hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Docking Active", hud.SailingUndockLabelSnapshot);
+                Assert.AreEqual("Docking", hud.SailingUndockLabelSnapshot);
                 space.StopDockingSession();
 
-                // 3. Under way disables SolarMap QUEUE DEPART and Sailing Plan Clear & Undock
+                // 3. Under way disables it
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
                     ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
-                hud.SolarMap.RefreshQuestGuidance();
-                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("Under way", hud.SolarMap.DepartButtonLabelSnapshot);
                 hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
-                Assert.AreEqual("Under Way", hud.SailingUndockLabelSnapshot);
+                StringAssert.Contains("The flight", hud.SailingOutputSnapshot);
             }
             finally
             {
@@ -40277,76 +39970,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.ClickSpaceApproachLockForTests(), "0 dV must block Approach Lock hotkey");
                 Assert.IsFalse(overlays.ClickSpaceMatchLockForTests(), "0 dV must block Match Lock hotkey");
                 Assert.IsTrue(overlays.ClickSpaceDecoupleForTests());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveJZ_GroundChartGuardsUndockAndQueueDepartWhenWreckedDockingOrUnderWay()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveJZ_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var gc = coord.Hud.GroundChart;
-                var space = coord.SpaceStage;
-                var trade = coord.TradeState;
-
-                var cmds = new List<string>();
-                gc.OnCommandRequested += cmds.Add;
-
-                gc.ApplyGroundFrame(JsonNode.Parse(@"{
-                    ""width"": 12, ""height"": 6, ""title"": ""Ceres Ground"",
-                    ""rows"": [""............"", ""............"", ""............"", ""............"", ""............"", ""............""],
-                    ""ground"": {
-                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
-                        ""families"": [""volatiles"", ""carbon""],
-                        ""ports"": [],
-                        ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": 0, ""lon_mdeg"": 0, ""passage"": ""passage 6 h 0 min, burn 12 t"", ""here"": false }
-                        ],
-                        ""lines"": []
-                    }
-                }"));
-                gc.SelectSite("ahuna", "A");
-                Assert.IsTrue(gc.IsUndockSiteButtonInteractable);
-                Assert.IsTrue(gc.IsQueueDepartButtonInteractable);
-
-                // 1. Wrecked hull disables Undock to Site and Queue Depart & blocks dispatch
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
-                gc.SelectSite("ahuna", "A");
-                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
-                Assert.AreEqual("Hull Wrecked", gc.UndockSiteLabelSnapshot);
-                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
-                Assert.AreEqual("Hull Wrecked", gc.QueueDepartButtonLabelSnapshot);
-                gc.DispatchUndockToSite();
-                gc.DispatchQueueDepart();
-                Assert.AreEqual(0, cmds.Count);
-
-                // 2. Restored hull + active 6-DOF docking disables Undock & Queue Depart
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
-                space.StartDockingWithOrders(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.jz.1"", ""target_label"": ""Ceres Bay 2"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
-                }"));
-                gc.SelectSite("ahuna", "A");
-                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
-                Assert.AreEqual("Docking Active", gc.UndockSiteLabelSnapshot);
-                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
-                space.StopDockingSession();
-
-                // 3. Under way disables Undock & Queue Depart
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
-                    ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
-                gc.SelectSite("ahuna", "A");
-                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
-                Assert.AreEqual("Under Way", gc.UndockSiteLabelSnapshot);
-                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
             }
             finally
             {
@@ -42479,243 +42102,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveKX_SolarSystemMapGuardsPlotCourseArrivedBannerAshoreRestockAndDepartingVoyage()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveKX_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var solar = coord.Hud.SolarMap;
-                var space = coord.SpaceStage;
-                var trade = coord.TradeState;
-                var quests = coord.Hud.QuestJournal;
-
-                var sent = new System.Collections.Generic.List<string>();
-                solar.OnCommandRequested += sent.Add;
-
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] } }
-                }"));
-                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_first_cargo_run"",
-                        ""title"": ""First Cargo Run"",
-                        ""next_room_entry"": ""room.p11_service"",
-                        ""checkpoints"": [{
-                            ""id"": ""deliver_ice"", ""title"": ""Deliver Water Ice to Stickney Yards"",
-                            ""instructions"": ""Sail to Stickney (+ship/plan stickney)."", ""checked"": false, ""live_ready"": false
-                        }]
-                    }],
-                    ""available"": [], ""completed"": []
-                }")));
-
-                var chartCeres = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
-                    ""chart"": {
-                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
-                        ""bodies"": [{ ""id"": ""ceres"", ""label"": ""Ceres"", ""radius_au"": 2.77, ""angle_deg"": 0, ""here"": true },
-                                     { ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": false }],
-                        ""routes"": [{ ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 10, ""crew_days"": 2 } }]
-                    }
-                }"));
-                var chartStickney = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
-                    ""chart"": {
-                        ""vantage"": { ""body"": ""phobos"", ""port"": ""Stickney Yards"" },
-                        ""bodies"": [{ ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": true }],
-                        ""routes"": [{ ""to"": ""ceres"", ""venue"": ""ceres"", ""body"": ""ceres"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 10, ""crew_days"": 2 } }]
-                    }
-                }"));
-
-                // 1. Healthy docked at Ceres: a departure can be filed, and the way to the provisions leads ashore
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                solar.ApplyChartFrame(chartCeres); solar.SelectBody("phobos");
-                Assert.IsTrue(solar.IsDepartButtonInteractable);
-                Assert.AreEqual("Step ashore to restock", solar.InlineFixButtonLabelSnapshot);
-
-                // 2. A wrecked hull files nothing and offers no way to restock, and nothing says that the quest has arrived
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                solar.RefreshQuestGuidance();
-                Assert.IsFalse(solar.IsDepartButtonInteractable, "Wrecked hull must disable Queue depart");
-                ChartRig.Depart(solar);
-                Assert.AreEqual(0, sent.Count, "Queue depart must send nothing when hull is wrecked");
-                Assert.IsFalse(solar.HasInlineTurnaroundFix);
-                StringAssert.Contains("Hull wrecked", solar.DossierSnapshot);
-
-                solar.ApplyChartFrame(chartStickney);
-                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Wrecked hull must not report arrived at quest destination");
-
-                // 3. The same while the ship docks
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                space.StartDockingWithOrders(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.kx.1"", ""target_label"": ""Stickney Cradle"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
-                }"));
-                solar.RefreshQuestGuidance();
-                Assert.AreEqual("Docking", solar.DepartButtonLabelSnapshot);
-                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Active docking must not report arrived at quest destination");
-
-                // 4. Departing voyage (status='departing') blocks departure, inline turnaround, and [QUEST ARRIVED]
-                space.StopDockingSession();
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
-                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
-                    }
-                }"));
-                solar.ApplyChartFrame(chartStickney);
-                Assert.IsFalse(solar.IsDepartButtonInteractable, "Departing voyage must disable Queue Depart");
-                Assert.AreEqual("Cleared to leave", solar.DepartButtonLabelSnapshot);
-                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Departing voyage must suppress arrived banner");
-                Assert.IsFalse(solar.HasInlineTurnaroundFix, "Departing voyage must hide inline turnaround fix");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveKY_GroundChartGuardsPlanPassageQuestReturnAshoreRestockAndDepartingVoyage()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveKY_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var ground = coord.Hud.GroundChart;
-                var space = coord.SpaceStage;
-                var trade = coord.TradeState;
-                var quests = coord.Hud.QuestJournal;
-
-                var sent = new System.Collections.Generic.List<string>();
-                ground.OnCommandRequested += sent.Add;
-
-                ground.ApplyGroundFrame(JsonNode.Parse(@"{
-                    ""width"": 8, ""height"": 4, ""title"": ""Ceres — Carbon Wash"",
-                    ""rows"": [ ""8."", ""4-4+"", ""2+4*2."", ""8."" ],
-                    ""ground"": {
-                        ""body"": ""ceres"", ""name"": ""Ceres"",
-                        ""family"": ""carbon"", ""family_word"": ""carbon"",
-                        ""families"": [ ""volatiles"", ""metals"", ""strategic"", ""carbon"" ],
-                        ""footer"": ""Registry R0 survey — Ceres"",
-                        ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }],
-                        ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 12, ""passage_ic_secs"": 21600 }
-                        ],
-                        ""lines"": [ ""A Ahuna Flank — rich carbon"" ]
-                    }
-                }"));
-                ground.SelectSite("ahuna", "A");
-
-                // 1. Pre-mining expedition quest with low stores + departing voyage blocks departure & restock
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""ahuna"" },
-                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
-                    }
-                }"));
-                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                        ""title"": ""Surface Prospecting"",
-                        ""next_room_entry"": ""room.p11_service"",
-                        ""checkpoints"": [
-                            { ""id"": ""scan"", ""title"": ""Scan Site"", ""instructions"": ""+tv/1 scan go"", ""checked"": false, ""live_ready"": false },
-                            { ""id"": ""sound"", ""title"": ""Sound Pocket"", ""instructions"": ""+tv/1 sound go"", ""checked"": false, ""live_ready"": false },
-                            { ""id"": ""mine"", ""title"": ""Mine carbon_ore"", ""instructions"": ""+tv/1 mine go"", ""checked"": false, ""live_ready"": false }
-                        ]
-                    }],
-                    ""available"": [], ""completed"": []
-                }")));
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                ground.BindSpaceStage(space);
-                Assert.IsFalse(ground.IsUndockSiteButtonInteractable, "Departing voyage must disable Undock to Site");
-                Assert.IsFalse(ground.IsQueueDepartButtonInteractable, "Departing voyage must disable Queue Depart");
-                Assert.AreEqual("Under Way", ground.UndockSiteLabelSnapshot);
-                StringAssert.DoesNotContain("+ship/leave", ground.QuestMiningBannerText);
-                StringAssert.DoesNotContain("+market/list", ground.QuestMiningBannerText);
-                Assert.IsTrue(ground.IsPlanSiteButtonInteractable, "Healthy ship may still inspect +ship/plan while departing");
-
-                // 2. Wrecked hull disables Plan (+ship/plan), blocks DispatchPlanPassage & TriggerPlotClaim, and strips +ship/plan hints
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                ground.BindSpaceStage(space);
-                Assert.IsFalse(ground.IsPlanSiteButtonInteractable, "Wrecked hull must disable Plan (+ship/plan)");
-                Assert.AreEqual("Hull Wrecked", ground.PlanSiteButtonLabelSnapshot);
-                StringAssert.DoesNotContain("+ship/plan", ground.QuestMiningBannerText);
-                StringAssert.DoesNotContain("+ship/plan", ground.DossierTextSnapshot);
-                sent.Clear();
-                ground.DispatchPlanPassage();
-                Assert.AreEqual(0, sent.Count, "DispatchPlanPassage must not fire when hull is wrecked");
-
-                // 3. Mined & stowed ore ready for return: wrecked hull & active docking block quest Return banner action
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ahuna"", ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""stowage"": { ""cargo_kg"": 2000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""carbon_ore"", ""qty"": 2 }] }
-                    }
-                }"));
-                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                        ""title"": ""Surface Prospecting"",
-                        ""next_room_entry"": ""room.p11_service"",
-                        ""checkpoints"": [
-                            { ""id"": ""scan"", ""title"": ""Scan Site"", ""instructions"": ""+tv/1 scan go"", ""checked"": true, ""live_ready"": true },
-                            { ""id"": ""sound"", ""title"": ""Sound Pocket"", ""instructions"": ""+tv/1 sound go"", ""checked"": true, ""live_ready"": true },
-                            { ""id"": ""mine"", ""title"": ""Mine carbon_ore"", ""instructions"": ""+tv/1 mine go"", ""checked"": true, ""live_ready"": true }
-                        ]
-                    }],
-                    ""available"": [], ""completed"": []
-                }")));
-                ground.BindSpaceStage(space);
-                Assert.IsFalse(ground.IsQuestBannerButtonInteractable, "Wrecked hull must disable quest Return button");
-                Assert.AreEqual("HULL WRECKED", ground.QuestBannerButtonLabelSnapshot);
-                StringAssert.DoesNotContain("+ship/plan", ground.QuestMiningBannerText);
-                sent.Clear();
-                Assert.IsFalse(ground.TriggerQuestBannerAction(), "TriggerQuestBannerAction must refuse +ship/plan when hull is wrecked");
-                Assert.AreEqual(0, sent.Count);
-
-                // Active 6-DOF docking also disables Plan & quest Return
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                space.StartDockingWithOrders(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.ky.1"", ""target_label"": ""Ceres Bay 1"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
-                }"));
-                ground.BindSpaceStage(space);
-                Assert.IsFalse(ground.IsPlanSiteButtonInteractable, "Active docking must disable Plan (+ship/plan)");
-                Assert.AreEqual("Docking Active", ground.PlanSiteButtonLabelSnapshot);
-                Assert.IsFalse(ground.IsQuestBannerButtonInteractable, "Active docking must disable quest Return button");
-                Assert.AreEqual("DOCKING ACTIVE", ground.QuestBannerButtonLabelSnapshot);
-                sent.Clear();
-                Assert.IsFalse(ground.TriggerQuestBannerAction(), "TriggerQuestBannerAction must refuse +ship/plan during active docking");
-                Assert.AreEqual(0, sent.Count);
-
-                // Healthy non-docking restores Plan & quest Return
-                space.StopDockingSession();
-                ground.BindSpaceStage(space);
-                Assert.IsTrue(ground.IsPlanSiteButtonInteractable);
-                Assert.IsTrue(ground.IsQuestBannerButtonInteractable);
-                StringAssert.StartsWith("RETURN:", ground.QuestBannerButtonLabelSnapshot);
-                sent.Clear();
-                Assert.IsTrue(ground.TriggerQuestBannerAction());
-                Assert.AreEqual(1, sent.Count);
-                StringAssert.StartsWith("+ship/plan ", sent[0]);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveKZ_CommandPaletteAndArenaHotkeysGuardUnarmedHullAllDryAndWreckedDockingShipActions()
         {
             var rootGo = new UnityEngine.GameObject("WaveKZ_Root");
@@ -42727,7 +42113,7 @@ namespace TacSim.Tests
                 var palette = coord.Hud.CommandPalette;
                 var arena = coord.ArenaStage;
                 var space = coord.SpaceStage;
-                var trade = coord.TradeState;
+                var trade = coord.TradeState; trade.PickTrip("stickney");
                 var solar = coord.Hud.SolarMap;
 
                 var verbs = new System.Collections.Generic.List<string>();
@@ -43069,16 +42455,16 @@ namespace TacSim.Tests
 
                 // 1. Healthy docked at Ceres: Preview Route, Queue Depart, and Step Ashore (Refuel) all enabled/visible
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQueueDepartInteractable);
                 Assert.IsTrue(hud.IsSailingQuickTopUpVisible);
 
                 // 2. Wrecked hull: disables Preview Route, Undock, Queue Depart; hides Step Ashore (Refuel) & ExchangeJump; blocks corridor commands
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Wrecked hull must disable + Queue Depart");
                 Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Wrecked hull must hide Step Ashore (Refuel)");
-                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "Wrecked hull must hide quest STEP ASHORE jump");
+                Assert.AreNotEqual("Step ashore", hud.SailingQuestActionLabelSnapshot, "nobody steps out of a wreck");
                 StringAssert.DoesNotContain("+ship/leave", hud.SailingOutputSnapshot);
                 StringAssert.DoesNotContain("+ship/leave", hud.SailingQuestBannerText);
                 sent.Clear();
@@ -43097,9 +42483,9 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
                 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Active docking must disable + Queue Depart");
-                StringAssert.DoesNotContain("[QUEST ARRIVED]", hud.SailingQuestBannerText, "Active docking must suppress aboard [QUEST ARRIVED]");
+                Assert.AreNotEqual("Step ashore", hud.SailingQuestActionLabelSnapshot, "nobody steps ashore while the ship docks");
 
                 // 4. Departing voyage (status='departing') blocks Undock, Queue Depart, and Step Ashore while keeping Preview Route
                 space.StopDockingSession();
@@ -43111,7 +42497,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
                     }
                 }"));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsFalse(hud.IsSailingUndockInteractable, "Departing voyage must disable Clear & Undock");
                 Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Departing voyage must disable + Queue Depart");
                 Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Departing voyage must hide Step Ashore (Refuel)");
@@ -44912,7 +44298,6 @@ namespace TacSim.Tests
 
                 // Live button references (T-4: invoke onClick directly, not only *ForTests wrappers)
                 Assert.IsNotNull(overlays.SpaceAimNoseButtonForTests);
-                Assert.IsNotNull(overlays.SpaceLeadNoseButtonForTests);
                 Assert.IsNotNull(overlays.SpaceAlphaStrikeButtonForTests);
                 Assert.IsNotNull(overlays.SpaceNextHostileButtonForTests);
 
@@ -44940,7 +44325,6 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
                 Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing when hull is disabled");
@@ -44965,14 +44349,13 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
                 Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: Hidden fire card must not expose interactable ABORT DOCK");
                 Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
                 space.StopDockingSession();
 
-                // 3. Blocked state: friendly & neutral locks must block live ALPHA and LEAD NOSE onClick
+                // 3. Blocked state: friendly & neutral locks must block live ALPHA onClick
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""ally_1"",
                     ""contacts"": [
@@ -44994,10 +44377,9 @@ namespace TacSim.Tests
                 }"));
                 overlays.RefreshSpaceFireCard();
                 sent.Clear();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
                 overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
 
-                // 4. Valid hostile lock -> all 4 live buttons fire exact guarded commands
+                // 4. Valid hostile lock -> all 3 live buttons fire exact guarded commands
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_1"",
                     ""contacts"": [
@@ -45022,11 +44404,6 @@ namespace TacSim.Tests
                 sent.Clear();
                 overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
                 Assert.AreEqual(1, sent.Count, "Live AIM NOSE onClick must emit slew");
-                StringAssert.StartsWith("+helm/heading ", sent[0]);
-
-                sent.Clear();
-                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
-                Assert.AreEqual(1, sent.Count, "Live LEAD NOSE onClick must emit lead slew");
                 StringAssert.StartsWith("+helm/heading ", sent[0]);
 
                 sent.Clear();
@@ -45095,10 +44472,12 @@ namespace TacSim.Tests
                         ""mounts"": [{ ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 4000 }]
                     }
                 }"));
-                Assert.IsTrue(space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float flightSec));
-                Assert.AreEqual(4f, flightSec, 0.05f);
-                Assert.Greater(leadPit, 25, "B-33: Pure +1.5 km/s vertical target velocity over 4s must elevate lead pitch (~+31 deg, not 0 deg)");
-                Assert.Less(leadPit, 36);
+                var climber = space.RadarBlips[0];
+                Assert.IsTrue(TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
+                    climber.OffsetXKm, climber.OffsetYKm, climber.OffsetZKm,
+                    climber.RelVelXKmS, climber.RelVelYKmS, climber.RelVelZKmS,
+                    space.BestBallisticFlightMs, out _, out _, out double leadZKm));
+                Assert.AreEqual(6.0, leadZKm, 0.01, "B-33: +1.5 km/s of climb over 4 s puts the mark 6 km higher");
 
                 // 3. B-34: TriggerGroundStancePreset when arena.State is null (before first frame) must return false without NRE
                 var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();

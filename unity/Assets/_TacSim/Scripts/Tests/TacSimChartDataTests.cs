@@ -55,8 +55,12 @@ namespace TacSim.Tests
             var frame = Recorded();
             Assert.AreEqual("Shipyard on Phobos, Mars", frame.FindPlace("Stickney Yards").About.Kind);
             Assert.AreEqual("Belt trading port, Ceres", frame.FindPlace("ceres").About.Kind);
-            Assert.IsNull(frame.FindPlace("isidis").About);
-            Assert.AreEqual(("Isidis Concession", "mars"), (frame.FindPlace("isidis").Name, frame.FindPlace("isidis").Body));
+            // No route leads there, so it has a row of its own in the frame, without a figure.
+            var isidis = frame.FindPlace("isidis");
+            Assert.AreEqual(("Isidis Concession", "mars", "Treaty enclave on Mars", true), (isidis.Name, isidis.Body, isidis.About.Kind, isidis.Route == null));
+            // A port that a builder added is not in the reference.
+            frame.OtherPorts.Add(new SolarChartOtherPort { Venue = "marcia", Name = "Marcia Drift" });
+            Assert.AreEqual(("marcia", "Marcia Drift", true), (frame.FindPlace("marcia").Venue, frame.FindPlace("Marcia Drift").Name, frame.FindPlace("marcia").About == null));
             Assert.IsNull(frame.FindPlace("Rim"), "a part of a name is no name");
             Assert.IsNull(frame.FindPlace("mars"));
         }

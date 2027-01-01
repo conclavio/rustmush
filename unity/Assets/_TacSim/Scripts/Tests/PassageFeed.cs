@@ -49,13 +49,8 @@ namespace TacSim.Tests
         }
         public static void ClearsOnlyFor(params string[] ports) => _clears = ports.Contains;
 
-        /// <summary>The orders of the last plan that was sent to be checked, as the commands of single orders.</summary>
-        public static List<string> Checked(IEnumerable<string> sent)
-        {
-            const string Check = "+ship/order check ";
-            string last = sent.LastOrDefault(line => line.StartsWith(Check));
-            return last == null ? new List<string>() : last.Substring(Check.Length).Split(new[] { "; " }, StringSplitOptions.None).Select(order => "+ship/order " + order).ToList();
-        }
+        /// <summary>The orders under "To file", as the commands of single orders.</summary>
+        public static List<string> Added(TacSim.UI.TacSimHudController hud) => hud.PlanDraft.Orders.ConvertAll(order => "+ship/order " + order.Typed);
 
         private static JsonNode Answer(TacSimTradeAndShipState trade, JsonNode query)
         {
@@ -115,6 +110,8 @@ namespace TacSim.Tests
         {
             TacSimPassages.AnswersForTests = null;
             TacSimOwnTime.ZoneMinutesForTests = null;
+            TacSimOwnTime.ZoneForTests = null;
+            TacSimOwnTime.NowForTests = null;
         }
     }
 }

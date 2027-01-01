@@ -14,15 +14,23 @@ namespace TacSim.World
         private const long DaySecs = 86_400;
         /// <summary>The minutes from UTC in place of those of this computer, for tests.</summary>
         internal static int? ZoneMinutesForTests;
+        /// <summary>The zone in place of that of this computer, for tests of a day on which the clock changes.</summary>
+        internal static TimeZoneInfo ZoneForTests;
 
-        public static long Now => new DateTimeOffset(Time.UtcNow).ToUnixTimeSeconds();
+        /// <summary>The second of now in place of that of this computer, for tests.</summary>
+        internal static long? NowForTests;
+
+        public static long Now => NowForTests ?? new DateTimeOffset(Time.UtcNow).ToUnixTimeSeconds();
 
         private static DateTime At(long secs) => DateTimeOffset.FromUnixTimeSeconds(secs).UtcDateTime;
         private static string Hour(long secs) => At(secs).ToString("HH:mm", CultureInfo.InvariantCulture);
-        private static long Zone(long utc) => ZoneMinutesForTests is int minutes ? minutes * 60L : (long)TimeZoneInfo.Local.GetUtcOffset(At(utc)).TotalSeconds;
+        private static long Zone(long utc) => ZoneMinutesForTests is int minutes ? minutes * 60L : (long)(ZoneForTests ?? TimeZoneInfo.Local).GetUtcOffset(At(utc)).TotalSeconds;
         private static long Own(long utc) => utc + Zone(utc);
         /// <summary>How many days <paramref name="utc"/> is after <paramref name="nowUtc"/> on the player's calendar.</summary>
-        private static long DaysFrom(long nowUtc, long utc) => (At(Own(utc)).Date - At(Own(nowUtc)).Date).Days;
+        private static long DaysFrom(long nowUtc, long utc) => (DateOf(utc) - DateOf(nowUtc)).Days;
+
+        /// <summary>The day of this second on the player's calendar.</summary>
+        internal static DateTime DateOf(long utc) => At(Own(utc)).Date;
 
         /// <summary>`07:30 (14:30 UTC)`, or `14:30 UTC` for a player whose own time that is.</summary>
         public static string Clock(long utc) => Zone(utc) == 0 ? $"{Hour(utc)} UTC" : $"{Hour(Own(utc))} ({Hour(utc)} UTC)";
@@ -55,17 +63,26 @@ namespace TacSim.World
                 return $"{Clock(at)} {(days == 0 ? "today" : days == 1 ? "tomorrow" : $"on {At(Own(at)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}")}";
             });
 
-        /// <summary>What the player typed for `at=`, such as `daily 07:10`, with its hour in UTC.</summary>
-        public static string TokenAsUtc(string token, long nowUtc) =>
-            Regex.Replace(token ?? string.Empty, "[0-9]{1,2}:[0-9]{2}$", hour => TypedAsUtc(hour.Value, nowUtc) ?? hour.Value);
+        /// <summary>An hour that the player typed in their own time, such as `07:10`, as `arrive=` takes it, or null when it is none. It is the next such hour, by the clock of its own day.</summary>
+        public static string TypedAsUtc(string typed, long nowUtc) =>
+            MomentOf(typed, 0, nowUtc) is long today ? Hour(today >= nowUtc ? today : MomentOf(typed, 1, nowUtc).Value) : null;
 
-        /// <summary>An hour that the player typed in their own time, such as `07:10`, as `arrive=` takes it, or null when it is none.</summary>
-        public static string TypedAsUtc(string typed, long nowUtc)
+        /// <summary>
+        /// The second in UTC of an hour that the player typed in their own time, such as `07:10`, on the day so many after today, or null when
+        /// it is no hour. It goes by the clock of that day, which can be another one than today's. An hour that the clock leaves out is as much
+        /// later as the clock goes forward, and of one that comes twice it is the first that is still ahead.
+        /// </summary>
+        public static long? MomentOf(string typed, int daysAhead, long nowUtc)
         {
             var hour = Regex.Match((typed ?? string.Empty).Trim(), "^([01]?[0-9]|2[0-3]):([0-5][0-9])$");
             if (!hour.Success) return null;
-            long own = int.Parse(hour.Groups[1].Value, CultureInfo.InvariantCulture) * 3_600L + int.Parse(hour.Groups[2].Value, CultureInfo.InvariantCulture) * 60L;
-            return Hour(DaySecs + own - Zone(nowUtc));
+            long own = Own(nowUtc), day = own - own % DaySecs + daysAhead * DaySecs;
+            long wanted = day + int.Parse(hour.Groups[1].Value, CultureInfo.InvariantCulture) * 3_600L + int.Parse(hour.Groups[2].Value, CultureInfo.InvariantCulture) * 60L;
+            long before = Zone(wanted - DaySecs), after = Zone(wanted + DaySecs);
+            long early = wanted - Math.Max(before, after), late = wanted - Math.Min(before, after);
+            bool isEarly = Own(early) == wanted, isLate = Own(late) == wanted;
+            if (isEarly && (!isLate || early >= nowUtc)) return early;
+            return isLate ? late : wanted - before;
         }
     }
 }

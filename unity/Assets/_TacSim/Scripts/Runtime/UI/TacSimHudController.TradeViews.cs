@@ -34,10 +34,12 @@ namespace TacSim.UI
         /// <param name="shopId">The shop whose rows the Exchange lists, or null for the whole port.</param>
         /// <param name="view">What the Exchange shows, or null for what fits how things stand now.</param>
         /// <param name="lot">The amount that a row begins with, or 0 for what the quest needs and else the last one.</param>
-        internal void OpenTerminal(TradeTerminalTab tab, string shopId = null, TacSimTradeView? view = null, int lot = 0)
+        /// <param name="page">The page of the sailing plan, or null: a window that opens begins with the runs from here, and an open one keeps its page.</param>
+        internal void OpenTerminal(TradeTerminalTab tab, string shopId = null, TacSimTradeView? view = null, int lot = 0, TacSimSailingPage? page = null)
         {
             if (Terminal == null) return;
             CloseDetailModal();
+            if (page != null || !IsTradePanelOpen) Sailing.Turn(page ?? TacSimSailingPage.Runs);
             LayOutTerminal();
             Terminal.SetOpen(true);
             Exchange.Open(shopId, view);
@@ -98,6 +100,7 @@ namespace TacSim.UI
             Terminal.CanAsk = WhyNothingGoes == null;
             _tradeHelp.Follow();
             if (ActiveTradeTab == TradeTerminalTab.Exchange) Exchange.Follow();
+            else if (ActiveTradeTab == TradeTerminalTab.Sailing) Sailing.Follow();
         }
     }
 }

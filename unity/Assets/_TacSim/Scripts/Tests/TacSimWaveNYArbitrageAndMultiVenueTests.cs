@@ -142,7 +142,7 @@ namespace TacSim.Tests
             _hud.Exchange.Pick(TacSimTradeView.Spreads);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
-            Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);
+            Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Added(_hud)[0]);
         }
 
         private static TacSim.Space.TacSimSolarChartFrame ChartOf(params (string Venue, int Days)[] ports) =>
@@ -208,7 +208,6 @@ namespace TacSim.Tests
                         ""volatiles"": [{Both("ceres", 90000, 20000)}, {Both(there, 10000, 1000)}] }} }} }}"));
                 Assert.AreEqual(loops, TacSimSpreads.Loops(_trade, null).Count, there);
                 Assert.AreEqual(loops, TacSimEconomyParsers.BuildRoundTripCircuitPlan(_trade).Count, there);
-                Assert.AreEqual(loops > 0, _trade.TryEvaluateDestinationBackhaulBrief(there, out var brief) && brief.HasBackhaul, there);
             }
         }
 

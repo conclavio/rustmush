@@ -174,6 +174,7 @@ namespace TacSim.Tests
             Section("port.trade", "ship")["stowage"]["stores_days"] = JsonNode.FromLong(30);
             HasFuel(30);
             HasQuests(QuestOf(Stock, $@"{{""id"":""buy_{good}"",""title"":""Buy at least 70 {good}"",""checked"":false,""live_ready"":false}}"));
+            Trade.PickTrip("isidis");
             Trade.Passages.Bound(null);
             Follow();
             Trade.Passages.To(Trade.Passages.Bound(null));
@@ -257,7 +258,7 @@ namespace TacSim.Tests
         [Test]
         public void AboardInThePortWhereAFinishedQuestIsTakenIn_TheClientSaysArrivedAndNothingOfAVoyage()
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             var trade = _server.Frames["port.trade"];
             trade["venue"] = trade["port_name"] = JsonNode.Null;
             trade["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");
@@ -269,8 +270,8 @@ namespace TacSim.Tests
             var hud = _coord.Hud;
             StringAssert.Contains("[QUEST ARRIVED] At CERES FREEPORT", hud.Overlays.OrbitalQuestBannerSnapshot);
             Assert.AreEqual((true, "LEAVE SHIP"), (hud.Overlays.IsOrbitalQuestStripVisible, hud.Overlays.OrbitalQuestButtonLabel));
-            StringAssert.Contains("[QUEST ARRIVED] DOCKED AT CERES FREEPORT", hud.SailingQuestBannerText);
-            Assert.AreEqual((true, "STEP ASHORE"), (hud.IsSailingQuestBannerVisible, hud.SailingQuestActionLabelSnapshot));
+            StringAssert.Contains("ready to turn in", hud.SailingQuestBannerText);
+            CollectionAssert.Contains(new[] { "Show the way", "Step ashore" }, hud.SailingQuestActionLabelSnapshot);
             Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
             StringAssert.DoesNotContain("Fuel", Journal.TrackerDetailSnapshot);
         }

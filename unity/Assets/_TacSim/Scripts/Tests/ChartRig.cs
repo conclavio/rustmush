@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.UI;
@@ -24,12 +25,19 @@ namespace TacSim.Tests
             button.Button.onClick.Invoke();
         }
 
-        /// <summary>Both presses of `Queue depart`.</summary>
+        /// <summary>The one press of `Add to the plan`.</summary>
         internal static void Depart(TacSimSolarSystemMap map)
         {
             Wait();
             map.DispatchQueueDepart();
-            map.DispatchQueueDepart();
+        }
+
+        /// <summary>What the chart asks to put under "To file", as the command of one order.</summary>
+        internal static List<string> AddedBy(TacSimSolarSystemMap map)
+        {
+            var added = new List<string>();
+            map.OnAddToPlanRequested += (order, _) => added.Add(order);
+            return added;
         }
 
         /// <summary>The row of this place as it reads, or null.</summary>

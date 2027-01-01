@@ -32,6 +32,7 @@ namespace TacSim.UI
         private readonly Action<string> _pick;
         private readonly Dictionary<string, TacSimLogButton> _buttons = new Dictionary<string, TacSimLogButton>();
         private readonly List<TacSimLogButton> _shown = new List<TacSimLogButton>();
+        private bool _wordsAlone;
 
         internal TacSimKitChoices(RectTransform root, string name, Font font, TacSimLogButton.Look look, float radius, Action<string> pick) =>
             (_root, _name, _font, _look, _radius, _pick) = (root, name, font, look, radius, pick);
@@ -48,7 +49,8 @@ namespace TacSim.UI
                     button.Button.onClick.AddListener(() => _pick?.Invoke(id));
                     _buttons.Add(id, button);
                 }
-                if (button.Word.text != choice.Says) button.Say(choice.Says);
+                string says = _wordsAlone ? choice.Words : choice.Says;
+                if (button.Word.text != says) button.Say(says);
                 bool off = !string.IsNullOrEmpty(choice.WhyOff);
                 if (button.Off != off) button.Off = off;
                 if (button.IsOn != (choice.Id == on)) button.IsOn = choice.Id == on;
@@ -73,6 +75,32 @@ namespace TacSim.UI
             return _shown.Count == 0 ? inset : x - gap;
         }
 
+        /// <summary>Puts them beside each other, all as wide. There is no room for more than the words of each, so why one is off is for its owner to say.</summary>
+        /// <param name="size">Of the letters.</param>
+        internal void Share(float inset, float width, float height, float gap, int size)
+        {
+            float wide = _shown.Count == 0 ? 0f : (width - gap * (_shown.Count - 1)) / _shown.Count;
+            for (int i = 0; i < _shown.Count; i++)
+            {
+                var button = _shown[i];
+                if (button.Word.fontSize != size) button.Word.fontSize = size;
+                // The edges on whole units, or a part would have a soft side.
+                float from = Mathf.Round(i * (wide + gap)), to = Mathf.Round(i * (wide + gap) + wide);
+                TacSimPanelColumn.Stand(button.Root, inset + from, inset, to - from, height);
+            }
+        }
+
+        /// <summary>From now on a choice reads its words alone, also while it is off.</summary>
+        internal void SayWordsAlone()
+        {
+            _wordsAlone = true;
+        }
+
+        internal void OnRaised(bool on)
+        {
+            foreach (var button in _buttons.Values) button.OnRaised = on;
+        }
+
         internal static RectTransform Root(Transform parent, string name)
         {
             var root = TacSimBarParts.Box(parent, name);
@@ -80,8 +108,10 @@ namespace TacSim.UI
             return root;
         }
 
+        /// <summary>Puts a part so far right of and under the upper left corner of what it stands in, wherever it hung before.</summary>
         internal static void Place(RectTransform root, float x, float y, float width, float height)
         {
+            if (root.anchorMin != Vector2.up || root.anchorMax != Vector2.up || root.pivot != Vector2.up) root.anchorMin = root.anchorMax = root.pivot = Vector2.up;
             var (at, size) = (new Vector2(x, -y), new Vector2(width, height));
             if (root.anchoredPosition != at) root.anchoredPosition = at;
             if (root.sizeDelta != size) root.sizeDelta = size;
@@ -118,24 +148,44 @@ namespace TacSim.UI
     /// <summary>Choices in one box, of which one is always in force, such as the size of a lot.</summary>
     internal sealed class TacSimKitSegments
     {
-        internal const float Height = 36f, Pad = 11f;
+        /// <summary><see cref="Low"/> is the height in the head of a card.</summary>
+        internal const float Height = 36f, Low = 24f, Pad = 11f;
         private const float Inset = 3f, PartHeight = 30f, Gap = 2f;
 
         private readonly TacSimKitChoices _choices;
+        private readonly bool _shares, _onRaised;
 
-        internal TacSimKitSegments(Transform parent, string name, Font font, Action<string> pick)
+        /// <param name="shares">It gets a width (<see cref="LayOut(float, float, float, float)"/>), which its parts share. Else it is as wide as its words.</param>
+        /// <param name="onRaised">It stands on a raised card.</param>
+        internal TacSimKitSegments(Transform parent, string name, Font font, Action<string> pick, bool shares = false, bool onRaised = false)
         {
+            (_shares, _onRaised) = (shares, onRaised);
             Root = TacSimKitChoices.Root(parent, name);
             var frame = Root.gameObject.AddComponent<Image>();
             TacSimUiTheme.ApplySlotChrome(frame, TacSimPalette.PanelSolid);
             TacSimChrome.Put(frame, TacSimChrome.Kind.Button, TacSimPalette.PanelSolid, 5f).Wear(new TacSimSkin(new Color(0f, 0f, 0f, 0f), TacSimPalette.Track));
             frame.raycastTarget = false;
             _choices = new TacSimKitChoices(Root, name, font, TacSimLogButton.Look.Segment, 3f, pick);
+            if (shares) _choices.SayWordsAlone();
         }
 
         internal RectTransform Root { get; }
 
-        internal void Show(IReadOnlyList<TacSimKitChoice> choices, string on) => _choices.Show(choices, on);
+        /// <param name="on">Null: none is picked.</param>
+        internal void Show(IReadOnlyList<TacSimKitChoice> choices, string on)
+        {
+            _choices.Show(choices, on);
+            if (_onRaised) _choices.OnRaised(true);
+        }
+
+        /// <summary>At this place and as wide as this. Each part has the same share, with its words in the middle.</summary>
+        /// <param name="height"><see cref="Height"/>, or <see cref="Low"/>.</param>
+        internal void LayOut(float x, float y, float width, float height = Height)
+        {
+            float inset = height < Height ? 2f : Inset;
+            _choices.Share(inset, width - 2f * inset, height - 2f * inset, Gap, height < Height ? 12 : 13);
+            TacSimKitChoices.Place(Root, x, y, width, height);
+        }
 
         /// <returns>The left end.</returns>
         internal float LayOut(float right, float y)

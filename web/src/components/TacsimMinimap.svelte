@@ -63,7 +63,7 @@
     orbitalDryDv?: boolean;
     orbitalDockingActive?: boolean;
     orbitalHullWrecked?: boolean;
-    /** The control of an order of the bridge (Q-53-1): a contact and the lead mark send one. */
+    /** The control of an order of the bridge (Q-53-1): a contact sends one. */
     orderGate: (line: string) => GateButton;
     radarZoomIdx?: number;
     onCmd: (cmd: string) => void;
@@ -422,25 +422,8 @@
               y2={orbitalRadarPlot.leadPip.y}
               class="mm-lead-line"
             />
-            {@const lead = orbitalRadarPlot.leadPip}
-            {@const leadGate = orderGate(lead.command)}
-            <g
-              class="mm-lead-pip"
-              role="button"
-              tabindex={leadGate.disabled ? -1 : 0}
-              aria-disabled={leadGate.disabled ? "true" : undefined}
-              aria-label="Slew nose to ballistic lead intercept"
-              onclick={() => {
-                if (!leadGate.disabled) onCmd(lead.command);
-              }}
-              onkeydown={(e) => {
-                if (!leadGate.disabled && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  onCmd(lead.command);
-                }
-              }}
-            >
-              <title>{leadGate.reason ?? `Lead intercept (${lead.flightSec}s): ${lead.command}`}</title>
+            <g class="mm-lead-pip">
+              <title>{`Where the contact will be in ${orbitalRadarPlot.leadPip.flightSec} s at its speed now`}</title>
               <polygon
                 points={`${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y - 4.5} ${orbitalRadarPlot.leadPip.x + 4.5},${orbitalRadarPlot.leadPip.y} ${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y + 4.5} ${orbitalRadarPlot.leadPip.x - 4.5},${orbitalRadarPlot.leadPip.y}`}
                 class="mm-lead-diamond"
@@ -1033,8 +1016,7 @@
     font-weight: 800;
   }
 
-  .mm-radar-blip[aria-disabled="true"],
-  .mm-lead-pip[aria-disabled="true"] {
+  .mm-radar-blip[aria-disabled="true"] {
     opacity: 0.42;
     cursor: not-allowed;
   }
@@ -1257,10 +1239,6 @@
     stroke-width: 1.2;
     stroke-dasharray: 2 2;
     pointer-events: none;
-  }
-
-  .mm-lead-pip {
-    cursor: pointer;
   }
 
   .mm-lead-diamond {

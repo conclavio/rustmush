@@ -58,11 +58,11 @@ namespace TacSim.Tests
                 },
                 new TacSimKitTableRow { Key = "group:ceres", Group = "Landing sites on Ceres", Aside = "by name · the way out alone" }, quest,
             };
-            var (high, under) = TacSimChartCard.Share(Room, 700f);
+            var (high, under) = TacSimKitCard.Share(Room, 700f);
             list.Place(0f, 0f, Wide, high);
             list.Draw(new PortSectionView(PortSectionState.Data, JsonNode.Parse("[]"), JsonNode.Parse("{}")), rows, string.Empty);
 
-            var port = new TacSimChartCard(one, "KitPortCard", font, desk);
+            var port = new TacSimKitCard(one, "KitPortCard", font, desk);
             void DrawPort()
             {
                 port.Begin("stickney");
@@ -74,19 +74,19 @@ namespace TacSim.Tests
                 port.Rows(("Now", "5 h 21 min · 56 t", null), ("Fastest", "3 h 16 min · 36 t", TacSimChartWords.OnDay(270)), ("Slowest", "today", null));
                 port.Words("The text of the place stands here, and scrolls with all that is in the middle of the card.");
                 port.Foot(new[] { ("A sample of a reason: the server says it, and it stands whole over the buttons.", TacSimKitLine.Tone.Refused) }, _ => "5 h 21 min (5.4 game days), there about 14:05 (21:05 UTC) today.",
-                    new[] { Act("kit:departure", "Open the departure"), Act("kit:depart", "Queue depart", names: "leaves for Stickney Yards at once") }, new[] { Act("kit:supplies", "Top up", "1,800 cr") });
-                port.End(0f, high + TacSimChartCard.Gap, Wide, under);
+                    new[] { Act("kit:departure", "Open the departure"), Act("kit:depart", "Add to the plan", names: "leaves for Stickney Yards at once") }, new[] { Act("kit:supplies", "Top up", "1,800 cr") });
+                port.End(0f, high + TacSimKitCard.Gap, Wide, under);
             }
             desk.OnChanged += DrawPort;
             DrawPort();
 
             // A far landing site: the bar, a second row of buttons, and two reasons.
             var two = Column(1);
-            var site = new TacSimChartCard(two, "KitSiteCard", font, desk);
+            var site = new TacSimKitCard(two, "KitSiteCard", font, desk);
             site.Begin("rheasilvia");
             site.Head("Mining ground, Vesta", TacSimKitInk.Plain, "Rheasilvia Commons", "4.72 AU · signal 1 min 38 s one way (39 min 15 s of game time)", false);
-            site.Figure("Fuel", "80 of 108 t · 28 t short", isShort: true, atRight: true);
-            site.Bar(66, 40, 108, 80, isShort: true);
+            site.Figure("Fuel", "80 of 109 t · 29 t short", isShort: true, atRight: true);
+            site.Bar(66, 40, 1, 109, 80, isShort: true);
             site.Figure("Provisions", "120 of 14 crew-days", right: ("Hold", "0/86 t"));
             site.Small("7 of them held back for the way home");
             site.Label("Launch window, with a full hold");
@@ -99,18 +99,18 @@ namespace TacSim.Tests
                 }, null, new[] { Act("kit:far", "Open the departure"), TacSimAct.Off("Recover rig first", null) }, new[] { Act("kit:ashore", "Step ashore to restock"), Act("kit:ground", "Ground chart") });
             site.End(0f, 0f, Wide, 520f);
 
-            var near = new TacSimChartCard(two, "KitQuestCard", font, desk);
+            var near = new TacSimKitCard(two, "KitQuestCard", font, desk);
             near.Begin("ahuna");
             near.Head("Mining ground, ice volcano · the quest's place", TacSimKitInk.Plain, "Ahuna Flank", null, true);
-            near.Figure("Fuel", "5 of 2 t", atRight: true);
-            near.Bar(1, 1, 2, 5, isShort: false);
+            near.Figure("Fuel", "5 of 3 t", atRight: true);
+            near.Bar(1, 1, 1, 3, 5, isShort: false);
             near.Quest("The quest goes on here.");
             near.Foot(null, null, new[] { Act("kit:way", "Open the departure", kind: TacSimKitKind.Way) }, null, "A pad has no market.", ("Open the plan", Nowhere));
             near.End(0f, 532f, Wide, 236f);
 
             // A body with its places, one without a port, and the list of a dot.
             var three = Column(2);
-            var body = new TacSimChartCard(three, "KitBodyCard", font, desk);
+            var body = new TacSimKitCard(three, "KitBodyCard", font, desk);
             body.Begin("mars");
             body.Head("A body with 3 places", TacSimKitInk.Plain, "Mars", "3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)", false);
             body.Links(("Isidis Concession", "port · no route", Nowhere), ("Stickney Yards", "port", Nowhere), ("Voltaire Anchorage", "port · no route", Nowhere));

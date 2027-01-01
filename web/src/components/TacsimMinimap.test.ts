@@ -208,10 +208,11 @@ describe("TacsimMinimap Orbital Radar", () => {
     // Clicking hostile contact emits +tac/lock; clicking rock emits +helm/approach
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenLastCalledWith("+tac/lock raider_1");
-    // Wave CU: Ballistic lead pip renders on moving locked contact and slews nose on click
+    // The mark ahead of a moving lock is drawn, and a press on it gives no order: the nose turns to the lock alone.
     expect(document.querySelector(".mm-lead-line")).not.toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
-    expect(onCmd.mock.calls.at(-1)?.[0]).toMatch(/^\+helm\/heading \d+,-?\d+$/);
+    const before = onCmd.mock.calls.length;
+    await fireEvent.click(document.querySelector(".mm-lead-pip")!);
+    expect(onCmd.mock.calls.length).toBe(before);
     await fireEvent.click(screen.getByRole("button", { name: "Approach Silicate" }));
     expect(onCmd).toHaveBeenLastCalledWith("+helm/approach ore_9");
 
@@ -477,7 +478,7 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(screen.getByLabelText("orbital radar locked target").getAttribute("data-lock-kind")).toBe("friendly");
   });
 
-  it("a mark or the lead pip whose order is off says why and sends nothing", async () => {
+  it("a mark whose order is off says why and sends nothing", async () => {
     const onCmd = vi.fn();
     const baseProps = {
       stationPack: makePack(),
@@ -504,27 +505,21 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
 
     const blip = screen.getByRole("button", { name: "Lock Corsair" });
-    const leadPip = screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" });
     expect(blip.getAttribute("aria-disabled")).toBe("true");
-    expect(leadPip.getAttribute("aria-disabled")).toBe("true");
 
     await fireEvent.click(blip);
-    await fireEvent.click(leadPip);
     await fireEvent.keyDown(blip, { key: "Enter" });
-    await fireEvent.keyDown(leadPip, { key: "Enter" });
     expect(onCmd).not.toHaveBeenCalled();
 
-    for (const mark of [blip, leadPip]) expect(mark.querySelector("title")?.textContent).toBe(NO_HELM);
+    expect(blip.querySelector("title")?.textContent).toBe(NO_HELM);
 
     // The tests load no style sheet, so the component's own is read here.
     const sheet = document.createElement("style");
     const source = readFileSync(resolve(process.cwd(), "src/components/TacsimMinimap.svelte"), "utf8");
     sheet.textContent = /<style>([\s\S]*)<\/style>/.exec(source)![1]!;
     document.head.append(sheet);
-    for (const mark of [blip, leadPip]) {
-      expect(getComputedStyle(mark).opacity).toBe("0.42");
-      expect(getComputedStyle(mark).cursor).toBe("not-allowed");
-    }
+    expect(getComputedStyle(blip).opacity).toBe("0.42");
+    expect(getComputedStyle(blip).cursor).toBe("not-allowed");
 
     await view.rerender(baseProps);
     await tick();
@@ -532,8 +527,6 @@ describe("TacsimMinimap Orbital Radar", () => {
     sheet.remove();
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_im");
-    await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
-    expect(onCmd.mock.calls.some((c) => typeof c[0] === "string" && c[0].startsWith("+helm/heading "))).toBe(true);
   });
 
   it("Wave IY: Orbital Radar surfaces [Docking] header cue during 6-DOF approach and tags locked rocks [Rock] without strike band", async () => {

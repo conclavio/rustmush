@@ -30,11 +30,11 @@ namespace TacSim.Tests
         {
             stage.Feed();
             stage.Open();
-            Assert.AreEqual(("stickney", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
+            Assert.AreEqual(("", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
             Assert.IsFalse(stage.Hud.IsExchangeRouteTopUpVisible);
-            // The desk is on a port by itself, and that is no pick.
+            // Nor is the desk on a port by itself.
             stage.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
-            Assert.IsNull(TacSimTradeTrip.Of(stage.Hud));
+            Assert.AreEqual(("", (TacSimTradeTrip)null), (stage.Trade.SelectedDestinationPort, TacSimTradeTrip.Of(stage.Hud)));
         });
 
         [Test]
@@ -92,11 +92,12 @@ namespace TacSim.Tests
 
         private static readonly (string Way, Action<ScreenStage> Press)[] Picks =
         {
-            ("the port button of the sailing desk", stage =>
+            ("the list of places on the departure", stage =>
             {
-                stage.Hud.OpenTerminal(TradeTerminalTab.Sailing);
+                stage.Hud.OpenSailing(TacSimSailingPage.Departure);
                 stage.Pass(ScreenStage.SettleMs);
-                stage.Press(stage.Hud.Trade.Passages.Ports.First(port => port.Venue != "ceres").Name);
+                stage.Hud.Departure.OpenPlaces();
+                stage.PressNamed($"{TacSimDepartureView.PlacesName}_isidis");
             }),
             ("a port in the trade views", stage => stage.Hud.PlanTripTo("isidis")),
             ("the chart", stage => Raise(stage.Hud.SolarMap, "OnOpenSailingPlanRequested")),

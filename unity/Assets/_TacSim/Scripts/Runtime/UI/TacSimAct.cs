@@ -43,6 +43,8 @@ namespace TacSim.UI
         /// <summary>What goes out in all, where that is more than the price. It stands there while the button waits for the second press.</summary>
         public string Total;
         public TacSimKitKind Kind;
+        /// <summary>The button is a square with this shape and no words. <see cref="Label"/> still says what it is, for the tests and for the line under it.</summary>
+        public TacSimPanelShape? Shape;
         /// <summary>The label while the button waits for the second press, and the one while the act is on its way.</summary>
         public string Asks = "Confirm", OutWords = "Sent";
         /// <summary>
@@ -68,7 +70,7 @@ namespace TacSim.UI
         /// <summary>Whether a button reads the same with this act. What it calls (<see cref="Local"/>, <see cref="Reads"/>, <see cref="After"/>) is made anew at each draw, and does not count.</summary>
         internal bool ReadsAs(TacSimAct other) =>
             other != null && Label == other.Label && Offered == other.Offered && Reason == other.Reason && Command == other.Command && Names == other.Names &&
-            (Local == null) == (other.Local == null) && Id == other.Id && Price == other.Price && Total == other.Total && Kind == other.Kind && Asks == other.Asks &&
+            (Local == null) == (other.Local == null) && Id == other.Id && Price == other.Price && Total == other.Total && Kind == other.Kind && Shape == other.Shape && Asks == other.Asks &&
             OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome;
 
         /// <summary>As it is now. Its owner can change the act and draw it again.</summary>

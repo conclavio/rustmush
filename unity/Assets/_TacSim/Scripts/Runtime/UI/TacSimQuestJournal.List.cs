@@ -157,7 +157,7 @@ namespace TacSim.UI
             }
             if (TacSimJournalRows.Of(FiledPlan().Plan) is { } plan)
             {
-                plan.Open = OpensDesk(plan, "ui:open_sailing");
+                plan.Open = OpensDesk(plan, "ui:open_plan");
                 rows.Add(plan);
             }
             if (TacSimJournalRows.Of(charter, ServerNow()) is { } leased)

@@ -15,7 +15,7 @@ namespace TacSim.Tests
         /// Lines of the server for a landing site that is too far, as it wrote them for a Dray-P with 80 t in its tank. No sample of `port.passage`
         /// has this flight.
         /// </summary>
-        private const string TooFar = "The passage to Rheasilvia Commons and the leg home burn 108 t of reaction mass; the tank holds 80 t. She is 28 t of reaction mass short. Her tank takes 80 t at most.\n" +
+        private const string TooFar = "The passage to Rheasilvia Commons and the leg home burn 108 t of reaction mass, and 1 t is kept for maneuvers; the tank holds 80 t. She is 29 t of reaction mass short. Her tank takes 80 t at most.\n" +
             "Throttle: no throttle from 457 permille fits the passage and the leg home today with the tank and locker full; throttle=457 does on 0000-06-06 (in 156 IC days).";
         private const string Ashore = "You undock from aboard the Salt Moth.";
 
@@ -26,28 +26,24 @@ namespace TacSim.Tests
             Chart("chart-port", "stickney", stage =>
             {
                 Aboard(stage);
-                Passage(stage, "stickney", 80, 60, burn: 50, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: null);
+                Passage(stage, "stickney", 80, 60, burn: 50, days: 5, needsFuel: 51, needsDays: 5, secs: 356_451, blocked: null);
             }, room: "bridge", words: "Open the departure"),
             // The recorded answer is for an arrival that the player picked on the sailing desk.
             new ScreenPicture { Id = "chart-port-short", Room = "bridge", At = "chart", Words = "Buy 5 t of reaction mass. Nothing was burned.", Before = ShortForTheArrival, Go = Ways(Named("Nav_Map"), PickAnArrival) },
             new ScreenPicture
             {
-                Id = "chart-port-armed", Room = "bridge", At = "chart", Words = "Press again to send: puts a departure for Stickney Yards on the sailing plan", Before = ShortForTheArrival,
-                Go = Ways(Named("Nav_Map"), PickAnArrival, OnePress(TacSimChartActs.DepartId)),
+                Id = "chart-port-armed", At = "chart", Words = "Press again to send: buys 45 t of reaction mass", Before = ShortAshore,
+                // The button comes with the answer for the passage, and a card whose foot has just moved takes no press for half a second.
+                Go = Ways(Named("Nav_Map"), Pick("stickney"), _ => { }, _ => { }, OnePress(TacSimChartActs.SuppliesId)),
             },
-            Chart("chart-top-up", "stickney", stage =>
-            {
-                OwnChart(stage);
-                Tank(stage, 5, 60);
-                Passage(stage, "stickney", 5, 60, burn: 48, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: Ashore);
-            }, words: "5 of 50 t · 45 t short"),
+            Chart("chart-top-up", "stickney", ShortAshore, words: "5 of 50 t · 45 t short"),
             Chart("chart-site", "ahuna", stage =>
             {
                 OwnChart(stage);
                 SailsA(stage, "dray_p");
                 Tank(stage, 5, 60);
                 Hold(stage, 86);
-                Passage(stage, "ahuna", 5, 60, burn: 1, days: 1, needsFuel: 2, needsDays: 2, secs: 3_641, blocked: Ashore, homeBurn: 1, homeDays: 1);
+                Passage(stage, "ahuna", 5, 60, burn: 1, days: 1, needsFuel: 3, needsDays: 2, secs: 3_641, blocked: Ashore, homeBurn: 1, homeDays: 1);
                 stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 0) });
             }, words: "Prep: +license"),
             Chart("chart-site-far", "rheasilvia", stage =>
@@ -58,9 +54,9 @@ namespace TacSim.Tests
                 Hold(stage, 86);
                 // The row has the way out of the card.
                 RouteTo(stage.Server.Frames["sky.chart"]["chart"], "rheasilvia")["loaded"] = JsonNode.Parse(@"{""total_s"":480000,""burn_t"":68,""crew_days"":5}");
-                Passage(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 108, needsDays: 14, secs: 480_000, blocked: TooFar, homeBurn: 40, homeDays: 9);
+                Passage(stage, "rheasilvia", 80, 120, burn: 68, days: 5, needsFuel: 109, needsDays: 14, secs: 480_000, blocked: TooFar, homeBurn: 40, homeDays: 9);
                 stage.Server.Frames["body.ground body"] = GroundOfVesta();
-            }, room: "bridge", words: "80 of 108 t · 28 t short"),
+            }, room: "bridge", words: "80 of 109 t · 29 t short"),
             new ScreenPicture { Id = "chart-body", At = "chart", Words = "A BODY WITH NO PORT", Before = EmptyHold, Go = Ways(Named("Nav_Map"), stage => stage.Hud.SolarMap.SelectBody("juno")) },
             Chart("chart-crowded", "stickney", stage =>
             {
@@ -116,6 +112,13 @@ namespace TacSim.Tests
                 Go = Ways(Named("Nav_Map"), Pick("ahuna"), OnePress(TacSimChartActs.GroundId), Press("CLAIMS")),
             },
         };
+
+        private static void ShortAshore(ScreenStage stage)
+        {
+            OwnChart(stage);
+            Tank(stage, 5, 60);
+            Passage(stage, "stickney", 5, 60, burn: 48, days: 5, needsFuel: 50, needsDays: 5, secs: 356_451, blocked: Ashore);
+        }
 
         /// <summary>The chart with this place picked in the picture.</summary>
         private static ScreenPicture Chart(string id, string venue, Action<ScreenStage> before, string words, string room = "exchange") =>

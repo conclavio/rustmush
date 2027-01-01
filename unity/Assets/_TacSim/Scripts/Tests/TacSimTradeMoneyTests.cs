@@ -534,7 +534,9 @@ namespace TacSim.Tests
         public void AHaulForAnOrganizationIsNotHeldBackByThePlayersOwnLocker()
         {
             var sent = new List<string>();
-            var panels = Hud(Trade(balance: @"""balance_minor"": 0, ""balance_text"": ""0.00cr"","), sent).EconomyPanels;
+            var trade = Trade(balance: @"""balance_minor"": 0, ""balance_text"": ""0.00cr"",");
+            var panels = Hud(trade, sent).EconomyPanels;
+            trade.PickTrip("luna");
             panels.RefreshJobsHaulReadiness();
             Assert.IsFalse(panels.IsPostHaulButtonInteractable, "the player's own locker is empty");
 

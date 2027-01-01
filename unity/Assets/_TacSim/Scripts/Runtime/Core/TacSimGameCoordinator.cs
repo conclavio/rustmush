@@ -686,9 +686,13 @@ namespace TacSim.Core
                 Hud.SolarMap.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.SolarMap.OnOpenSailingPlanRequested += destPort =>
                 {
-                    if (!string.IsNullOrEmpty(destPort) && TradeState != null)
-                        TradeState.PickTrip(destPort);
-                    OpenTerminal(TradeTerminalTab.Sailing);
+                    // `Open the plan` names no place.
+                    OpenSailing(string.IsNullOrEmpty(destPort) ? TacSimSailingPage.Plan : TacSimSailingPage.Departure, destPort);
+                };
+                Hud.SolarMap.OnAddToPlanRequested += (order, venue) =>
+                {
+                    Hud.SolarMap.SetOpen(false);
+                    AddDeparture(order, venue);
                 };
                 Hud.SolarMap.OnOpenGroundChartRequested += (body, venue) =>
                 {
@@ -711,9 +715,12 @@ namespace TacSim.Core
                 Hud.GroundChart.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.GroundChart.OnOpenSailingPlanRequested += destVenue =>
                 {
-                    if (!string.IsNullOrEmpty(destVenue) && TradeState != null)
-                        TradeState.PickTrip(destVenue);
-                    OpenTerminal(TradeTerminalTab.Sailing);
+                    OpenSailing(TacSimSailingPage.Departure, destVenue);
+                };
+                Hud.GroundChart.OnAddToPlanRequested += (order, venue) =>
+                {
+                    Hud.GroundChart.SetOpen(false);
+                    AddDeparture(order, venue);
                 };
             }
 
@@ -772,8 +779,7 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
                     OpenTerminal(TradeTerminalTab.Exchange);
                 Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.InventoryModal?.SetOpen(true);
-                Hud.CharacterSheet.OnOpenSailingPlanRequested += () =>
-                    OpenTerminal(TradeTerminalTab.Sailing);
+                Hud.CharacterSheet.OnOpenSailingPlanRequested += () => OpenSailing(TacSimSailingPage.Plan);
                 Hud.CharacterSheet.OnOpenSolarChartRequested += () => Hud.SolarMap?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenQuestJournalRequested += () => Hud.QuestJournal?.SetOpen(true);
                 Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
@@ -788,9 +794,7 @@ namespace TacSim.Core
                     OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
                 Hud.InventoryModal.OnPlotCourseRequested += portId =>
                 {
-                    if (!string.IsNullOrWhiteSpace(portId) && TradeState != null)
-                        TradeState.PickTrip(portId);
-                    OpenTerminal(TradeTerminalTab.Sailing);
+                    OpenSailing(TacSimSailingPage.Departure, portId);
                 };
                 Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;
                 Hud.InventoryModal.OnTransferCommandRequested += cmd =>
@@ -953,6 +957,7 @@ namespace TacSim.Core
             if (Hud.CommandPalette != null)
             {
                 Hud.CommandPalette.OnCommandRequested += cmd => GivePanelCommand(cmd);
+                Hud.CommandPalette.OnTypedLineRequested += Hud.SendTyped;
                 Hud.CommandPalette.OnPrefillCommandRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.CommandPalette.OnPlotStationRoomRequested += roomId => PlotStationWayfinderRoute(roomId, autoWalk: true);
                 Hud.CommandPalette.OnPlotShipCompartmentRequested += compId => PlotShipWayfinderRoute(compId, autoWalk: true);
@@ -2930,6 +2935,25 @@ namespace TacSim.Core
         private void OpenTerminal(TradeTerminalTab tab, string shopId = null, TacSimTradeView? view = null, int lot = 0)
         {
             Hud.OpenTerminal(tab, shopId, view, lot);
+            AskForWhatTheTerminalShows();
+        }
+
+        /// <summary>Opens the sailing plan on a page, and asks at once for the feeds that it shows. For the parameters see <see cref="TacSimHudController.OpenSailing"/>.</summary>
+        private void OpenSailing(TacSimSailingPage page, string port = null)
+        {
+            Hud.CloseDetailModal();
+            Hud.OpenSailing(page, port);
+            AskForWhatTheTerminalShows();
+        }
+
+        /// <summary>A departure that the player adds on a chart. Nothing is sent before `Check` on the page that opens.</summary>
+        private void AddDeparture(string order, string venue)
+        {
+            if (Hud.AddDeparture(order, venue)) AskForWhatTheTerminalShows();
+        }
+
+        private void AskForWhatTheTerminalShows()
+        {
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
@@ -3130,9 +3154,14 @@ namespace TacSim.Core
             return true;
         }
 
+        /// <summary>A macro of the player goes out now. It is a command of their own, as a typed line is.</summary>
+        private bool _sendsMacro;
+
         public void ExecutePlayerCommand(string cmd)
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
+            // A new order of a quest, of a talk or of any button waits under "To file" like every other one (ruled on 2026-12-31).
+            if (!_sendsMacro && Hud != null && Hud.TakesNewOrder(cmd)) return;
 
             if (cmd.StartsWith(WalkToCommand + " ", StringComparison.Ordinal))
             {
@@ -3227,10 +3256,10 @@ namespace TacSim.Core
                 if (cmd == "ui:open_yard") Hud.EconomyPanels?.ShowYard();
                 return;
             }
-            if (cmd == "ui:open_sailing")
+            if (cmd == "ui:open_sailing" || cmd == "ui:open_runs" || cmd == "ui:open_plan")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenTerminal(TradeTerminalTab.Sailing);
+                OpenSailing(cmd == "ui:open_runs" ? TacSimSailingPage.Runs : cmd == "ui:open_plan" ? TacSimSailingPage.Plan : TacSimSailingPage.Departure);
                 return;
             }
             if (cmd == "ui:cycle_holo")
@@ -3491,8 +3520,8 @@ namespace TacSim.Core
             }
             if (cmd == "action:undock_selected")
             {
-                string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
-                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand(TradeState.Passages.Command("+ship/undock", dest));
+                // Nobody picked a port, or the hour that was typed for it cannot be read: nothing departs, and the player sees it on the sailing desk.
+                ExecutePlayerCommand(Hud?.UndockLine ?? "ui:open_sailing");
                 return;
             }
             if (cmd == "action:start_docking")
@@ -4572,7 +4601,7 @@ namespace TacSim.Core
         private void StopBatchQueues(string reason)
         {
             foreach (var queue in BatchQueues) queue.Stop(reason);
-            Hud?.PlanDraft.Close();
+            Hud?.PlanDraft.Stopped();
         }
 
         private void TickBatchQueues(float unscaledNow)
@@ -5197,7 +5226,11 @@ namespace TacSim.Core
             if (inActiveArena)
                 HandleArenaCockpitVerb(trimmed);
             else
-                ExecutePlayerCommand(trimmed);
+            {
+                _sendsMacro = true;
+                try { ExecutePlayerCommand(trimmed); }
+                finally { _sendsMacro = false; }
+            }
             return true;
         }
 

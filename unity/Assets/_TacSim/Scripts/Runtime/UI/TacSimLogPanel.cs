@@ -27,7 +27,7 @@ namespace TacSim.UI
         private readonly Look _look;
         private readonly TacSimChrome _chrome;
         private readonly Image _shape;
-        private bool _over, _held, _isOn, _off;
+        private bool _over, _held, _isOn, _off, _onRaised;
 
         internal TacSimLogButton(Transform parent, string name, Font font, string says, int size, FontStyle style, Look look, float radius = 4f, TextAnchor align = TextAnchor.MiddleCenter)
         {
@@ -86,6 +86,16 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>It stands on a raised card, where one that is off is darker than the card.</summary>
+        internal bool OnRaised
+        {
+            set
+            {
+                _onRaised = value;
+                Paint();
+            }
+        }
+
         internal TacSimBarParts.Shape Shape
         {
             set => _shape.sprite = TacSimBarParts.Of(value);
@@ -136,10 +146,12 @@ namespace TacSim.UI
                     words = _off ? TacSimPalette.TextOff : _isOn ? TacSimPalette.Text : TacSimPalette.TextSecondary;
                     break;
                 case Look.Row:
+                    if (_isOn && !over && !held) fill = TacSimPalette.SelectedFill;
                     words = _off ? TacSimPalette.TextOff : TacSimPalette.Text;
                     break;
                 case Look.Segment:
                     if (_isOn) fill = TacSimPalette.Text;
+                    else if (_off && _onRaised) fill = TacSimPalette.PanelSolid;
                     words = _isOn ? TacSimPalette.OnLight : _off ? TacSimPalette.TextOff : TacSimPalette.TextSecondary;
                     break;
                 default:

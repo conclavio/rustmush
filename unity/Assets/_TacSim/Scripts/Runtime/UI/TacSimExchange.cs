@@ -55,9 +55,10 @@ namespace TacSim.UI
     internal sealed class TacSimExchange
     {
         /// <summary>The names in the scene of the pills, the lots, the shops and the search. An id stands behind the first two.</summary>
-        internal const string PillName = "ExchangeFilter", LotName = "ExchangeLot", ShopName = "ExchangeShopBtn", SearchName = "ExchangeSearchInput";
+        internal const string PillName = "ExchangeFilter", LotName = "ExchangeLot", ShopName = "ExchangeShopBtn", SearchName = "ExchangeSearchInput", RunsName = "ExchangeRunsLink";
         /// <summary>The width of the search, and what lies between two parts of the row.</summary>
         internal const float SearchWidth = 190f, Gap = 6f;
+        private const float RunsGap = 8f;
         /// <summary>From the head of the body: the row with its pills in the middle, and what comes under it.</summary>
         private const float RowTop = -2f, RowHeight = 36f, PillTop = 4f, UnderRow = 46f, UnderCall = 10f;
         private const string Max = "Max", Whole = "port";
@@ -69,6 +70,7 @@ namespace TacSim.UI
         private readonly TacSimKitSegments _lots;
         private readonly TacSimKitChooser _shops;
         private readonly TacSimKitField _search;
+        private readonly TacSimTextLink _runs;
         private readonly List<TacSimKitFieldTag> _fields = new List<TacSimKitFieldTag>();
         private readonly RectTransform _body;
         private ITacSimTradeCall _call;
@@ -89,6 +91,7 @@ namespace TacSim.UI
             _lots = new TacSimKitSegments(Row, LotName, font, PickLot);
             _shops = new TacSimKitChooser(Row, ShopName, font, id => _hud.ShowShop(id == Whole ? null : id));
             _search = new TacSimKitField(Row, SearchName, font, () => _hud.WhyNothingGoes) { SaysWhy = false };
+            _runs = new TacSimTextLink(Row, RunsName, font, () => _hud.OpenSailing(TacSimSailingPage.Runs));
             Refusals = new TacSimTradeRefusals(() => _hud.Trade, Redraw);
         }
 
@@ -248,7 +251,7 @@ namespace TacSim.UI
             // The runs are about the whole port. Who goes there leaves the open shop.
             pills.Add(new TacSimKitChoice(nameof(TacSimTradeView.Spreads), "Spreads"));
             _pills.Show(pills, View.ToString());
-            _pills.LayOut(0f, PillTop);
+            float pillsEnd = _pills.LayOut(0f, PillTop);
 
             // From the right: the lot, the shop or the tools of the view, and the search.
             float right = width;
@@ -284,6 +287,7 @@ namespace TacSim.UI
             if (_search.Root.anchoredPosition != at) _search.Root.anchoredPosition = at;
 
             float call = _call?.Draw(View, width) ?? 0f, top = UnderRow + (call > 0f ? call + UnderCall : 0f);
+            top += StandRuns(pillsEnd, at.x, width, top);
             TacSimKitWords.Switch(CallBox, call > 0f);
             TacSimPanelColumn.Stand(CallBox, 0f, UnderRow, width, call);
             TacSimPanelColumn.Stand(Into, 0f, top, width, Mathf.Max(0f, height - top));
@@ -293,6 +297,25 @@ namespace TacSim.UI
             if (stays && Mathf.Abs(top - _top) > 0.5f) view?.Moved();
             _top = top;
             view?.Draw(View, new Vector2(width, Mathf.Max(0f, height - top)));
+        }
+
+        /// <summary>How much of the first line of the open view the link to the runs takes, at its right end, or 0 while it stands behind the pills.</summary>
+        internal float LineTaken { get; private set; }
+
+        /// <summary>
+        /// The link to the runs from here stands behind the pills. Where the search leaves it no room it stands under the row, at the right: in the
+        /// line that Spreads begins with, and in one of its own for the other views.
+        /// </summary>
+        /// <returns>How much lower the view stands.</returns>
+        private float StandRuns(float pillsEnd, float searchAt, float width, float top)
+        {
+            float wide = _runs.Width, x = pillsEnd + RunsGap;
+            bool isBehind = x + wide + RunsGap <= searchAt, isInLine = !isBehind && View == TacSimTradeView.Spreads;
+            LineTaken = isInLine ? wide + 16f : 0f;
+            // The row hangs a little over the body, and the link hangs in the row.
+            if (isBehind) _runs.Stand(x, PillTop + (TacSimKitPills.Height - TacSimTextLink.Height) / 2f);
+            else _runs.Stand(width - wide, top - RowTop - 1f);
+            return isBehind || isInLine ? 0f : TacSimTextLink.Height + 4f;
         }
 
         /// <summary>What stands there, plain, a line each.</summary>

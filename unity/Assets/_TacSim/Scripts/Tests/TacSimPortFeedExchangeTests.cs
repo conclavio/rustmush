@@ -51,6 +51,15 @@ namespace TacSim.Tests
             Follow(0);
         }
 
+        /// <summary>The tab Sailing plan on one of its pages.</summary>
+        private void OpenTrade(TacSimSailingPage page)
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            _coord.Hud.OpenSailing(page);
+            Follow();
+            _server.Asked.Clear();
+        }
+
         private void OpenTrade(TradeTerminalTab tab)
         {
             OpenClient();

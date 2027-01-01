@@ -13,6 +13,7 @@ namespace TacSim.Tests
         public void AWindowDrawsAgainWhenThePassageHasCome_AndWhenItHasChanged()
         {
             OpenClient();
+            Trade.PickTrip("isidis");
             Follow();
             _coord.Hud.CharacterSheet.SetOpen(true);
             _coord.Hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
@@ -34,28 +35,34 @@ namespace TacSim.Tests
         public void TheArrivalOfTheSailingDeskAsksForOnePassage_AndADepartureIsFiledWhole()
         {
             HasArrivals();
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
+            Trade.PickTrip("isidis");
+            Follow();
             Follow();
             _server.AskedForPassages.Clear();
             _coord.Hud.TriggerSailingArrivalForTests();
             Follow();
-            CollectionAssert.AreEqual(new[] { @"port.passage {""to"":""ceres"",""arrive"":""+4h""}" }, _server.AskedForPassages);
+            CollectionAssert.AreEqual(new[] { @"port.passage {""to"":""isidis"",""arrive"":""+4h""}" }, _server.AskedForPassages);
 
-            _coord.Hud.TriggerSailingQueueDepartForTests();
-            Assert.AreEqual("+ship/order check depart ceres arrive=+4h", _sent.Single());
             _server.Frames["port.fleet"]["hulls"] = HullsFeed.With().Data;
             _server.Change("port.fleet/hulls");
             Follow();
+            _coord.Hud.TriggerSailingQueueDepartForTests();
+            CollectionAssert.IsEmpty(_sent, "it stands under To file, and nothing is asked");
+            PressPlan(TacSimPlanFoot.CheckId);
+            Assert.AreEqual("+ship/order check depart isidis arrive=+4h", _sent.Single());
+            Follow();
             var answer = TacSimPlanDraftTests.AnswerTo(_sent[0], "ending");
-            answer["orders"].AsArray()[0]["what"] = JsonNode.Parse(@"{ ""kind"": ""depart"", ""when"": ""now"", ""via"": null, ""throttle_permille"": null, ""arrive_after_utc_secs"": 14400, ""to"": { ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"" } }");
+            answer["orders"].AsArray()[0]["what"] = JsonNode.Parse(@"{ ""kind"": ""depart"", ""when"": ""now"", ""via"": null, ""throttle_permille"": null, ""arrive_after_utc_secs"": 14400, ""to"": { ""venue"": ""isidis"", ""port_name"": ""Isidis Concession"" } }");
             _server.Panel(TacSimPlanDraft.Feed, "keyframe", answer);
             Follow(0);
-            Assert.AreEqual(1, _sent.Count, "a departure waits for the second press");
-            StringAssert.Contains("She leaves for Ceres Freeport by herself when it is due", PlanRows.Shown);
-            StringAssert.Contains("\nCeres Freeport: 4.", PlanRows.Shown);
-            PressPlan("Confirm Departure");
-            Assert.AreEqual("+ship/order file rev=4 from=stickney depart ceres arrive=+4h", _sent.Last());
+            Assert.AreEqual(1, _sent.Count, "nothing is filed by itself");
+            StringAssert.Contains("The ship leaves for Isidis Concession by itself when it is due", PlanPageWords);
+            StringAssert.Contains("At the load now: 4 h", PlanPageWords);
+            PressPlan(TacSimPlanFoot.FileId);
+            Assert.AreEqual("+ship/order file rev=4 from=stickney depart isidis arrive=+4h", _sent.Last());
             Assert.IsNull(Trade.Passages.Arrive, "the next voyage begins with the soonest arrival");
+            _coord.Hud.Sailing.Show(TacSimSailingPage.Departure);
             _coord.Hud.TriggerSailingArrivalForTests();
             Follow();
 
@@ -72,16 +79,16 @@ namespace TacSim.Tests
             StringAssert.Contains($"{passage.Int("maneuver_t")} t of fuel stays aboard for maneuvers.", strip);
             StringAssert.Contains("nobody can call her back", strip);
             _coord.ExecutePlayerCommand("action:undock_selected");
-            Assert.AreEqual("+ship/undock ceres arrive=+4h", _sent.Last());
+            Assert.AreEqual("+ship/undock isidis arrive=+4h", _sent.Last());
 
             string prefilled = null;
             var palette = _coord.Hud.CommandPalette;
             palette.OnPrefillCommandRequested += line => prefilled = line;
             palette.SetOpen(true);
-            palette.SetQuery("sail ceres");
-            StringAssert.Contains("Sail -> Ceres Freeport", palette.SelectedEntryTitle);
+            palette.SetQuery("sail isidis");
+            StringAssert.Contains("Sail -> Isidis Concession", palette.SelectedEntryTitle);
             palette.ExecuteSelected();
-            Assert.AreEqual("+ship/plan ceres arrive=+4h", prefilled);
+            Assert.AreEqual("+ship/plan isidis arrive=+4h", prefilled);
         }
 
         /// <summary>The choices of the sample of a coast, in the answer that the recorded server gives for any voyage.</summary>
@@ -92,35 +99,39 @@ namespace TacSim.Tests
         public void TheSailingDeskShowsWhatEachArrivalTakes_AndTakesAnHourInThePlayersOwnTime()
         {
             HasArrivals();
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
+            Trade.PickTrip("isidis");
+            Follow();
             Follow();
             var hud = _coord.Hud;
             Assert.IsTrue(hud.IsSailingArrivalShown);
-            Assert.AreEqual("Arrive: Soonest", hud.SailingArrivalLabelSnapshot);
-            StringAssert.Contains("* Soonest: 36 t, 4 d, there ", hud.SailingOutputSnapshot);
-            StringAssert.Contains("8 h: 9 t, 8 d, there ", hud.SailingOutputSnapshot);
+            var table = hud.Departure.Arrivals.Table;
+            string Row(int at) => table.Shown[at];
+            bool IsField() => table.PartOf(TacSimArrivalsTable.HourKey) is { } part && part.Root.gameObject.activeSelf;
+            StringAssert.StartsWith("Soonest | ", Row(0));
+            StringAssert.EndsWith(" | 36 t | 4 | 32 t | 13%", Row(0));
+            StringAssert.EndsWith(" | 9 t | 8 | 5 t | 92%", Row(3));
             StringAssert.Contains(" more saves ", hud.SailingOutputSnapshot);
-            foreach (string label in new[] { "4 h", "6 h", "8 h", "10 h" })
+            foreach (string arrive in new[] { "+4h", "+6h", "+8h", "+10h", "+966m" })
             {
                 hud.TriggerSailingArrivalForTests();
-                Assert.AreEqual($"Arrive: {label}", hud.SailingArrivalLabelSnapshot, "the choices stay while the figures are asked for");
-                StringAssert.Contains($"* {label}: ", hud.SailingOutputSnapshot);
-                Assert.IsFalse(hud.IsSailingHourShown);
+                Assert.AreEqual(arrive, Trade.Passages.Arrive);
+                Assert.AreEqual(7, table.Shown.Count, "the choices stay while the figures are asked for");
+                StringAssert.EndsWith(" | 36 t | 4 | 32 t | 13%", Row(0));
+                Assert.IsFalse(IsField());
             }
+            StringAssert.StartsWith("On the fuel aboard | ", Row(5));
             hud.TriggerSailingArrivalForTests();
-            StringAssert.StartsWith("Arrive: 16 h", hud.SailingArrivalLabelSnapshot, "the one that fits what is aboard");
-            hud.TriggerSailingArrivalForTests();
-            Assert.AreEqual("Arrive: At an hour", hud.SailingArrivalLabelSnapshot);
-            Assert.IsTrue(hud.IsSailingHourShown);
-            Assert.AreEqual("+ship/undock ceres", Trade.Passages.Command("+ship/undock", "ceres"), "no hour is typed yet");
+            Assert.IsTrue(IsField());
+            Assert.AreEqual("+ship/undock isidis", Trade.Passages.Command("+ship/undock", "isidis"), "no hour is typed yet");
             TacSim.World.TacSimOwnTime.ZoneMinutesForTests = 60;
             hud.TypeSailingHourForTests("08:15");
             Follow();
-            Assert.AreEqual("+ship/undock ceres arrive=07:15", Trade.Passages.Command("+ship/undock", "ceres"));
-            Assert.IsTrue(hud.IsSailingHourShown);
-            StringAssert.Contains("* At 08:15 (07:15 UTC)", hud.SailingOutputSnapshot);
+            Assert.AreEqual("+ship/undock isidis arrive=07:15 go", Trade.Passages.Command("+ship/undock", "isidis"));
+            Assert.IsTrue(IsField());
+            StringAssert.StartsWith("At an hour | (07:15 UTC)", Row(6));
             hud.TypeSailingHourForTests("08:");
-            Assert.AreEqual("+ship/undock ceres", Trade.Passages.Command("+ship/undock", "ceres"));
+            Assert.AreEqual("+ship/undock isidis", Trade.Passages.Command("+ship/undock", "isidis"));
             hud.TriggerSailingArrivalForTests();
             Assert.IsNull(Trade.Passages.Arrive);
             TacSim.World.TacSimOwnTime.ZoneMinutesForTests = 0;
@@ -131,7 +142,10 @@ namespace TacSim.Tests
         public void AMiningSiteOffersTheThrottleThatFits_AndFullThrustAgain()
         {
             var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
-            OpenTrade(TradeTerminalTab.Sailing);
+            _server.Frames[PortFeedStore.PassageFeed]["destinations"].AsArray().First(row => row.Str("venue") == "isidis")["is_site"] = JsonNode.FromBool(true);
+            OpenTrade(TacSimSailingPage.Departure);
+            Trade.PickTrip("isidis");
+            Follow();
             Follow();
             var hud = _coord.Hud;
             Assert.IsFalse(hud.IsSailingThrottleShown);
@@ -139,29 +153,33 @@ namespace TacSim.Tests
             _server.Change("port.trade/ship");
             Follow();
             Follow();
-            Assert.AreEqual("Throttle 520", hud.SailingThrottleLabelSnapshot);
-            hud.TriggerSailingThrottleForTests();
-            Assert.AreEqual("+ship/undock ceres throttle=520", Trade.Passages.Command("+ship/undock", "ceres"));
+            Assert.AreEqual("Use throttle 520", hud.SailingThrottleLabelSnapshot);
+            Time.unscaledTime += 1f;
+            Assert.IsTrue(hud.TriggerSailingThrottleForTests());
+            Assert.AreEqual("+ship/undock isidis throttle=520", Trade.Passages.Command("+ship/undock", "isidis"));
             passage["throttle_that_fits"] = JsonNode.Parse("null");
             Follow();
             _server.Change("port.trade/ship");
             Follow();
             Follow();
-            Assert.AreEqual("Full Throttle (now 520)", hud.SailingThrottleLabelSnapshot);
-            hud.TriggerSailingThrottleForTests();
-            Assert.AreEqual("+ship/undock ceres", Trade.Passages.Command("+ship/undock", "ceres"));
+            Assert.AreEqual("Full thrust again", hud.SailingThrottleLabelSnapshot);
+            Time.unscaledTime += 1f;
+            Assert.IsTrue(hud.TriggerSailingThrottleForTests());
+            Assert.AreEqual("+ship/undock isidis", Trade.Passages.Command("+ship/undock", "isidis"));
         }
 
         [Test]
         public void APassageWithOneTimeHasNothingToChoose()
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
+            Trade.PickTrip("isidis");
             Trade.Passages.Arrive = "+8h";
             Follow();
             Follow();
+            _coord.Hud.Sailing.Follow();
             Assert.IsFalse(_coord.Hud.IsSailingArrivalShown);
             Assert.IsNull(Trade.Passages.Arrive);
-            Assert.AreEqual("+ship/undock ceres", Trade.Passages.Command("+ship/undock", "ceres"));
+            Assert.AreEqual("+ship/undock isidis", Trade.Passages.Command("+ship/undock", "isidis"));
         }
 
         /// <summary>The rig dialog has the button in two places: with the rig aboard, and with the rig still out.</summary>
@@ -169,7 +187,7 @@ namespace TacSim.Tests
         [TestCase("out")]
         public void TheRigDialogPlansTheReturnThatIsPickedOnTheSailingDesk(string rig)
         {
-            OpenTrade(TradeTerminalTab.Sailing);
+            OpenTrade(TacSimSailingPage.Departure);
             Follow();
             _coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""active"": [{
                 ""key"": ""mine"", ""title"": ""Mine"",
@@ -208,8 +226,7 @@ namespace TacSim.Tests
             {
                 Follow();
                 Follow();
-                StringAssert.Contains(tag, _coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains(tag, _coord.Hud.SailingQuestBannerText);
+                StringAssert.Contains(tag == "[FUEL SHORT]" ? "1 t short" : "Ready to leave", _coord.Hud.SailingOutputSnapshot);
                 Assert.AreEqual(tag == "[FUEL SHORT]", _coord.Hud.QuestJournal.ShownCard.IsShipShort, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("Isidis Concession", _coord.Hud.QuestJournal.ShownCard.Ship);
             }
@@ -251,44 +268,6 @@ namespace TacSim.Tests
             Enter("#41");
             Follow();
             Assert.AreEqual(true, Trade.Passages.To("ceres").CanDepart);
-        }
-
-        [Test]
-        public void ADepartureOfTheLegBuilderKeepsItsArrivalUntilTheSecondPress()
-        {
-            _server.Frames["port.fleet"]["hulls"] = HullsFeed.With().Data;
-            OpenTrade(TradeTerminalTab.Sailing);
-            Follow();
-            var hud = _coord.Hud;
-            foreach (var (arrive, sends) in new[] { ("+8h", "+ship/order depart ceres arrive=+8h"), ("07:10", "+ship/order depart ceres arrive=07:10") })
-            {
-                hud.SetSailingDepartLegForTests("ceres", arrive: arrive);
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                CollectionAssert.IsEmpty(_sent, "a departure waits for the second press");
-                Follow();
-                Assert.AreEqual(sends, hud.SailingLegPreviewCommandSnapshot);
-                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.AreEqual(sends, _sent.Single());
-                Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot, "the next departure begins with the soonest arrival");
-                _sent.Clear();
-            }
-        }
-
-        [Test]
-        public void ALaterLegCanBeFiledBackToThePortWhereSheLies()
-        {
-            OpenTrade(TradeTerminalTab.Sailing);
-            Follow();
-            var hud = _coord.Hud;
-            // Without a departure on the plan the builder has only the ports that she can clear for.
-            hud.ReadHulls(HullsFeed.With());
-            hud.SetSailingDepartLegForTests("stickney");
-            Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot);
-            hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "", HullsFeed.Depart("ceres"), "stickney"))));
-            hud.SetSailingDepartLegForTests("");
-            for (int i = 0; i < 20 && !hud.SailingLegPreviewCommandSnapshot.EndsWith("depart stickney"); i++)
-                hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(button => Label(button)?.StartsWith("To: ") == true).onClick.Invoke();
-            Assert.AreEqual("+ship/order depart stickney", hud.SailingLegPreviewCommandSnapshot);
         }
     }
 }

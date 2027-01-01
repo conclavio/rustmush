@@ -38,6 +38,8 @@ namespace TacSim.UI
     public sealed class TacSimCommandPalette : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
+        /// <summary>A line that the player typed here goes to the server as it is.</summary>
+        public event Action<string> OnTypedLineRequested;
         public event Action<string> OnPrefillCommandRequested;
         public event Action<string> OnPlotStationRoomRequested;
         public event Action<string> OnPlotShipCompartmentRequested;
@@ -1409,7 +1411,9 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Menu [Esc]", "Options, report a bug, change character or quit the game", () => OnUiActionRequested?.Invoke("ui:menu"), "exit leave logout log off sign out"));
             _allEntries.Add(new PaletteEntry("UI", "Open Minds & Sealing [F10]", "Mind market, holdings, ship seal, workshop & live trace", () => OnUiActionRequested?.Invoke("ui:minds"), "mind market rhai doctrine"));
             _allEntries.Add(new PaletteEntry("UI", "Open Port Commodity Exchange", "Live market book, cargo gauges & trade", () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort)));
-            _allEntries.Add(new PaletteEntry("UI", "Open Sailing Plan Builder", "Plot corridor fuel burn & departure orders", () => OnCommandRequested?.Invoke("ui:open_sailing")));
+            _allEntries.Add(new PaletteEntry("UI", "Runs from here", "What sells for more elsewhere than it costs here, by flight time", () => OnCommandRequested?.Invoke("ui:open_runs"), "sailing plan trade runs spreads bulletin"));
+            _allEntries.Add(new PaletteEntry("UI", "Departure", "Where to, the arrivals, and what the flight takes", () => OnCommandRequested?.Invoke("ui:open_sailing"), "sailing plan undock depart route passage"));
+            _allEntries.Add(new PaletteEntry("UI", "Filed plan", "The orders that are filed, and those that are about to be", () => OnCommandRequested?.Invoke("ui:open_plan"), "sailing plan orders to file queue check"));
             _allEntries.Add(new PaletteEntry("UI", "Open Display, Audio & Camera Options", "Window size, UI scale, audio mixer, camera FOV & HUD density", () => OnUiActionRequested?.Invoke("ui:options")));
             _allEntries.Add(new PaletteEntry("UI", "Toggle Cinematic HUD Mode [F9]", "Hide/restore non-essential HUD chrome for clean immersion", () => OnUiActionRequested?.Invoke("ui:toggle_cinematic_hud")));
             _allEntries.Add(new PaletteEntry("UI", "Cycle Orbital / Vehicle Camera [V]", "Switch Bridge / Chase / Tactical High-Orbit", () => OnUiActionRequested?.Invoke("ui:cycle_cam")));
@@ -1562,11 +1566,7 @@ namespace TacSim.UI
             string typed = (query ?? string.Empty).Trim();
             if (typed.Length > 0 && !MushProtocol.ContainsControlChars(typed))
             {
-                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () =>
-                {
-                    TacSimSecondPress.LetGo(typed);
-                    OnCommandRequested?.Invoke(typed);
-                });
+                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () => OnTypedLineRequested?.Invoke(typed));
                 bool held = scored.Count > 0 && !scored[0].loose;
                 _filteredIndices.Insert(held ? Mathf.Min(scored.Count, MaxVisibleRows - 1) : 0, SendAsTyped);
             }

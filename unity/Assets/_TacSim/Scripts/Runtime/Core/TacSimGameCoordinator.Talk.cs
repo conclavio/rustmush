@@ -463,7 +463,7 @@ namespace TacSim.Core
                     break;
 
                 case "desk:dockmaster":
-                    OpenTerminal(TradeTerminalTab.Sailing);
+                    OpenSailing(TacSimSailingPage.Departure);
                     break;
 
                 case "desk:refit":
