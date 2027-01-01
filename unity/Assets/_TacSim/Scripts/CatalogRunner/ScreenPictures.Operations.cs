@@ -16,12 +16,25 @@ namespace TacSim.Tests
         private static ScreenPicture[] OperationsPictures() => new[]
         {
             // The number 1 is the one of the sample that the player declared and did not activate.
-            OfSection("trade-operations", TacSimWorksSection.Operations, "1 d 6 h (30 game days). 1 d 4 h to 3 d 12 h (28 to 84 game days)", null, stage => stage.Hud.OperationsPage.Turn("1"),
+            OfSection("trade-operations", TacSimWorksSection.Operations, "1 d 6 h (30 game days).", null, stage => stage.Hud.OperationsPage.Turn("1"),
                 stage => { stage.Hud.OperationsPage.PickTerm("notice"); stage.Type("how long", "30"); }),
             OfSection("operations-notice", TacSimWorksSection.Operations, "You read its notice alone", null, stage => stage.Hud.OperationsPage.Turn("5")),
             OfSection("operations-drop", TacSimWorksSection.Operations, "Press again to send: drops", null, stage => stage.Hud.OperationsPage.Turn("1"), OneAct("op:1:drop")),
             OfSection("operations-terms", TacSimWorksSection.Operations, "Who gets the bond", null, stage => stage.Hud.OperationsPage.Turn("1"), Named($"{TacSimOperationsView.TermList}_Box")),
             OfSection("operations-declare", TacSimWorksSection.Operations, "cannot have the sign =", null, stage => stage.Type("what the operation is for", "hold = the relay")),
+            OfSection("operations-bond", TacSimWorksSection.Operations, "100 cr on account #43, reserved when you activate it.", null, TermOfOwn("bond"), stage => { stage.Hud.OperationsPage.PickWho("43"); stage.Type("how much", "100"); }),
+            OfSection("operations-people", TacSimWorksSection.Operations, "account #47", stage =>
+            {
+                // Made: the sample has the bond on an account that the player's list of accounts does not have, and then no account of an organization fits it.
+                var bond = OperationIn(stage, 1)["terms"]["bond"];
+                (bond["account_id"], bond["amount_text"]) = (JsonNode.FromLong(43), JsonNode.FromString("400.00cr"));
+            }, TermOfOwn("bond.forfeit"), Settles, Named($"{TacSimOperationsView.WhoList}_Box")),
+            OfSection("operations-units", TacSimWorksSection.Operations, "takes unit #88 out of", null, stage => stage.Hud.OperationsPage.Turn("1"), Named($"{TacSimOperationCard.SegmentsName}_{TacSimOperationCard.OfUnits}"),
+                stage => stage.Type("or its number", "88"), OneAct(TacSimOperationsDesk.TakeId)),
+            // Made: no sample has one that stopped. The word is one of `PauseReason::label`.
+            OfSection("operations-settling", TacSimWorksSection.Operations, "It has stopped, and staff know of it", stage => OperationIn(stage, 3)["paused_text"] = JsonNode.FromString("unfunded"), stage => stage.Hud.OperationsPage.Turn("3")),
+            OfSection("operations-none", TacSimWorksSection.Operations, TacSimOperationsDesk.NoOperations, stage => stage.Server.Frames["campaign"]["operations"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}")),
+            OfSection("operations-other", TacSimWorksSection.Operations, "Only its declarer and staff read its other terms.", null, stage => stage.Hud.OperationsPage.Turn("4")),
             OfSection("trade-posture", TacSimWorksSection.Posture, "While the crew has no link, a mind flies the ship on Return.", TheShipIsTheSaltMoth),
             OfSection("trade-captives", TacSimWorksSection.Posture, "Press again to send: releases Birch, who stays aboard", stage =>
             {
@@ -39,6 +52,15 @@ namespace TacSim.Tests
             InTheBayOnThePad("bay-launch-mind", @"{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}", "Press again to send: launches rig 2", OneAct(TacSimMindLaunch.IdOf(2))),
             InTheBayOnThePad("bay-launch-minds", @"{""slot"":1,""state"":""bay""},{""slot"":2,""state"":""bay""}", "draft:scout"),
         };
+
+        private static JsonNode OperationIn(ScreenStage stage, long id) => stage.Server.Frames["campaign"]["operations"]["rows"].AsArray().First(row => row.Long("id") == id);
+        private static Action<ScreenStage> TermOfOwn(string field) => stage =>
+        {
+            stage.Hud.OperationsPage.Turn("1");
+            stage.Hud.OperationsPage.PickTerm(field);
+        };
+        /// <summary>The parties are asked for when somebody is to be picked.</summary>
+        private static void Settles(ScreenStage stage) => stage.Pass(ScreenStage.SettleMs);
 
         /// <summary>The sample of the fleet calls it otherwise than that of the trade, which the head of the window reads.</summary>
         private static void TheShipIsTheSaltMoth(ScreenStage stage) => stage.Server.Frames["port.fleet"] = JsonNode.Parse(stage.Server.Frames["port.fleet"].ToJson().Replace("Passenger Moth", "Salt Moth"));

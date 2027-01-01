@@ -224,11 +224,11 @@ namespace TacSim.Tests
             stage.Pass(ScreenStage.SettleMs);
             stage.Hud.OpenWorks(picture == "trade-captives" ? TacSimWorksSection.Posture : TacSimWorksSection.Operations);
             stage.Pass(ScreenStage.SettleMs);
-            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.List;
+            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.Parts;
             if (picture == "trade-operations")
             {
                 WorksOrdersStage.Wait(1f);
-                list.Table.OpenOf("op:1").onClick.Invoke();
+                stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
                 stage.Pass(ScreenStage.SettleMs);
             }
             list.Show(id.Replace(":out:", ":unit:"));
