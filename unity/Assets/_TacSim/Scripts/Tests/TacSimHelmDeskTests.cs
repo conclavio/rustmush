@@ -74,8 +74,11 @@ namespace TacSim.Tests
             {
                 Time.unscaledTime += 10f;
                 set();
-                Assert.AreEqual((TacSimHelmBoard.Old, false), (Hud.HelmState.Board, IsThere(TacSimHelmDesk.PanelName)), $"{board} has no page yet");
-                StringAssert.Contains("HelmFlightDeckBar OrbitalMiningAndTacBar", OldOnes);
+                if (Hud.Helm.PageOf(board) == null)
+                {
+                    Assert.AreEqual((TacSimHelmBoard.Old, false), (Hud.HelmState.Board, IsThere(TacSimHelmDesk.PanelName)), $"{board} has no page yet");
+                    StringAssert.Contains("HelmFlightDeckBar OrbitalMiningAndTacBar", OldOnes);
+                }
 
                 HelmStandIn.On(Hud, board);
                 for (int frame = 0; frame < 3; frame++)

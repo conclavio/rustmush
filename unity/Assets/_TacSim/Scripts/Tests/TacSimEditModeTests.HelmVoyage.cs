@@ -184,10 +184,12 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 0f);
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                // The player frame names the phase too, although the drive burns at its throttle all the way.
+                // At the controls the panel of the helm takes its place.
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{ ""mode"": ""passage"", ""thrust_permille"": 1000 }"));
                 coord.SyncMmorpgHudFramesForTests(TacSim.Core.TacSimActiveStage.ShipHelmSeated);
-                Assert.AreEqual("FLIP TURNOVER", coord.Hud.UnitFrames.PlayerBar1Text);
+                coord.Hud.FollowHelm();
+                coord.Hud.Helm.Draw();
+                StringAssert.StartsWith("Under way\nTo Stickney Yards\nArrives in\n1 h 2", coord.Hud.Helm.Words);
 
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -204,8 +206,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 0f);
-                StringAssert.Contains("BRAKING BURN", coord.Hud.HelmPrimarySummarySnapshot);
+                coord.Hud.Helm.Draw();
+                StringAssert.StartsWith("Under way\nTo Stickney Yards\nArrives in\n48:00\n", coord.Hud.Helm.Words);
             }
             finally
             {
