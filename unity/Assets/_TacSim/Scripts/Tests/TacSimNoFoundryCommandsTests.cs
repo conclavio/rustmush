@@ -4,7 +4,7 @@ using NUnit.Framework;
 namespace TacSim.Tests
 {
     /// <summary>No command of the foundry is in the trade window (53c, CL.59).</summary>
-    public sealed class TacSimRelayPlannersTests
+    public sealed class TacSimNoFoundryCommandsTests
     {
         [Test]
         public void TheTradeWindowSendsNoCommandOfTheFoundryOrTheCruiser()

@@ -38,7 +38,7 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
-        /// <summary>A planner that needs so many units cannot quote this lot for them (53a B-473).</summary>
+        /// <summary>Sold only whole, so nobody who needs another amount can count on this lot (53a B-473).</summary>
         public bool TakesNoPart => SoldWhole && !IsWantedBid && Quantity != 1;
         /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
         public long? NetUnitMinor;

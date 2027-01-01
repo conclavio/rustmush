@@ -7,7 +7,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>The runs of the bulletin.</summary>
-    public sealed partial class TacSimAdvisorSafetyTests
+    public sealed partial class TacSimBulletinRunsTests
     {
         /// <summary>A run is offered only when she can clear for its first port (53a B-002).</summary>
         [Test]
@@ -18,7 +18,7 @@ namespace TacSim.Tests
                 PassageFeed.Reset();
                 PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
                 if (!on) PassageFeed.ClearsOnlyFor("titan");
-                var root = new GameObject("AdvisorSafetySpreads");
+                var root = new GameObject("BulletinRunsSpreads");
                 try
                 {
                     var hud = OpenRuns(root, new List<string>());

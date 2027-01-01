@@ -9,8 +9,8 @@ using TacSim.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Gives the History tab and the advisor what `port.finance` would send, for tests of a window without a server. The shapes
-    /// are those of `web/src/lib/fixtures/port/port_finance.json`, which <see cref="TacSimPortFeedTests"/> holds the reader to.
+    /// Gives a window what `port.finance` would send, for tests without a server. The shapes are those of
+    /// `web/src/lib/fixtures/port/port_finance.json`, which <see cref="TacSimPortFeedTests"/> holds the reader to.
     /// </summary>
     internal static class BookFeed
     {

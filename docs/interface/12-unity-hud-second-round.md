@@ -180,7 +180,10 @@ Nothing here holds up the next cuts.
 - **The three other tabs of the terminal** (history, jobs, works) have their old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
 - **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
-  or port. Until the works has its board, no row of the catalog says how many runs the hold covers nor where the product sells. The
+  or port. Until the works has its board, no row of the catalog says how many runs the hold covers nor where the product sells.
+  One card was a warning and no pick: raiders work Ahuna Flank and Urvara Reach, who they are, and that a raid can come when 3 or more
+  units are out and their rigs carry 1 t of ore or more. In Unity only the typed `help field` says it now. Its place is at the site
+  in the ground survey chart, before the player goes there, and no board has it yet: the slice of the open field (board 15c) takes it. The
   web and the terminal keep what they have, and the web's advisors still reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
   the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all

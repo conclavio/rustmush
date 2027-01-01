@@ -13,7 +13,7 @@ namespace TacSim.Tests
     /// Unit CL.1: a run is offered only where she can clear for its first port (53a B-002), and no screen clears a ship
     /// (B-027).
     /// </summary>
-    public sealed partial class TacSimAdvisorSafetyTests
+    public sealed partial class TacSimBulletinRunsTests
     {
         // Full tanks and stores, and quotes at three ports that make a run that pays.
         private static TacSimTradeAndShipState BuildTrade()
@@ -67,7 +67,7 @@ namespace TacSim.Tests
         /// <summary>A client with a run to offer. The test presses, and `Sends` looks at what went out.</summary>
         private static void WithRuns(System.Action<TacSimHudController, List<string>, System.Action<bool>> presses)
         {
-            var root = new GameObject("AdvisorSafetyRuns");
+            var root = new GameObject("BulletinRuns");
             PassageFeed.Lists(("luna", "ceres"));
             try
             {

@@ -6,8 +6,8 @@ namespace TacSim.UI
 {
     /// <summary>
     /// The posture of the ship and the captives aboard on the Industry tab (doc 53 unit CL.38b). What the lines say is in
-    /// <see cref="TacSimFieldDesk"/>, and here is what it asks for and what a press does. The twin is `PostureDesk.svelte`. The claims have their desk in the ground chart, and the rigs in
-    /// the World window.
+    /// <see cref="TacSimFieldDesk"/>, and here is what it asks for and what a press does. The twin is `PostureDesk.svelte`.
+    /// The claims have their desk in the ground chart, and the rigs in the World window.
     /// </summary>
     public sealed partial class TacSimEconomyPanels
     {
