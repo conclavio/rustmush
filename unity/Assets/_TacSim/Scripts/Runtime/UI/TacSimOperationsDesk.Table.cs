@@ -17,31 +17,31 @@ namespace TacSim.UI
         /// <summary>The number of the operation that is open, or null.</summary>
         public string Open;
         public Action<string> Turn = _ => { };
-        /// <summary>The term whose form stands under the table, as `bond`, or null.</summary>
+        /// <summary>The term that the card under the details sets, as `bond`, or null.</summary>
         public string Term;
+        /// <summary>Picks a term from its row.</summary>
+        public Action<string> PickTerm = _ => { };
         /// <summary>How much game time has passed since the answer.</summary>
         public double PassedIcSecs;
         /// <summary>What the server said against an act, by its id.</summary>
         public Func<string, string> RefusalOf = _ => null;
     }
 
-    /// <summary>The same operations as rows of a table of the kit. What a term, a bond and a gate mean is the same as in the cards.</summary>
+    /// <summary>The list of the operations, and the terms, the units and the acts of the one that is open.</summary>
     internal static partial class TacSimOperationsDesk
     {
         internal const string DeclareId = "op:declare", TermId = "op:term", AddId = "op:add", TakeId = "op:take";
         /// <summary>The server takes no more letters for what one is for (`MAX_OBJECTIVE_BYTES`), and no other notice. The game counts both in hours. A test holds them to `mush-campaign/src/record.rs`.</summary>
         internal const int MostLetters = 240, LeastNoticeHours = 28 * 24, MostNoticeHours = 84 * 24;
-        internal const string NotSaidFor = "Say what the operation is for.", NoEqualSign = "What it is for cannot have the sign = in it.", NotSaidWhat = "Say what the term is to be.", PickTerm = "Pick a term.", NoUnit = "Pick a ship, or type the number of a unit.";
+        internal const string NotSaidFor = "Say what the operation is for.", NoEqualSign = "What it is for cannot have the sign = in it.", NotSaidWhat = "Say what the term is to be.", PickTerm = "Pick a term.", NoUnit = "Pick a ship, or type the number of a unit.",
+            Order = "Yours first, then those whose plan you read, then notices.", OnlyAsks = "If the account needs a signature, this only asks for it, and the operation stays declared.";
         private const string NoticeAlone = "You read its notice alone, which does not say whether it has begun, was called off or is over.";
-        private const int Words = 0, Parts = 1;
         private const double Hour = 3_600.0;
 
-        internal static readonly IReadOnlyList<TacSimKitColumn> Columns = new[]
-        {
-            new TacSimKitColumn { Head = "Operation, yours first, then those whose plan you read, then notices", Grows = true, Least = 260f }, new TacSimKitColumn { Head = "State", Least = 124f, IsRight = true }, new TacSimKitColumn(),
-        };
+        /// <summary>The list has no head: what it is ordered by stands over it.</summary>
+        internal static readonly IReadOnlyList<TacSimKitColumn> Columns = new[] { new TacSimKitColumn { Grows = true, Least = 180f }, new TacSimKitColumn() };
         /// <summary>For the terms and the units of the one that is open.</summary>
-        internal static readonly IReadOnlyList<TacSimKitColumn> PartColumns = new[] { new TacSimKitColumn { Least = 190f }, new TacSimKitColumn { Grows = true, Least = 260f }, new TacSimKitColumn() };
+        internal static readonly IReadOnlyList<TacSimKitColumn> PartColumns = new[] { new TacSimKitColumn { Least = 146f }, new TacSimKitColumn { Grows = true, Least = 200f }, new TacSimKitColumn() };
 
         // ---- Words ------------------------------------------------------------------------------------------------------
 
@@ -81,6 +81,13 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The seconds of the game until the window opens and closes, or nulls, and whether its time runs for sure: a notice does not tell.</summary>
+        private static (double? Opens, double? Closes, bool Goes) WindowOf(JsonNode row, JsonNode frame, double passed)
+        {
+            double? Left(string key) => row[key].IsNumber && frame != null && frame["now_ic"].IsNumber ? row.Long(key) - frame.Long("now_ic") - passed : (double?)null;
+            return (Left("opens_ic"), Left("closes_ic"), row.Str("state") == "activated" || row.Str("state") == "running");
+        }
+
         /// <summary>
         /// When the window opens and closes, and nothing of one that was called off. One that is only declared has no countdown: its notice counts from
         /// its activation. A notice does not tell whether the operation still stands.
@@ -90,15 +97,26 @@ namespace TacSim.UI
             string state = row.Str("state");
             if (state == "aborted") return null;
             if (state == "declared") return $"Once it is activated, the window opens after {SpanBetween(row["notice_ic"], row["opens_ic"])} and stays open for {SpanBetween(row["opens_ic"], row["closes_ic"])}.";
-            double? Left(string key) => row[key].IsNumber && frame != null && frame["now_ic"].IsNumber ? row.Long(key) - frame.Long("now_ic") - passed : (double?)null;
-            double? opens = Left("opens_ic"), closes = Left("closes_ic");
+            var (opens, closes, goes) = WindowOf(row, frame, passed);
             if (opens == null || closes == null) return "When the window opens and closes is unknown.";
-            bool goes = state == "activated" || state == "running";
             if (closes <= 0) return goes ? "The time of the window is over." : "The window was set to close before now.";
             string close = $"in {TacSimChartWords.Flight(closes.Value)}";
             if (opens <= 0) return goes ? $"The window closes {close}." : $"The window was set to open before now, and is set to close {close}.";
             string open = $"in {TacSimChartWords.Flight(opens.Value)}";
             return goes ? $"The window opens {open} and closes {close}." : $"The window is set to open {open} and to close {close}.";
+        }
+
+        /// <summary>The same in a few words, for the list. One that is over or is being settled has no times that matter any more, but those that were set.</summary>
+        internal static string ShortTimesOf(JsonNode row, JsonNode frame, double passed)
+        {
+            string state = row.Str("state");
+            if (state == "aborted") return null;
+            if (state == "declared") return "not activated";
+            var (opens, closes, goes) = WindowOf(row, frame, passed);
+            if (opens == null || closes == null) return "its times are unknown";
+            if (closes <= 0) return goes ? "the time of its window is over" : "was set to close before now";
+            string which = opens > 0 ? "open" : "close", when = $"in {TacSimChartWords.Flight(opens > 0 ? opens.Value : closes.Value)}";
+            return goes ? $"{which}s {when}" : $"set to {which} {when}";
         }
 
         /// <summary>How a term stands. The two times are the player's own first.</summary>
@@ -108,40 +126,52 @@ namespace TacSim.UI
 
         // ---- Rows -------------------------------------------------------------------------------------------------------
 
-        /// <summary>A row for each operation in the order of the server, and under the open one its terms and its units.</summary>
-        internal static List<TacSimKitTableRow> TableOf(TacSimOperationsLook look)
+        /// <summary>`Operation 1, declared by Ann.` Commands that are typed take the number, and two can have the same words.</summary>
+        internal static string WhoDeclared(JsonNode row) => $"Operation {Plain(row, "id")}{(IsKnownDeclarer(row) ? $", {DeclaredBy(row)}" : $". {DeclaredBy(row)}")}";
+
+        private static bool IsKnownDeclarer(JsonNode row) => row.ContainsKey("declarer") && !row["declarer"].IsNull;
+        private static string DeclaredBy(JsonNode row) => !row.ContainsKey("declarer") ? "Who declared it is unknown." : row["declarer"].IsNull ? "Who declared it is not disclosed."
+            : $"declared by {(IsText(row["declarer"], "name") ? row["declarer"].Str("name") : NamedParty(row["declarer"]))}.";
+
+        internal static bool IsPlan(JsonNode row) => row.Str("lens") == "plan";
+        internal static string NameOf(JsonNode row) => IsPlan(row) ? Plain(row, "objective") : row.Str("lens") == "notice" ? "A notice" : Unknown;
+        /// <summary>The state of one whose plan the player reads. A notice has none.</summary>
+        internal static (string Word, TacSimKitTone Tone)? StateOf(JsonNode row) => IsPlan(row) ? PillOf(row) : ((string, TacSimKitTone)?)null;
+
+        /// <summary>That it has stopped, with the words of the server whole. Null while it goes on.</summary>
+        internal static string StoppedWords(JsonNode row) => !IsPlan(row) || IsNullField(row, "paused_text") ? null
+            : row.ContainsKey("paused_text") ? $"It has stopped, and staff know of it: {Plain(row, "paused_text")}" : $"Whether it has stopped is {Unknown}.";
+
+        /// <summary>A row for each operation in the order of the server.</summary>
+        internal static List<TacSimKitTableRow> ListOf(TacSimOperationsLook look) => TacSimFeedWords.Rows(look.Operations).Select(row =>
+        {
+            string id = Plain(row, "id"), times = ShortTimesOf(row, look.Frame, look.PassedIcSecs);
+            TacSimKitCell Small(string words) => new TacSimKitCell { Words = words, Ink = TacSimKitInk.Quiet };
+            var body = new List<TacSimKitCell> { Small(WhoDeclared(row)) };
+            if (times != null) body.Add(Small(TacSimFeedWords.Capital(times)));
+            if (StoppedWords(row) != null) body.Add(Small(row.ContainsKey("paused_text") ? "It has stopped" : "Whether it has stopped is unknown"));
+            if (StateOf(row) is { } state) body.Add(new TacSimKitCell { Tag = state, TagIsFirst = true, OverTag = 4f });
+            return new TacSimKitTableRow { Key = $"op:{id}", IsPicked = look.Open == id, Open = () => look.Turn(id), Cells = new[] { new TacSimKitCell { Words = NameOf(row), IsStrong = true } }, Body = body.ToArray() };
+        }).ToList();
+
+        /// <summary>The open one, or null.</summary>
+        internal static JsonNode OpenIn(JsonNode operations, string open) => open == null ? null : TacSimFeedWords.Rows(operations).Find(row => Plain(row, "id") == open);
+
+        /// <summary>The terms and the units of the open one, a row each.</summary>
+        internal static List<TacSimKitTableRow> PartsOf(TacSimOperationsLook look)
         {
             var rows = new List<TacSimKitTableRow>();
-            foreach (var row in TacSimFeedWords.Rows(look.Operations))
-            {
-                string id = Plain(row, "id"), key = $"op:{id}";
-                bool isOpen = look.Open == id, isPlan = row.Str("lens") == "plan";
-                var declarer = row["declarer"];
-                string by = !row.ContainsKey("declarer") ? $"Operation {id}. Who declared it is unknown." : declarer.IsNull ? $"Operation {id}. Who declared it is not disclosed."
-                    : $"Operation {id}, declared by {(IsText(declarer, "name") ? declarer.Str("name") : NamedParty(declarer))}.";
-                var acts = isOpen && isPlan ? StateActsOf(row) : new List<TacSimAct>();
-                string paused = !isPlan || IsNullField(row, "paused_text") ? null : row.ContainsKey("paused_text") ? $"It has stopped, and staff know of it: {Plain(row, "paused_text")}" : $"Whether it has stopped is {Unknown}.";
-                string refused = acts.Select(act => look.RefusalOf(act.Id)).FirstOrDefault(words => words != null);
-                rows.Add(new TacSimKitTableRow
-                {
-                    Key = key, Set = Words, IsPicked = isOpen, Open = () => look.Turn(id), Acts = acts.ToArray(),
-                    Cells = new[]
-                    {
-                        new TacSimKitCell { Words = isPlan ? Plain(row, "objective") : row.Str("lens") == "notice" ? "A notice" : Unknown, IsStrong = true, Second = by },
-                        isPlan ? new TacSimKitCell { Tag = PillOf(row) } : null,
-                    },
-                    Second = TimesOf(row, look.Frame, look.PassedIcSecs), SecondSpan = 2, Under = string.Join("\n", new[] { paused, refused }.Where(words => words != null)), IsRefused = refused != null || row.ContainsKey("paused_text") && paused != null,
-                });
-                if (!isOpen) continue;
-                if (isPlan) AddPlan(rows, look, row, key);
-                else rows.Add(new TacSimKitTableRow { Key = $"{key}:notice", Says = NoticeAlone });
-            }
+            if (!(OpenIn(look.Operations, look.Open) is { } row)) return rows;
+            string key = $"op:{look.Open}";
+            if (IsPlan(row)) AddPlan(rows, look, row, key);
+            else rows.Add(new TacSimKitTableRow { Key = $"{key}:notice", Says = NoticeAlone });
             return rows;
         }
 
         private static TacSimKitTableRow Part(string key, string label, string words, params TacSimAct[] acts) => new TacSimKitTableRow
         {
-            Key = key, Set = Parts, FromTop = true, Acts = acts, Cells = new[] { new TacSimKitCell { Words = label, Ink = TacSimKitInk.Quiet }, new TacSimKitCell { Words = words } },
+            // Without an act the words have the room of one too.
+            Key = key, FromTop = true, Acts = acts, Cells = new[] { new TacSimKitCell { Words = label, Ink = TacSimKitInk.Quiet }, new TacSimKitCell { Words = words, Span = acts.Length == 0 ? 2 : 1 } },
         };
 
         private static void AddPlan(List<TacSimKitTableRow> rows, TacSimOperationsLook look, JsonNode row, string key)
@@ -152,6 +182,7 @@ namespace TacSim.UI
                 {
                     var one = Part($"{key}:{term}", title, TermOf(row, term));
                     one.IsPicked = look.Term != null && term == TermOfField(look.Term);
+                    if (ReadsTerms(row) && TakesTerms(row)) one.Open = () => look.PickTerm(Fields.First(field => field.Term == term).Field);
                     rows.Add(one);
                 }
             }
@@ -208,7 +239,7 @@ namespace TacSim.UI
             var bond = BondOf(row);
             if (state == "declared" || !known)
                 acts.Add(Dressed(Ends("Activate", PortGateButton.From(row, "can_activate"), TacSimEconomyParsers.FormatOpActivateCommand(id),
-                    $"activates {which} and freezes its terms. {(bond.Has ? $"{bond.Money} is reserved as its bond, and {bond.Goes}." : "It has no bond, so nothing is reserved.")}", bond.IsWhole), $"{key}:activate"));
+                    $"activates {which} and freezes its terms. {(bond.Has ? $"{bond.Money} is reserved as its bond, and {bond.Goes}. {OnlyAsks}" : "It has no bond, so nothing is reserved.")}", bond.IsWhole), $"{key}:activate"));
             if (state != "declared" && state != "resolving")
                 acts.Add(Dressed(Ends("Concede", PortGateButton.From(row, "can_concede"), TacSimEconomyParsers.FormatOpConcedeFailureCommand(id),
                     $"concedes {which} as failed. {(bond.Has ? $"Its bond is {bond.Money}, and {bond.Goes}." : "It has no bond.")}", bond.IsWhole), $"{key}:concede", "Confirm concede", TacSimKitKind.Destructive));
@@ -274,6 +305,14 @@ namespace TacSim.UI
         internal static string TakesOf(string field) => field == "notice" ? $"{TacSimChartWords.Span(LeastNoticeHours * Hour)} to {TacSimChartWords.Span(MostNoticeHours * Hour)} ({LeastNoticeHours / 24} to {MostNoticeHours / 24} game days)"
             : IsTime(field) ? "how long the window stays open" : Fields.FirstOrDefault(one => one.Field == field).Takes is { } takes ? $"It takes: {takes}." : null;
 
+        /// <summary>How many entries a term has to which this field adds one, and null for a field that sets or clears. The server takes the same one twice.</summary>
+        internal static int? EntriesOf(JsonNode row, string field)
+        {
+            var terms = row["terms"];
+            var list = field == "target" ? row["legal_targets"] : field == "stake.front" || field == "stake.outcome" ? terms["stakes"] : field == "side" ? terms["sides"] : field == "defender" ? terms["defenders"] : JsonNode.Null;
+            return list.AsArray()?.Count;
+        }
+
         /// <summary>The hours of the game in what the player typed, as real hours or as days of the game. Null when it is no time, or no whole hour of the game.</summary>
         internal static long? GameHours(string typed, bool isReal)
         {
@@ -293,17 +332,17 @@ namespace TacSim.UI
             return Dressed(act, DeclareId);
         }
 
-        /// <param name="value">What the player typed. Of a time it is a number, and <paramref name="isReal"/> says of what.</param>
-        internal static TacSimAct TermAct(JsonNode row, string field, string value, bool isReal)
+        internal static TacSimAct TermAct(JsonNode row, TacSimOperationTerm term, TacSimOperationKnown known)
         {
             const string label = "Set the term";
             TacSimAct Made()
             {
-                if (LabelOfField(field) == null) return TacSimAct.Off(label, PickTerm);
-                string to = TakesOf(field) == null ? "none" : IsTime(field) ? GameHours(value, isReal)?.ToString(CultureInfo.InvariantCulture) : value;
-                string command = TacSimEconomyParsers.FormatOpTermsCommand(Plain(row, "id"), field, to);
+                if (LabelOfField(term.Field) == null) return TacSimAct.Off(label, PickTerm);
                 var gate = PortGateButton.From(row, "can_amend");
-                return gate.Interactable && command.Length == 0 ? TacSimAct.Off(label, IsTime(field) && !string.IsNullOrWhiteSpace(value) ? "Type a time of whole game hours." : NotSaidWhat) : TacSimAct.From(label, gate, command);
+                if (!gate.Interactable) return TacSimAct.From(label, gate, null);
+                var (value, why) = TacSimOperationPicks.ValueOf(term, row, known);
+                if (value == null) return TacSimAct.Off(label, why);
+                return TacSimAct.From(label, gate, TacSimEconomyParsers.FormatOpTermsCommand(Plain(row, "id"), term.Field, value));
             }
             var act = Dressed(Made(), TermId);
             act.GoesOnce = true;
