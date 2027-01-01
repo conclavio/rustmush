@@ -399,7 +399,7 @@ buttons.** To put one back takes an act in `TacSimChartActs.Of` and its place in
 
 ## 11. Cut 8 as it is built
 
-The tab `Sailing plan` has the three pages of boards A, B and D. What they do is in [07](07-unity-client.md#the-sailing-plan). The pictures to put
+The tab `Sailing plan` has the three pages of boards A, B and D, and that of board E (§12). What they do is in [07](07-unity-client.md#the-sailing-plan). The pictures to put
 beside the boards:
 
 | Board | Pictures |
@@ -445,7 +445,7 @@ This comes on top of §3. The owner can overrule each.
 | D1 | A disk before each run | None | It said nothing |
 | D1 | A run that buys over the bid, in red | Not there | It is no run. One that loses after its fuel stands there in red |
 | D1 | `Put it on the plan` | `Add to the plan` | One name in every window |
-| D1 | `Plan the night`, `Arrive at` | The right half of the foot is empty | Board E |
+| D1 | `Arrive at` | It is on the pages `Departure` and `Tonight` | An hour of arrival needs the flight beside it |
 
 Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Sell Volatiles`, `+ Sell Alloys`, which picked for the player, `Standing Orders`
 (`+ship/orders` can be typed, and the palette and the sheet have it), and the texts `EMPTY HOLD TIP` and `DEST TOP BIDS`. **The owner has not ruled on these six.**
@@ -466,13 +466,6 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
 8. **The form of a departure has seven fields and scrolls** at both heights. Under the band the first five are in sight.
 9. **Figures of a departure exist for the next one from this berth alone.** Behind another departure or a stop there are none, and the page says so.
 
-### What the page Tonight (board E) finds ready
-
-- The segment `A night` of Runs, the empty right half in the foot of an opened run, and the list of pages (`TacSimSailingPage`), which takes one more.
-- `AddToPlan` for a whole set at once, `PlanAhead` for the port and the room behind all orders, and orders with an hour as a moment.
-- `TacSimRunWords.Values` for the sums of a run, `TacSimHoldAhead` for the hold and the money after all orders, `TacSimSpreads.Orders` for its limits.
-- The flight bar, the card of a page with its foot, and the picker of places.
-
 ### Left
 
 - **Open for the owner:** whether Runs may show `Is left` and `An hour` before all costs are known, whether what a player types should wait under "To file" too, and
@@ -486,3 +479,29 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
   time that a frame takes with the list of 43 goods.
 - **The cards of the helm, the chart and the sheet** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
 - **The other two clients** have their old sailing desks, and say `she`.
+
+## 12. The page Tonight (board E) as it is built
+
+What it does is in [07](07-unity-client.md#the-sailing-plan). The pictures to put beside E1: `sailing-night`, `sailing-night-early`, `sailing-night-late`,
+`sailing-night-short`, `sailing-night-ashore` and `sailing-night-crowded`. Without a board: `sailing-night-empty`, `sailing-night-list` and `sailing-night-under-way`.
+
+| Drawn | Built | Why |
+|---|---|---|
+| `Check`, `File all 4` | `Add to the plan`, which opens `Filed plan` with the orders under "To file" | Every order has one way in (ruled on 2026-12-31) |
+| `Save as my night` | Nothing | It needs the server |
+| Four orders | Five: the provisions have a fill too, and six when the ship has to come back first | A night that lacks provisions never leaves |
+| `buy reaction mass, fill, not over 40.00cr/t` | No limit, and one sentence says so | At a price over the limit the ship would stay at the berth all night |
+| `sell water ice, all` | The load of the run | Another lot of the good can be aboard for a quest |
+| `At an hour` | `When I am back` | The hour stands three fields higher already. For another one there is the form `Depart` |
+| `6 h after leaving`, `8 h after leaving` | `4 h`, `6 h`, `8 h`, `10 h` | So all six choices have room. The hint says from when they count |
+| One field less | `If only a part can be had`, with `Hold the plan` in force | It decides whether the ship leaves with an empty hold. A hold of that kind is never tried again by the server |
+| The strip with three hours | The sentence under the orders | It has the same three hours |
+| A later arrival `burns less` | `can take less fuel, and it takes more provisions` | The bodies move, so the fuel need not fall with each hour |
+| The unsold load `would stay aboard` | `may stay aboard` | The bulletin has the highest bid alone. Others can take the rest within the limit |
+| `A Dray takes 85 t of water ice, a Dray-P 73 t.` | The price of today, and where the limit comes from | The load is that of the own ship already |
+| No band of the quest | The band, and the page 54 lower | As on the other pages |
+
+**What is not known there** is left out: the fuel of a picked arrival, the money that the night costs, and what is left after it. The server says at `Check` what the purchases
+can cost.
+
+**Not run against a server yet:** the whole set with a far `arrive=`, and a fill that needs nothing behind a purchase of cargo.

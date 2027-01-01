@@ -1,3 +1,4 @@
+using System;
 using TacSim.World;
 using UnityEngine;
 
@@ -6,13 +7,15 @@ namespace TacSim.UI
     /// <summary>The run that the player has opened: what it costs, what its flight takes, and what is left. It opens none by itself.</summary>
     internal sealed class TacSimRunCard
     {
-        internal const string AddId = "run:add", DepartureId = "run:departure";
+        internal const string AddId = "run:add", DepartureId = "run:departure", NightId = "run:night";
 
         private readonly TacSimHudController _hud;
+        private readonly Action<string> _plansNight;
 
-        internal TacSimRunCard(TacSimHudController hud, RectTransform into, Font font, TacSimKitDesk desk)
+        /// <param name="plansNight">Opens the page Tonight with this run, and with the hour that is typed on the page of the card.</param>
+        internal TacSimRunCard(TacSimHudController hud, RectTransform into, Font font, TacSimKitDesk desk, Action<string> plansNight)
         {
-            _hud = hud;
+            (_hud, _plansNight) = (hud, plansNight);
             Frame = new TacSimKitCard(into, "RunCard", font, desk, TacSimKitCardLook.Page);
         }
 
@@ -36,8 +39,7 @@ namespace TacSim.UI
             bool canBePlanned = TacSimSpreads.CanBePlanned(trade, run);
             if (canBePlanned) Frame.Small(TacSimRunWords.Limits, underFigure: false);
             string why = hasShip ? TacSimRunWords.WhyNotPlanned(trade, run) : null;
-            // The right half is the place of `Plan the night`.
-            Frame.FootOfPage(null, canBePlanned ? Add(run) : null, why == null ? null : new[] { (why, TacSimKitLine.Tone.Reason) }, Departure(run), null);
+            Frame.FootOfPage(null, canBePlanned ? Add(run) : null, why == null ? null : new[] { (why, TacSimKitLine.Tone.Reason) }, Departure(run), canBePlanned ? Night(run) : null);
             Frame.End(x, y, width, height);
         }
 
@@ -61,6 +63,9 @@ namespace TacSim.UI
             act.Id = AddId;
             return act;
         }
+
+        /// <summary>For each run that can be planned, whatever time the player has picked: else only who picks a night would find it.</summary>
+        private TacSimAct Night(TacSimSpreadRun run) => new TacSimAct { Id = NightId, Label = TacSimRunWords.PlanTheNight, Local = () => _plansNight(run.Key) };
 
         private TacSimAct Departure(TacSimSpreadRun run) =>
             _hud.CanSailTo(run.To) ? new TacSimAct { Id = DepartureId, Label = "Departure", Local = () => _hud.OpenSailing(TacSimSailingPage.Departure, run.To) } : null;

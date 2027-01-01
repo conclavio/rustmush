@@ -21,6 +21,7 @@ namespace TacSim.UI
             PutRuns();
             PutDeparture();
             PutPlan();
+            PutNight();
             PutSailingBand();
         }
 

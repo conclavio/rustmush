@@ -3256,10 +3256,10 @@ namespace TacSim.Core
                 if (cmd == "ui:open_yard") Hud.EconomyPanels?.ShowYard();
                 return;
             }
-            if (cmd == "ui:open_sailing" || cmd == "ui:open_runs" || cmd == "ui:open_plan")
+            if (cmd == "ui:open_sailing" || cmd == "ui:open_runs" || cmd == "ui:open_plan" || cmd == "ui:open_tonight")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenSailing(cmd == "ui:open_runs" ? TacSimSailingPage.Runs : cmd == "ui:open_plan" ? TacSimSailingPage.Plan : TacSimSailingPage.Departure);
+                OpenSailing(cmd == "ui:open_runs" ? TacSimSailingPage.Runs : cmd == "ui:open_plan" ? TacSimSailingPage.Plan : cmd == "ui:open_tonight" ? TacSimSailingPage.Tonight : TacSimSailingPage.Departure);
                 return;
             }
             if (cmd == "ui:cycle_holo")

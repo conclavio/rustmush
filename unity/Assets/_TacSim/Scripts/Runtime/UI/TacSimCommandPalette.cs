@@ -1414,6 +1414,7 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Runs from here", "What sells for more elsewhere than it costs here, by flight time", () => OnCommandRequested?.Invoke("ui:open_runs"), "sailing plan trade runs spreads bulletin"));
             _allEntries.Add(new PaletteEntry("UI", "Departure", "Where to, the arrivals, and what the flight takes", () => OnCommandRequested?.Invoke("ui:open_sailing"), "sailing plan undock depart route passage"));
             _allEntries.Add(new PaletteEntry("UI", "Filed plan", "The orders that are filed, and those that are about to be", () => OnCommandRequested?.Invoke("ui:open_plan"), "sailing plan orders to file queue check"));
+            _allEntries.Add(new PaletteEntry("UI", TacSimNightWords.Title, "What the ship does while you are logged off", () => OnCommandRequested?.Invoke("ui:open_tonight"), "sailing plan night log off logged out away sleep"));
             _allEntries.Add(new PaletteEntry("UI", "Open Display, Audio & Camera Options", "Window size, UI scale, audio mixer, camera FOV & HUD density", () => OnUiActionRequested?.Invoke("ui:options")));
             _allEntries.Add(new PaletteEntry("UI", "Toggle Cinematic HUD Mode [F9]", "Hide/restore non-essential HUD chrome for clean immersion", () => OnUiActionRequested?.Invoke("ui:toggle_cinematic_hud")));
             _allEntries.Add(new PaletteEntry("UI", "Cycle Orbital / Vehicle Camera [V]", "Switch Bridge / Chase / Tactical High-Orbit", () => OnUiActionRequested?.Invoke("ui:cycle_cam")));

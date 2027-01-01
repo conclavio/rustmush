@@ -97,25 +97,25 @@ namespace TacSim.UI
         /// <summary>The button of this act, such as `3:strike`, or null while it is not there.</summary>
         internal TacSimKitButton ButtonOf(string id) => Buttons.FirstOrDefault(one => one.Id == id);
 
-        public string Words
+        public string Words => WordsOn(_root);
+
+        /// <summary>All words that can be read on a page, a line each, and what is typed in its fields.</summary>
+        internal static string WordsOn(Transform page)
         {
-            get
+            var words = new List<string>();
+            void Read(Transform part)
             {
-                var words = new List<string>();
-                void Read(Transform part)
+                if (!part.gameObject.activeSelf) return;
+                if (part.GetComponent<InputField>() is { } input && input != null && input.text.Length > 0)
                 {
-                    if (!part.gameObject.activeSelf) return;
-                    if (part.GetComponent<InputField>() is { } input && input != null && input.text.Length > 0)
-                    {
-                        words.Add(input.text);
-                        return;
-                    }
-                    if (part.GetComponent<Text>() is { } text && text != null && !string.IsNullOrEmpty(text.text)) words.Add(text.text.Replace('\u00a0', ' '));
-                    for (int i = 0; i < part.childCount; i++) Read(part.GetChild(i));
+                    words.Add(input.text);
+                    return;
                 }
-                for (int i = 0; i < _root.childCount; i++) Read(_root.GetChild(i));
-                return string.Join("\n", words);
+                if (part.GetComponent<Text>() is { } text && text != null && !string.IsNullOrEmpty(text.text)) words.Add(text.text.Replace('\u00a0', ' '));
+                for (int i = 0; i < part.childCount; i++) Read(part.GetChild(i));
             }
+            for (int i = 0; i < page.childCount; i++) Read(page.GetChild(i));
+            return string.Join("\n", words);
         }
 
         // ---- As a page ----------------------------------------------------------------------------------------------

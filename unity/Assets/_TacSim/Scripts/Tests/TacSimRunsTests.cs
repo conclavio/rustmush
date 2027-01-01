@@ -222,7 +222,7 @@ namespace TacSim.Tests
             Assert.AreEqual(MetalsToStickney, desk.View.Opened);
             Assert.AreEqual("Opened run · Phobos\nStickney Yards · metal concentrate\nBuy here at 200 cr a tonne\nSells there at, the highest bid 280 cr a tonne\nLoad 79 t, the money limits it\nThe buyer takes 2,142 t\n" +
                 "Flight, the soonest with a full hold 5 h 21 min\nFuel and provisions for it 56 t · 6 crew-days\nThey cost 2,300 cr\nIs left +4,020 cr\nAn hour of flight +751 cr\n" +
-                "Refined first, as structural alloy stock, Stickney Yards pays +79 cr a tonne more, before the works fee. It takes 10 t.\n" + TacSimRunWords.Limits + "\nAdd to the plan\nDeparture", desk.View.Card.Frame.Shown);
+                "Refined first, as structural alloy stock, Stickney Yards pays +79 cr a tonne more, before the works fee. It takes 10 t.\n" + TacSimRunWords.Limits + "\nAdd to the plan\nDeparture\nPlan the night", desk.View.Card.Frame.Shown);
             desk.PressRow(IceToLuna);
             StringAssert.Contains("Aitken Highport · water ice", desk.View.Card.Frame.Shown);
             desk.PressRow(IceToLuna);

@@ -55,7 +55,7 @@ namespace TacSim.UI
             _list = new TacSimKitList(_box, font, _desk, () => hud.AskAgainFor(TacSimSailingPage.Runs), Columns, TacSimKitTable.Low);
             _foot = Small(font);
             _notOpened = Small(font);
-            Card = new TacSimRunCard(hud, _root, font, _desk);
+            Card = new TacSimRunCard(hud, _root, font, _desk, key => hud.OpenTonight(key, _typed, _backAt));
             _desk.OnChanged += Redraw;
             SetShown(false);
         }
@@ -221,7 +221,7 @@ namespace TacSim.UI
             var opened = _runs.Find(run => run.Key == _opened);
             if (opened == null) _opened = null;
             TacSimKitWords.Switch(_notOpened, opened == null && _runs.Count > 0);
-            _notOpened.text = TacSimRunWords.NotOpened;
+            _notOpened.text = _time == TacSimRunTime.Night || _backAt > now ? TacSimRunWords.NotOpenedForNight : TacSimRunWords.NotOpened;
             TacSimPanelColumn.Stand(_notOpened.rectTransform, wide + Between, Under + 7f, CardWide, 2f * FootLine);
             Card.Draw(opened, hasNoChart, wide + Between, Under, CardWide, Mathf.Max(0f, size.y - Under));
         }
