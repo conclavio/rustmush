@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
@@ -272,8 +273,16 @@ namespace TacSim.Tests
             Assert.AreEqual("Clear and undock\nType another hour.\nAdd to the plan", Foot(rig));
             Assert.AreEqual(TacSimHudController.NoHourTyped, rig.Hud.WhyNotAddDeparture("+ship/order depart stickney", "stickney"), "the charts say it too");
             Assert.IsNull(rig.Hud.WhyNotAddDeparture("+ship/order depart ahuna", "ahuna"));
+            var fromGround = new List<string>();
+            rig.Hud.GroundChart.OnCommandRequested += fromGround.Add;
+            rig.Hud.GroundChart.SelectSite("stickney", string.Empty);
+            rig.Hud.GroundChart.DispatchUndockToSite();
+            Assert.AreEqual(((string)null, 0), (rig.Hud.UndockLine, fromGround.Count), "nor do the helm, the quick bar and the ground chart leave");
             Assert.AreEqual((0, 0), (rig.Sent.Count, rig.Hud.PlanDraft.Orders.Count));
             rig.Page.Arrivals.Type("07:30");
+            rig.Hud.GroundChart.DispatchUndockToSite();
+            Assert.AreEqual(Leaves(rig), rig.Hud.UndockLine);
+            CollectionAssert.AreEqual(new[] { Leaves(rig) }, fromGround);
             Assert.AreNotEqual(TacSimKitState.Off, rig.Act(TacSimDepartureActs.AddId).State);
         });
 

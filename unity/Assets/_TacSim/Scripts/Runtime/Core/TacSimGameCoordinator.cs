@@ -3520,8 +3520,8 @@ namespace TacSim.Core
             }
             if (cmd == "action:undock_selected")
             {
-                // Nobody picked a port: nothing departs, and the player picks one on the sailing desk.
-                ExecutePlayerCommand(Hud?.DepartsFor is { } dest ? TradeState.Passages.Command("+ship/undock", dest) : "ui:open_sailing");
+                // Nobody picked a port, or the hour that was typed for it cannot be read: nothing departs, and the player sees it on the sailing desk.
+                ExecutePlayerCommand(Hud?.UndockLine ?? "ui:open_sailing");
                 return;
             }
             if (cmd == "action:start_docking")

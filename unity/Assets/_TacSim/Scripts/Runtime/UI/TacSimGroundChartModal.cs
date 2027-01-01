@@ -1239,6 +1239,7 @@ namespace TacSim.UI
 
         /// <summary>Why a departure cannot come under "To file" now, or null. The chart is a part of the HUD object, and without one nobody can say.</summary>
         private string WhyNoAdd(string venue) => GetComponent<TacSimHudController>() is { } hud && hud != null ? hud.WhyNotAddDeparture(OrderFor(venue), venue) : null;
+        private bool IsNoHourTyped(string venue) => GetComponent<TacSimHudController>() is { } hud && hud != null && hud.IsNoHourTyped(venue);
         private string OrderFor(string venue) => TacSimPassages.Command(_tradeState, "+ship/order depart", venue);
 
         /// <summary>A press on `Add to the plan`: the departure goes under "To file", and nothing is sent.</summary>
@@ -1255,7 +1256,7 @@ namespace TacSim.UI
             if (IsShipDepartureBlocked(out _)) return;
             var active = Selected;
             if (active != null && active.Here) return;
-            if (TryResolveSelectedVenue(out string venue))
+            if (TryResolveSelectedVenue(out string venue) && !IsNoHourTyped(venue))
                 OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/undock", venue));
         }
 
@@ -1747,7 +1748,7 @@ namespace TacSim.UI
 
             bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
             bool canUndockThisSite = !active.Here && !departBlocked;
-            if (_undockSiteBtn != null) _undockSiteBtn.interactable = canUndockThisSite;
+            if (_undockSiteBtn != null) _undockSiteBtn.interactable = canUndockThisSite && !IsNoHourTyped(active.Venue);
             string noAdd = canUndockThisSite ? WhyNoAdd(active.Venue) : null;
             if (_departSiteBtn != null) _departSiteBtn.interactable = canUndockThisSite && noAdd == null;
             if (noAdd != null) sb.AppendLine($"{TacSimRunWords.Add}: {MushProtocol.EscapeUnityRichText(noAdd)}");
