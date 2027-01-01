@@ -31,10 +31,9 @@ pub const TOO_SOON: &str = "The {name} cannot be at {port} by {hour}. The soones
 /// The hour takes more than `fuel=`: `{port}`, `{hour}`, `{burn}`, `{fuel}`.
 pub const OVER_FUEL: &str = "To be at {port} by {hour} takes {burn} t of reaction mass, more than fuel={fuel}. Nothing was burned.";
 /// The hour takes more than is aboard: `{port}`, `{hour}`, `{burn}`, `{tank}`.
-pub const OVER_TANK: &str =
-    "To be at {port} by {hour} takes {burn} t; the tank holds {tank} t. Nothing was burned.";
+pub const OVER_TANK: &str = "To be at {port} by {hour} takes {burn} t and 1 t kept for maneuvers; the tank holds {tank} t. Nothing was burned.";
 /// No flight on so little: `{fuel}`, `{port}`, `{least}`.
-pub const FUEL_TOO_LITTLE: &str = "{fuel} t is too little for {port}: within 24 hours she needs at least {least} t. Nothing was burned.";
+pub const FUEL_TOO_LITTLE: &str = "{fuel} t is too little for {port}: within 24 hours she needs at least {least} t, and 1 t kept for maneuvers. Nothing was burned.";
 /// A hop on one body: `{port}`, `{span}`.
 pub const ONE_TIME: &str = "The hop to {port} has one time, {span}. Leave out arrive= and fuel=.";
 /// A queued departure that is not there by its hour: `{hour}`, `{port}`, `{burn}`, `{at}`.
@@ -50,7 +49,7 @@ pub const FAR_HOUR: &str = "That is {span} from now: she is there about {hour}, 
 /// A clock hour further off than this is asked about once more, real seconds.
 pub const FAR_HOUR_SECS: i64 = 12 * 3_600;
 /// Said when a departure with a clock hour and no `fuel=` is filed: `{hour}`.
-pub const HOUR_MAY_COST: &str = "If she leaves too late for {hour} UTC, she sails as soon as she can and may burn all her fuel. Add fuel=<tonnes> to limit it.";
+pub const HOUR_MAY_COST: &str = "If she leaves too late for {hour} UTC, she sails as soon as she can and may burn all her fuel but 1 t. Add fuel=<tonnes> to limit it.";
 
 /// **When she is to be there**: the wire of a queued depart's `arrive` (`{"utc": 1760000000}`,
 /// `{"after": 28800}`).

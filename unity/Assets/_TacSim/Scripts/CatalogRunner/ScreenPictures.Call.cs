@@ -16,7 +16,7 @@ namespace TacSim.Tests
             Trade("trade-quest-works", "Exchange", "bring the rest of the metal ore to the works · 0 of 5 runs collected", null, stage => Quests(stage, done: 8, active: Milled())),
             new ScreenPicture
             {
-                Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 51 t of reaction mass and 10 crew-days of provisions for 2,140 cr",
+                Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 52 t of reaction mass and 10 crew-days of provisions for 2,180 cr",
                 Go = Ways(stage => stage.Game.ExecutePlayerCommand(TacSimShops.TopUpFor("stickney")), _ => ScreenStage.AMoment(), Press("Top up for Stickney Yards")),
             },
         };

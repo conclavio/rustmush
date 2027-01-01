@@ -649,11 +649,11 @@ fn provision(rig: &mut Rig, pilot: ObjId, row: &HullRow, dest: &str, mut lot: u6
         let plan = run(&mut rig.tw, pilot, &format!("+ship/plan {dest}"));
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (crew, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-        if tank >= burn && locker >= crew {
+        if tank > burn && locker >= crew {
             return;
         }
-        if tank < burn {
-            seed_pool(rig, vault, "propellant", burn - tank, LotId(lot));
+        if tank <= burn {
+            seed_pool(rig, vault, "propellant", burn + 1 - tank, LotId(lot));
             lot += 1;
         }
         if locker < crew {

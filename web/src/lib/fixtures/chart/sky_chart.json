@@ -357,14 +357,14 @@
         "  Kerwan Floor: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open.",
-        "  Aitken Highport: 110 h 6 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 49 t, 5 crew-days); the direct chord 2.808 AU would be 110 h 32 min and 57 t.",
+        "  Aitken Highport: 110 h 16 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 49 t, 5 crew-days); the direct chord 2.808 AU would be 110 h 40 min and 57 t.",
         "  Occator Rim: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 12 open; 4 held by Occator Water & Propellant.",
-        "  Rheasilvia Commons: 147 h 23 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 75 t, 7 crew-days); the direct chord 4.718 AU would be 148 h 0 min and 75 t.",
+        "  Rheasilvia Commons: 147 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 75 t, 7 crew-days); the direct chord 4.718 AU would be 148 h 10 min and 75 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 16 commons.",
-        "  Stickney Yards: 128 h 24 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 56 t, 6 crew-days); the direct chord 3.699 AU would be 128 h 0 min and 65 t.",
+        "  Stickney Yards: 128 h 25 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 57 t, 6 crew-days); the direct chord 3.699 AU would be 128 h 19 min and 66 t.",
         "  Urvara Reach: 1 h 33 min with a full hold (100 t of cargo aboard a Dray-class bulk hauler: burn 1 t, 1 crew-days).",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open."
@@ -387,25 +387,25 @@
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Aitken Highport from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 110 h 6 min, burn 49 t, 5 crew-days.",
+        "  now (0000-01-01): 110 h 16 min, burn 49 t, 5 crew-days.",
         "  Cabeus Works bids metal concentrate: list 270, posts 270 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
         "  Lunar Habitat Board bids water ice: list 195, posts 195 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
         "  Lunar Habitat Board bids carbon billet, pressed: list 380, posts 380 (+0 permille; reach 156 h 12 min now against a median of 164 h 31 min).",
         "  Crisium Instruments bids strategic ore, run-of-mine: list 650, posts 650 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
         "  Crisium Instruments bids metal concentrate: list 260, posts 260 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
         "  emergency bids (at 1500 permille of the median): none due; reach is 959 permille of the median.",
-        "  fastest: 0000-03-27 (in 85 IC days): 92 h 43 min, burn 42 t (-17 h 23 min and -7 t against now).",
-        "  worst: 0000-11-04 (in 307 IC days): 132 h 48 min, burn 58 t (+22 h 41 min and +9 t against now).",
+        "  fastest: 0000-03-27 (in 85 IC days): 92 h 51 min, burn 42 t (-17 h 25 min and -7 t against now).",
+        "  worst: 0000-11-04 (in 307 IC days): 132 h 59 min, burn 58 t (+22 h 43 min and +9 t against now).",
         "The window for Occator Rim from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "  worst: 0001-01-01 (in 365 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Rheasilvia Commons from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 147 h 23 min, burn 75 t, 7 crew-days.",
-        "  fastest: 0001-01-01 (in 365 IC days): 124 h 35 min, burn 64 t (-22 h 47 min and -11 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 147 h 23 min, burn 75 t (+under a minute and +0 t against now).",
+        "  now (0000-01-01): 147 h 33 min, burn 75 t, 7 crew-days.",
+        "  fastest: 0001-01-01 (in 365 IC days): 124 h 44 min, burn 64 t (-22 h 49 min and -11 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 147 h 33 min, burn 75 t (+under a minute and +0 t against now).",
         "The window for Stickney Yards from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 128 h 24 min, burn 56 t, 6 crew-days.",
+        "  now (0000-01-01): 128 h 25 min, burn 57 t, 6 crew-days.",
         "  Kasei Metals bids metal concentrate: list 280, posts 285 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
         "  Kasei Metals bids water ice: list 200, posts 203 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
         "  Stickney Yards bids strategic ore, run-of-mine: list 700, posts 713 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
@@ -425,8 +425,8 @@
         "  Stickney Yards bids walker power plant: list 15600, posts 15600 (no port supplies it).",
         "  Stickney Yards bids hauler power plant: list 18000, posts 18000 (no port supplies it).",
         "  emergency bids (at 1500 permille of the median): none due; reach is 1066 permille of the median.",
-        "  fastest: 0000-09-28 (in 270 IC days): 78 h 20 min, burn 36 t (-50 h 4 min and -20 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 128 h 24 min, burn 56 t (+under a minute and +0 t against now).",
+        "  fastest: 0000-09-28 (in 270 IC days): 78 h 27 min, burn 36 t (-49 h 58 min and -21 t against now).",
+        "  worst: 0000-01-02 (in 1 IC days): 128 h 25 min, burn 56 t (+under a minute and -1 t against now).",
         "The window for Urvara Reach from Ceres Freeport, a Dray-class bulk hauler with a full hold of 100 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 33 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 33 min, burn 1 t (+under a minute and +0 t against now).",
@@ -485,7 +485,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -496,7 +496,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Ahuna Flank",
         "venue": "ahuna"
@@ -518,7 +518,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -529,7 +529,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Freeport Commons",
         "venue": "commons"
@@ -551,7 +551,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -562,7 +562,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Juling Shadow",
         "venue": "juling"
@@ -584,7 +584,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -595,7 +595,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Kerwan Floor",
         "venue": "kerwan"
@@ -610,7 +610,7 @@
         "direct": {
           "burn_t": 57,
           "km": 420011046,
-          "total_s": 397925
+          "total_s": 398436
         },
         "empty": {
           "burn_t": 44,
@@ -621,7 +621,7 @@
           "burn_t": 49,
           "cargo_t": 100,
           "crew_days": 5,
-          "total_s": 396419
+          "total_s": 397001
         },
         "legs": [
           {
@@ -632,7 +632,7 @@
         "loaded": {
           "burn_t": 49,
           "crew_days": 5,
-          "total_s": 396419
+          "total_s": 397001
         },
         "to": "Aitken Highport",
         "venue": "luna"
@@ -654,7 +654,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -665,7 +665,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Occator Rim",
         "venue": "occator"
@@ -680,7 +680,7 @@
         "direct": {
           "burn_t": 75,
           "km": 705854726,
-          "total_s": 532817
+          "total_s": 533458
         },
         "empty": {
           "burn_t": 55,
@@ -691,7 +691,7 @@
           "burn_t": 75,
           "cargo_t": 100,
           "crew_days": 7,
-          "total_s": 530593
+          "total_s": 531229
         },
         "legs": [
           {
@@ -702,7 +702,7 @@
         "loaded": {
           "burn_t": 75,
           "crew_days": 7,
-          "total_s": 530593
+          "total_s": 531229
         },
         "to": "Rheasilvia Commons",
         "venue": "rheasilvia"
@@ -715,9 +715,9 @@
         },
         "body": "phobos",
         "direct": {
-          "burn_t": 65,
+          "burn_t": 66,
           "km": 553311127,
-          "total_s": 460818
+          "total_s": 461980
         },
         "empty": {
           "burn_t": 50,
@@ -725,10 +725,10 @@
           "total_s": 356451
         },
         "full": {
-          "burn_t": 56,
+          "burn_t": 57,
           "cargo_t": 100,
           "crew_days": 6,
-          "total_s": 462258
+          "total_s": 462349
         },
         "legs": [
           {
@@ -737,9 +737,9 @@
           }
         ],
         "loaded": {
-          "burn_t": 56,
+          "burn_t": 57,
           "crew_days": 6,
-          "total_s": 462258
+          "total_s": 462349
         },
         "to": "Stickney Yards",
         "venue": "stickney"
@@ -761,7 +761,7 @@
           "burn_t": 1,
           "cargo_t": 100,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "legs": [
           {
@@ -772,7 +772,7 @@
         "loaded": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Urvara Reach",
         "venue": "urvara"
@@ -801,207 +801,207 @@
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Ahuna Flank",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Freeport Commons",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Juling Shadow",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Kerwan Floor",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       },
       {
         "cheapest": {
           "burn_t": 42,
           "offset_days": 85,
-          "total_s": 333788
+          "total_s": 334291
         },
         "fastest": {
           "burn_t": 42,
           "offset_days": 85,
-          "total_s": 333788
+          "total_s": 334291
         },
         "now": {
           "burn_t": 49,
           "crew_days": 5,
-          "total_s": 396419
+          "total_s": 397001
         },
         "to": "Aitken Highport",
         "worst": {
           "burn_t": 58,
           "offset_days": 307,
-          "total_s": 478086
+          "total_s": 478790
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Occator Rim",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       },
       {
         "cheapest": {
           "burn_t": 64,
           "offset_days": 365,
-          "total_s": 448515
+          "total_s": 449066
         },
         "fastest": {
           "burn_t": 64,
           "offset_days": 365,
-          "total_s": 448515
+          "total_s": 449066
         },
         "now": {
           "burn_t": 75,
           "crew_days": 7,
-          "total_s": 530593
+          "total_s": 531229
         },
         "to": "Rheasilvia Commons",
         "worst": {
           "burn_t": 75,
           "offset_days": 0,
-          "total_s": 530593
+          "total_s": 531229
         }
       },
       {
         "cheapest": {
           "burn_t": 36,
           "offset_days": 270,
-          "total_s": 282014
+          "total_s": 282443
         },
         "fastest": {
           "burn_t": 36,
           "offset_days": 270,
-          "total_s": 282014
+          "total_s": 282443
         },
         "now": {
-          "burn_t": 56,
+          "burn_t": 57,
           "crew_days": 6,
-          "total_s": 462258
+          "total_s": 462349
         },
         "to": "Stickney Yards",
         "worst": {
           "burn_t": 56,
-          "offset_days": 0,
-          "total_s": 462258
+          "offset_days": 1,
+          "total_s": 462355
         }
       },
       {
         "cheapest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "fastest": {
           "burn_t": 1,
           "offset_days": 0,
-          "total_s": 5610
+          "total_s": 5630
         },
         "now": {
           "burn_t": 1,
           "crew_days": 1,
-          "total_s": 5610
+          "total_s": 5630
         },
         "to": "Urvara Reach",
         "worst": {
           "burn_t": 1,
           "offset_days": 365,
-          "total_s": 5610
+          "total_s": 5630
         }
       }
     ]

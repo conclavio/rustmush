@@ -1502,12 +1502,12 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
         let plan = run(&mut rig, pilot, "+ship/plan stickney via=kirkwood").await;
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-        if tank >= burn && locker >= days {
+        if tank > burn && locker >= days {
             break;
         }
-        if tank < burn {
-            costs += buy(&mut rig, pilot, fuel_ask, burn - tank).await;
-            fuel += burn - tank;
+        if tank <= burn {
+            costs += buy(&mut rig, pilot, fuel_ask, burn + 1 - tank).await;
+            fuel += burn + 1 - tank;
         }
         if locker < days {
             costs += buy(&mut rig, pilot, food_ask, days - locker).await;
@@ -1518,12 +1518,15 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
     assert_eq!((tank, locker), (fuel, food), "{plan}");
-    assert_eq!(burn, fuel, "the burn is the bunkered fixed point: {plan}");
-    assert!(tank >= burn && locker >= days, "{plan}");
     // P2-TSW-7: a connected pilot crossing Kirkwood meets the Republic customs picket even from
-    // the Crew Compartment; bunker 1 t maneuvering reserve so she can heave-to (`+helm/thrust`).
-    costs += buy(&mut rig, pilot, fuel_ask, 1).await;
-    fuel += 1;
+    // the Crew Compartment. The 1 t that every departure keeps (doc 55 repair R1) is what she heaves
+    // to with (`+helm/thrust`); this story used to buy it on its own.
+    assert_eq!(
+        burn + 1,
+        fuel,
+        "the burn is the bunkered fixed point: {plan}"
+    );
+    assert!(tank > burn && locker >= days, "{plan}");
     // `+ship/hold`: the hold at both limits, the tank and the locker at what was bought.
     let held = run(&mut rig, pilot, "+ship/hold").await;
     let cargo = cargo_compartment();
@@ -1646,7 +1649,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     );
 
     // Step 9: the plan, as the planner prints it. The tank was bunkered to the
-    // planner's own burn plus 1 t maneuvering reserve for the Kirkwood picket heave-to
+    // planner's own burn and the 1 t that she keeps for the Kirkwood picket heave-to
     // (doc 18 §2 step 9's 41 t was the burn of a 42 t tank under the coast law; since doc 19
     // cut A.2 the flip law's fixed point is about 52 t), and the stores are 19 crew-days.
     let plan = run(&mut rig, pilot, "+ship/plan stickney via=kirkwood").await;
@@ -1656,7 +1659,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     assert_eq!(
         (burn, tank),
         (fuel - 1, fuel),
-        "the burn is the bunkered fixed point with 1 t maneuvering reserve: {plan}"
+        "the burn is the bunkered fixed point with the 1 t for maneuvers: {plan}"
     );
     assert_eq!(
         (days, locker),
@@ -2118,12 +2121,12 @@ async fn outfit_for(rig: &mut Rig, pilot: ObjId, port: &str) -> Outfit {
         let plan = run(rig, pilot, &format!("+ship/plan {port}")).await;
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-        if tank >= burn && locker >= days {
+        if tank > burn && locker >= days {
             break;
         }
-        if tank < burn {
-            costs += buy(rig, pilot, fuel_ask, burn - tank).await;
-            fuel += burn - tank;
+        if tank <= burn {
+            costs += buy(rig, pilot, fuel_ask, burn + 1 - tank).await;
+            fuel += burn + 1 - tank;
         }
         if locker < days {
             costs += buy(rig, pilot, food_ask, days - locker).await;
@@ -3805,10 +3808,10 @@ async fn bunker(rig: &mut Rig, who: ObjId, dest: &str, fuel: ListingId, food: Li
         let plan = run(rig, who, &format!("+ship/plan {dest}")).await;
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-        if tank >= burn && locker >= days {
+        if tank > burn && locker >= days {
             return;
         }
-        if tank < burn {
+        if tank <= burn {
             let _ = buy(rig, who, fuel, burn - tank).await;
         }
         if locker < days {
@@ -4050,7 +4053,7 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
             .replace("{tank}", &tank.to_string())
             .replace(
                 " Nothing",
-                &format!(" Buy {} t of reaction mass. Nothing", burn - tank),
+                &format!(" Buy {} t of reaction mass. Nothing", burn + 1 - tank),
             ),
         &snap,
     )
@@ -4664,9 +4667,9 @@ async fn ic12_the_sailing_plan_skips_and_holds(phase: Phase) {
     let plan = run(&mut rig, ada, "+ship/plan stickney").await;
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert_eq!(
-        (tank, burn),
+        (tank, burn + 1),
         (filled, filled),
-        "filled to the planner's burn: {plan}"
+        "filled to the planner's burn and the 1 t for maneuvers: {plan}"
     );
     assert!(
         need.abs_diff(filled) <= 1,

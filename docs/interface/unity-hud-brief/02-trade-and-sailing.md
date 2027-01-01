@@ -163,8 +163,8 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - "At an hour": a box, "07:10, your time".
 - What waiting saves: "About three hours more saves 24 t of fuel."
 - The route, only where there is a choice: The fastest, or Kirkwood Depot. `via_options`. **Show the risk beside it:** the Kirkwood lane has customs and other pickets, and a transit duty while the Republic holds it (`duty_estimate_text`; none while the Co-op holds it, and none on an empty hold). The direct lane has neither.
-- Fuel and provisions: "Fuel 5/9 t (4 t short), Provisions 60/8 d". `tank_t`, `tank_needed_t`, `tank_short_t` and the three `stores_` fields.
-- Why she cannot leave: "To be at Stickney Yards by 18:29 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass." `depart_blocked_text`, with the hour of the table filled in. A second line can follow: "Arrival: fuel=5 fits what is aboard: ...".
+- Fuel and provisions: "Fuel 5/9 t (4 t short), Provisions 60/8 d". `tank_t`, `tank_needed_t`, `tank_short_t` and the three `stores_` fields. The need has the 1 t in it that every departure keeps for maneuvers (`maneuver_t`).
+- Why she cannot leave: "To be at Stickney Yards by 18:29 UTC today takes 9 t and 1 t kept for maneuvers; the tank holds 5 t. Buy 5 t of reaction mass." `depart_blocked_text`, with the hour of the table filled in. A second line can follow: "Arrival: fuel=4 fits what is aboard: ...".
 - Duty, when there is one. `duty_estimate_text`. It is null in every frame opened.
 - What the place is, below the choice: "Shipyard on Phobos, Mars", then two sentences.
 - For a mining site, the fuel for the way home that is held back: Ahuna Flank burns 1 t and needs 2 t. `home_leg`.
@@ -172,7 +172,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 **Acts**
 - Pick an arrival or route -> new figures.
 - "Top up" -> **second press**, total on the button. Aboard at a berth it reads "Step ashore to refuel" and goes to the airlock.
-- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 07:30 (14:30 UTC) today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions." Off with a reason until `can_depart`.
+- "Clear and undock" -> **second press**, with the line: "Ceres Freeport: 4.0 IC days, ~4h 01m real, there about 07:30 (14:30 UTC) today. Takes 50 of 108 t of fuel and 10 of 146 d of provisions. 1 t of fuel stays aboard for maneuvers." Off with a reason until `can_depart`.
 - "File sailing plan" -> puts the departure on a draft (board 6b).
 - "Check again" -> asks the server again.
 

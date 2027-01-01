@@ -889,8 +889,9 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     );
     assert!(
         lines.iter().any(|l| {
-            l.starts_with("Burn 52 t (tank 53 t; 1 t left). Flip and burn at ")
-                && l.contains("(1000 milli-g rated, throttle 1000‰):")
+            l.starts_with(
+                "Burn 52 t (tank 53 t; 1 t left, 1 t of it kept for maneuvers). Flip and burn at ",
+            ) && l.contains("(1000 milli-g rated, throttle 1000‰):")
                 && l.contains("exhaust 26833 km/s; a farther port costs more.")
         }),
         "line 5: {plan}"
@@ -1265,9 +1266,11 @@ fn ic9_undock_refusals_move_nothing() {
     );
     // B-575: 40 t is short, and the `Arrival:` line is of what is aboard.
     let (burn, _) = plan_numbers(&out, "Burn ", "(tank ").expect(&out);
-    let short = burn - 40;
+    let short = burn + 1 - 40;
     assert!(
-        out.contains(&format!("(tank 40 t; {short} t short, ")),
+        out.contains(&format!(
+            "(tank 40 t; {short} t short with 1 t for maneuvers, "
+        )),
         "{out}"
     );
     let hint = hint_lines(&out);
@@ -1276,7 +1279,7 @@ fn ic9_undock_refusals_move_nothing() {
     };
     let hint = hint.to_owned();
     assert!(
-        hint.starts_with("Arrival: fuel=40 fits what is aboard: there in "),
+        hint.starts_with("Arrival: fuel=39 fits what is aboard: there in "),
         "{hint}"
     );
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney throttle=100");
@@ -3194,7 +3197,7 @@ fn the_soonest_flight_to_titan_is_one_on_a_full_tank() {
     assert!(
         hint.starts_with(&format!(
             "Arrival: fuel={} fits what is aboard: ",
-            holds / 2
+            holds / 2 - 1
         )),
         "{plan}"
     );
@@ -19557,3 +19560,6 @@ mod charts;
 
 #[path = "voyage_throttle.rs"]
 mod throttle;
+
+#[path = "voyage_repairs.rs"]
+mod repairs;

@@ -55,7 +55,7 @@ use crate::port::orders::{
     Inflight, OnShort, OrderState, Orders, OrdersState, PlanState, Qty, What, orders_state,
 };
 use crate::port::passage::{
-    HomeReserve, PlanError, Spend, choose_route_aimed, choose_route_with_rev,
+    HomeReserve, MANEUVER_T, PlanError, Spend, choose_route_aimed, choose_route_with_rev,
 };
 use crate::port::price::{CachedSky, cached_sky};
 use crate::port::ship::{Berth, HullView, berth_of, hull_view};
@@ -514,7 +514,7 @@ pub fn fill_targets(
         &stores,
         (cargo, extra_kg),
         (tank, locker),
-        (0, 0),
+        (MANEUVER_T, 0),
         (occupants, allowance_kg),
         plan,
     )?;
@@ -642,8 +642,9 @@ pub(crate) fn passage_targets(
     let targets = needed_targets(goods, readings, load, (bought, held), souls, plan, home)?;
     let stores = stores(goods, readings).map_err(FillError::Core)?;
     let (tank, locker) = aboard_in(readings, &stores);
+    let kept = held.min(tank).saturating_add(MANEUVER_T);
     let out = (
-        targets.plan.burn_t.saturating_add(held.min(tank)),
+        targets.plan.burn_t.saturating_add(kept),
         u64::from(targets.plan.crew_days),
     );
     let more = (out.0.saturating_sub(tank), out.1.saturating_sub(locker));
@@ -670,7 +671,8 @@ fn aboard_in(readings: &[Reading], stores: &Stores) -> Pools {
 /// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
 /// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
 /// over the payload left after the passage out, to a fixed point (the reserve aboard raises the burn
-/// out). It can be more than she can hold. `+ship/plan` and `port.passage` ask it.
+/// out). [`MANEUVER_T`] is kept beside both. It can be more than she can hold. `+ship/plan` and
+/// `port.passage` ask it.
 ///
 /// The orders before the passage buy `bought` of the propellant and the provisions ([`project_cargo`]).
 /// It weighs as if it were aboard, and a target does not count it as aboard. `held` of the tank is held
@@ -690,7 +692,7 @@ pub(crate) fn needed_targets(
 ) -> Result<FillTargets, FillError> {
     let stores = stores(goods, readings).map_err(FillError::Core)?;
     let (tank, locker) = aboard_in(readings, &stores);
-    let held = held.min(tank);
+    let held = held.min(tank).saturating_add(MANEUVER_T);
     let pools = (
         tank.saturating_add(bought.0),
         locker.saturating_add(bought.1),
@@ -727,7 +729,8 @@ pub(crate) fn needed_targets(
 /// tonnes, on which she is there as soon as on any load that she can take aboard. More than that is only
 /// weight. `None` when no load flies.
 ///
-/// She weighs `payload_kg` with `tank` tonnes of fuel, of which `held` is not hers to burn, and may weigh
+/// She weighs `payload_kg` with `tank` tonnes of fuel, of which `held` is not hers to burn and
+/// [`MANEUVER_T`] is kept, and may weigh
 /// `ceiling_kg`. `needs_t` is what the flight under thrust all the way burns, where that is known.
 /// `flight_s` is how long she takes at a payload with so much fuel to burn.
 pub(crate) fn fuel_to_be_soonest(
@@ -741,13 +744,14 @@ pub(crate) fn fuel_to_be_soonest(
     let propellant = consumable_good(goods, Consumable::Propellant)?;
     let kg = mass_of(goods, &propellant).ok()?;
     let room = ceiling_kg.checked_sub(payload_kg)?.checked_div(kg)?;
+    let held = held.saturating_add(MANEUVER_T);
     let most = limit_of(goods, readings, &propellant)
         .min(tank.saturating_add(room))
         .saturating_sub(held)
         .min(needs_t.unwrap_or(u64::MAX));
     let aboard = tank.saturating_sub(held);
     least_as_soon(aboard, most, |fuel_t| {
-        let bought = fuel_t.saturating_sub(aboard);
+        let bought = fuel_t.saturating_add(held).saturating_sub(tank);
         flight_s(payload_kg.checked_add(bought.checked_mul(kg)?)?, fuel_t)
     })
 }
@@ -1381,7 +1385,8 @@ pub(crate) fn next_depart_targets(
                 Cover::Units(_) if !filled => aboard_good(readings, good).saturating_add(bought),
                 Cover::Fill | Cover::Units(_) => limit_of(planner.goods, readings, good),
             };
-        let tank = will_have(&stores.propellant, bought.0, tank).saturating_sub(held);
+        let tank = will_have(&stores.propellant, bought.0, tank)
+            .saturating_sub(held.saturating_add(MANEUVER_T));
         let spend = Spend {
             burn_t: asked.fuel_t.map_or(tank, |fuel| fuel.min(tank)),
             crew_days: will_have(&stores.provisions, bought.1, locker),
@@ -4779,7 +4784,7 @@ mod tests {
         let again = fake(t.payload_kg).unwrap();
         assert_eq!(
             (t.tank, t.locker),
-            (again.burn_t, u64::from(again.crew_days))
+            (again.burn_t + MANEUVER_T, u64::from(again.crew_days))
         );
         assert_eq!(t.cargo_t, 73);
         // A full tank stays: at or above what is aboard.
@@ -4814,8 +4819,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            least.tank, 10,
-            "100 t of cargo and 10 t of fuel: under the step"
+            least.tank,
+            10 + MANEUVER_T,
+            "100 t of cargo and 11 t of fuel: under the step"
         );
         // From 50 t aboard the same 100 t of cargo weighs 150 t: the step's upper point.
         let greater = fill_targets(
@@ -4831,7 +4837,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            greater.tank, 50,
+            greater.tank,
+            50 + MANEUVER_T,
             "only from 50 aboard is the greater point reached"
         );
 
@@ -4890,8 +4897,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             (real.tank, real.locker),
-            (50, 5),
-            "the return's fill under the Wave 168 1g flip law: 50 t and 5 crew-days (was 50 t and 19 crew-days at 50 mg)"
+            (50 + MANEUVER_T, 5),
+            "the return's fill under the Wave 168 1g flip law: 50 t, the 1 t for maneuvers and 5 crew-days (was 50 t and 19 crew-days at 50 mg)"
         );
         assert_eq!(real.cargo_t, 73);
     }
@@ -4932,7 +4939,10 @@ mod tests {
                 100,
                 huge
             ),
-            Err(FillError::TankTooSmall { need: 90, room: 80 })
+            Err(FillError::TankTooSmall {
+                need: 90 + MANEUVER_T,
+                room: 80
+            })
         );
     }
 
@@ -5470,7 +5480,7 @@ mod tests {
         let clause = inline_reason(&line);
         assert_eq!(
             format!("burn 37 t; it would hold: {clause}."),
-            "burn 37 t; it would hold: The plan for Ceres Freeport burns 37 t of reaction mass; the tank holds 1 t."
+            "burn 37 t; it would hold: The plan for Ceres Freeport burns 37 t of reaction mass and keeps 1 t for maneuvers; the tank holds 1 t."
         );
     }
 

@@ -69,6 +69,7 @@ namespace TacSim.Tests
             string strip = _coord.Hud.GetComponentsInChildren<UnityEngine.RectTransform>(true).Single(rect => rect.name == TacSimWindowRoom.AnswerStrip)
                 .GetComponentInChildren<UnityEngine.UI.Text>(true).text;
             StringAssert.Contains(takes, strip);
+            StringAssert.Contains($"{passage.Int("maneuver_t")} t of fuel stays aboard for maneuvers.", strip);
             StringAssert.Contains("nobody can call her back", strip);
             _coord.ExecutePlayerCommand("action:undock_selected");
             Assert.AreEqual("+ship/undock ceres arrive=+4h", _sent.Last());
@@ -107,7 +108,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsSailingHourShown);
             }
             hud.TriggerSailingArrivalForTests();
-            StringAssert.StartsWith("Arrive: 12 h", hud.SailingArrivalLabelSnapshot, "the one that fits what is aboard");
+            StringAssert.StartsWith("Arrive: 16 h", hud.SailingArrivalLabelSnapshot, "the one that fits what is aboard");
             hud.TriggerSailingArrivalForTests();
             Assert.AreEqual("Arrive: At an hour", hud.SailingArrivalLabelSnapshot);
             Assert.IsTrue(hud.IsSailingHourShown);

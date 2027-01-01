@@ -56,6 +56,8 @@ export interface Passage {
   storesShortDays: number | null;
   /** The leg itself, for its cost and its length. */
   burnT: number | null;
+  /** The fuel that stays aboard for maneuvers, beside the burn. It is in `tankNeededT`. */
+  maneuverT: number | null;
   crewDays: number | null;
   icSecs: number | null;
   /** What the player can choose. It does not depend on the arrival that was asked for. */
@@ -81,6 +83,7 @@ const NOTHING: Passage = {
   storesNeededDays: null,
   storesShortDays: null,
   burnT: null,
+  maneuverT: null,
   crewDays: null,
   icSecs: null,
   arrivals: [],
@@ -192,6 +195,7 @@ export function passageOfView(view: SectionView): Passage {
     storesNeededDays,
     storesShortDays,
     burnT: numberIn(row["burn_t"]),
+    maneuverT: numberIn(row["maneuver_t"]),
     crewDays: numberIn(row["crew_days"]),
     icSecs,
     arrivals,

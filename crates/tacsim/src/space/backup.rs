@@ -949,8 +949,8 @@ pub(crate) fn land_in_bubble(
     let stop = situation.stop_of(ship_id);
     let customs_holds = active.picket.is_some() && stop.holds();
     // Doc 50 cut OP.4 (Q-50-56): a hauling house's hull answers a customs picket by rule. She
-    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds:
-    // her passage commits all her reaction mass, so she could never brake for it herself.
+    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds.
+    // Since doc 55 repair R1 she keeps 1 t, on which she could brake herself; the rule stands.
     let by_rule = customs_holds && crate::port::hauler::is_hauler(w, state.hull);
     // `B-4`: she never runs a picket under power. While a stop holds her the one burn the seat
     // lets her mind fly is one that takes her drift against the stopping ship off; with no

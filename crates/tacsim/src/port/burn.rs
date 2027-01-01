@@ -42,7 +42,9 @@ use crate::definitions::goods::Consumable;
 use crate::definitions::{Catalog, GoodsTable};
 use crate::port::coop::helm_of;
 use crate::port::families::{Manifest, Ticket, TicketId};
-use crate::port::passage::{HullDrive, PlanError, carried_kg, crew_days, passage_burn, payload_kg};
+use crate::port::passage::{
+    HullDrive, MANEUVER_T, PlanError, carried_kg, crew_days, passage_burn, payload_kg,
+};
 use crate::port::ship::{Berth, berth_of};
 use crate::port::voyage::{PendingVoyage, VoyageState, aboard};
 use crate::port_tick::port_error;
@@ -897,10 +899,10 @@ impl ActionProvider for BurnProvider {
         let reading = |good: &CanonicalId| contents.get(good).copied().unwrap_or((0, 0));
         let (tank, tank_free) = reading(&propellant);
         let (locker, locker_free) = reading(&provisions);
-        if tank_free < plan.burn_t {
+        if tank_free < plan.burn_t.saturating_add(MANEUVER_T) {
             return Err(port_error(
                 ActionErrorCode::ProviderRejected,
-                "the tank holds less reaction mass than the passage burns",
+                "the tank holds less reaction mass than the passage burns and keeps for maneuvers",
             ));
         }
         let crew = u64::from(plan.crew_days);

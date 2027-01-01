@@ -67,6 +67,11 @@ pub const INTERCEPT_PASSES: usize = 5;
 /// Seconds in one IC day: the crew-day rule's divisor (D-18-30).
 pub const DAY_SECS: u32 = 86_400;
 
+/// **The fuel that every departure keeps aboard for maneuvers, tonnes** (doc 55 repair R1): no burn of a
+/// passage may take it, so a ship that is stopped on the way can slow down. What nobody used is still aboard
+/// when she arrives.
+pub const MANEUVER_T: u64 = 1;
+
 /// The latest arrival that a search for the fuel at hand tries, IC seconds after the departure
 /// (doc 54 unit DP.2): 24 IC days, which are 24 real hours at the live rate.
 pub const MAX_COAST_SEARCH_S: i64 = 24 * DAY_SECS as i64;

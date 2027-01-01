@@ -347,7 +347,7 @@ describe("ChartScreen quest destination guidance", () => {
     const r1 = render(ChartScreen, { props: { app: app1 } });
     const pf = await screen.findByLabelText("chart sailing preflight");
     expect(pf.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(pf.textContent).toContain("Fuel 0/56 t (56 t short)");
+    expect(pf.textContent).toContain("Fuel 0/57 t (57 t short)");
     r1.unmount();
 
     // 2. Vantage now at Stickney Yards aboard ship -> [QUEST ARRIVED] + Step Ashore (+ship/leave)

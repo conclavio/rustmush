@@ -123,7 +123,7 @@ fn a_late_departure_keeps_its_fuel_limit() {
     };
     let (bare, said) = fly("");
     assert!(
-        said.contains("she sails as soon as she can and may burn all her fuel"),
+        said.contains("she sails as soon as she can and may burn all her fuel but 1 t"),
         "{said}"
     );
     let (limited, said) = fly(" fuel=20");

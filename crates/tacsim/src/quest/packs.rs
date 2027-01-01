@@ -571,7 +571,7 @@ mod tests {
     fn the_tour_can_be_paid_and_flown_to_its_end() {
         use crate::definitions::content::{DRAY_P, LANE_JSON, TV_PROSPECTOR};
         use crate::pack::PackEntry;
-        use crate::port::passage::{PassagePlan, plan_passage};
+        use crate::port::passage::{MANEUVER_T, PassagePlan, plan_passage};
         use mush_economy::Amount;
 
         let lane = crate::pack::load_pack(LANE_JSON).unwrap();
@@ -657,7 +657,7 @@ mod tests {
             )
             .unwrap();
             assert!(
-                plan.burn_t <= tank_t,
+                plan.burn_t + MANEUVER_T <= tank_t,
                 "{route} burns {} of {tank_t} t",
                 plan.burn_t
             );
@@ -764,7 +764,7 @@ mod tests {
                 let back = fly(&home, day + there.total_s, tank, parts + unsold, kept);
                 assert!(u64::from(there.crew_days + back.crew_days) <= stores);
                 let mut cash = after_parts;
-                let short = back.burn_t.saturating_sub(fuel - there.burn_t);
+                let short = (back.burn_t + MANEUVER_T).saturating_sub(fuel - there.burn_t);
                 pay(&mut cash, supplies(stickney, short, 0), "the fuel home");
                 day += 10 * 86_400;
             }

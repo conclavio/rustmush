@@ -78,6 +78,11 @@ port is cheap one month and dear another. Every tonne aboard — cargo, the tank
 itself, the stores — counts; the stores are crew-days for the souls aboard.
 `+ship/plan` reads it all: plan it, do not assume it.
 
+Every departure keeps 1 t of reaction mass aboard for maneuvers, beside the burn:
+the burn takes the tank down to it and no further. It is what she slows down with
+when customs or an interdictor stops her. What you do not use is still aboard when
+she arrives, and counts for the next departure.
+
   +ship/plan <port> throttle=<permille>   fly slower and cheaper: 500 is half
                                           thrust, 41 % longer, 29 % less burn
                                           (250 to 1000)
@@ -187,7 +192,7 @@ or Titan, and a hop is never free: lifting off a pad burns at least a tonne.
 Nothing sells reaction mass or provisions on a pad, so a departure for a site
 holds back the leg home: `+ship/undock` (and a sailing plan's departure) refuses
 unless the tank and the locker cover the passage out and the worst passage home
-in the next thirty IC days, and `+ship/plan` prints that leg home with the
+in the next thirty IC days, with the 1 t for maneuvers once for both, and `+ship/plan` prints that leg home with the
 throttle it is held at — the least that lifts her. For a hull whose hold takes
 ore it prints a second leg home, with the hold full of ore: the departure does
 not hold that one back, but it is what to bunker for if you mean to come home

@@ -145,8 +145,13 @@ namespace TacSim.World
         public int? HomeBurnT, HomeCrewDays;
         /// <summary>The throttle that the plan goes by, or null. The server can choose a low one for a belt.</summary>
         public int? ThrottlePermille;
-        /// <summary>What is left in the tank on arrival when nothing more is burned, or null while the tank is short or nobody can say.</summary>
-        public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT;
+        /// <summary>
+        /// What is left in the tank on arrival when nothing more is burned, the fuel for maneuvers too, or null while the tank is
+        /// short or nobody can say.
+        /// </summary>
+        public int? TankLeftT => TankShortT > 0 ? null : TankT - TankNeededT + (ManeuverT ?? 0);
+        /// <summary>The fuel that stays aboard for maneuvers, beside the burn. It is in <see cref="TankNeededT"/>.</summary>
+        public int? ManeuverT;
         /// <summary>All that she carries now, the fuel too.</summary>
         public int? PayloadKg;
         public long? IcSecs;
@@ -186,6 +191,7 @@ namespace TacSim.World
             return $"{(atOnce ? string.Empty : "At her load now: ")}{ToName}: {Time}" +
                    (hasHour || !atOnce ? "." : $", there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, nowUtc)}.") +
                    (takes.Count > 0 ? $" Takes {string.Join(" and ", takes)}." : string.Empty) +
+                   (BurnT.HasValue && TankT.HasValue && ManeuverT > 0 ? $" {ManeuverT} t of fuel stays aboard for maneuvers." : string.Empty) +
                    (DutyText.Length > 0 ? $" Duty about {DutyText}." : string.Empty);
         }
 
@@ -212,6 +218,7 @@ namespace TacSim.World
                 StoresNeededDays = Number(row, "stores_needed_crew_days"),
                 StoresShortDays = Number(row, "stores_short_crew_days"),
                 BurnT = Number(row, "burn_t"),
+                ManeuverT = Number(row, "maneuver_t"),
                 PayloadKg = Number(row, "payload_kg"),
                 CrewDays = Number(row, "crew_days"),
                 HomeBurnT = Number(row["home_leg"], "burn_t"),

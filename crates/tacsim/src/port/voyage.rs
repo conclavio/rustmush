@@ -71,9 +71,9 @@ use crate::port::families::{
 use crate::port::gauges;
 use crate::port::map::PortMap;
 use crate::port::passage::{
-    DEFAULT_THROTTLE_PERMILLE, MAX_THROTTLE_PERMILLE, MIN_THROTTLE_PERMILLE, PassageMotion,
-    PlanError, RoutePolicy, Spend, choose_route, choose_route_aimed, flip_profile, motion_at,
-    payload_kg, phase_at, phases, route_landing_floor,
+    DEFAULT_THROTTLE_PERMILLE, MANEUVER_T, MAX_THROTTLE_PERMILLE, MIN_THROTTLE_PERMILLE,
+    PassageMotion, PlanError, RoutePolicy, Spend, choose_route, choose_route_aimed, flip_profile,
+    motion_at, payload_kg, phase_at, phases, route_landing_floor,
 };
 use crate::port::price::{CachedSky, cached_sky};
 use crate::port::readiness::report_ports;
@@ -415,8 +415,8 @@ pub const HULL_ON_SALE: &str =
     "The {name} is for sale here; withdraw her listing before she undocks.";
 /// Over the rail: `{name}`, `{payload}`, `{ceiling}`.
 pub const OVERLOADED: &str = "The {name} carries {payload} t against a rated {ceiling} t; lighten the hold before you undock. Nothing was burned.";
-/// The tank below the burn: `{port}`, `{burn}`, `{tank}`.
-pub const TANK_SHORT: &str = "The plan for {port} burns {burn} t of reaction mass; the tank holds {tank} t. Nothing was burned.";
+/// The tank below the burn and [`MANEUVER_T`]: `{port}`, `{burn}`, `{tank}`.
+pub const TANK_SHORT: &str = "The plan for {port} burns {burn} t of reaction mass and keeps 1 t for maneuvers; the tank holds {tank} t. Nothing was burned.";
 /// The locker below the crew-days: `{port}`, `{days}`, `{have}`.
 pub const STORES_SHORT: &str = "The passage to {port} needs {days} crew-days of stores; the locker holds {have}. Nothing was burned.";
 /// **`+ship/plan`'s `Arrival:` line** (doc 54 unit DP.2), when the soonest flight takes more than is
@@ -473,7 +473,7 @@ pub const SETTLED_NOTICE: &str = "{hhmm} UTC {name} settled on the pad at {port}
 pub const LANDING_REFUSED: &str = "{port} is on {body}: at this load and throttle the {name} lifts {twr} times her weight there, under the 1.20 a landing needs. Nothing was burned.";
 /// A departure for a site whose tank cannot hold the leg home back too: `{port}`,
 /// `{burn}`, `{tank}`.
-pub const SITE_TANK_SHORT: &str = "The passage to {port} and the leg home burn {burn} t of reaction mass; the tank holds {tank} t. Nothing was burned.";
+pub const SITE_TANK_SHORT: &str = "The passage to {port} and the leg home burn {burn} t of reaction mass, and 1 t is kept for maneuvers; the tank holds {tank} t. Nothing was burned.";
 /// A departure for a site whose locker cannot hold the leg home back too: `{port}`,
 /// `{days}`, `{have}`.
 pub const SITE_STORES_SHORT: &str = "The passage to {port} and the leg home need {days} crew-days of stores; the locker holds {have}. Nothing was burned.";
@@ -1600,8 +1600,8 @@ pub(crate) fn match_destination<'d>(
 }
 
 /// **What a passage from the berth to `word` takes** (doc 39 cut IN.10, the house ferry's dry
-/// run): the burn in tonnes and the crew-days for `souls`, planned on the hull as she stands —
-/// `+ship/plan`'s planner, nothing written.
+/// run): the fuel that must be aboard, tonnes, which is the burn and [`MANEUVER_T`], and the crew-days for
+/// `souls`, planned on the hull as she stands — `+ship/plan`'s planner, nothing written.
 ///
 /// # Errors
 ///
@@ -1621,7 +1621,7 @@ pub(crate) fn passage_needs(
     let dest = match_destination(&dests, word).ok_or("the port does not clear for there")?;
     let basis = basis(ctx, &view, souls)?;
     let plan = plan_on(w, &basis, &dest.routes).map_err(|e| e.to_string())?;
-    Ok((plan.burn_t, plan.crew_days))
+    Ok((plan.burn_t.saturating_add(MANEUVER_T), plan.crew_days))
 }
 
 /// **[`passage_needs`] with `extra_kg` more payload aboard** (doc 48 unit EX.10): a hauling
@@ -1649,7 +1649,7 @@ pub(crate) fn passage_needs_laden(
     basis.payload = basis.payload.saturating_add(extra_kg);
     basis.via = via.cloned();
     let plan = plan_on(w, &basis, &dest.routes).map_err(|e| e.to_string())?;
-    Ok((plan.burn_t, plan.crew_days))
+    Ok((plan.burn_t.saturating_add(MANEUVER_T), plan.crew_days))
 }
 
 /// **The destination a queued depart names, exactly** (doc 18 cut IC14 row 25): the
@@ -1787,8 +1787,14 @@ pub(crate) struct Basis {
 }
 
 impl Basis {
-    /// The reaction mass that a burn may take, tonnes: what is held for a haul stays aboard.
+    /// The reaction mass that a burn may take, tonnes: what is held for a haul stays aboard, and so does
+    /// [`MANEUVER_T`].
     pub(crate) fn free_tank(&self) -> u64 {
+        self.own_tank().saturating_sub(MANEUVER_T)
+    }
+
+    /// The reaction mass aboard that no haul claims, tonnes.
+    fn own_tank(&self) -> u64 {
         self.tank.saturating_sub(self.held)
     }
 
@@ -1802,11 +1808,11 @@ impl Basis {
 
     /// A `line` that says what the tank holds.
     fn told_tank(&self, line: &str) -> String {
-        let free = self.free_tank();
+        let own = self.own_tank();
         if self.held == 0 {
-            return line.replace("{tank}", &free.to_string());
+            return line.replace("{tank}", &own.to_string());
         }
-        line.replace("{tank} t", &format!("{free} t that no haul claims"))
+        line.replace("{tank} t", &format!("{own} t that no haul claims"))
     }
 }
 
@@ -3023,13 +3029,15 @@ fn plan_block(
     let planned = |lane: (&Sky, &crate::pack::RulesPack), basis: &Basis| {
         plan_on_sky(lane, basis, &dest.routes)
     };
-    let free = basis.free_tank();
     let tank = if leaving.tank <= basis.tank {
-        format!("{} t left", free.saturating_sub(plan.burn_t))
+        format!(
+            "{} t left, {MANEUVER_T} t of it kept for maneuvers",
+            basis.own_tank().saturating_sub(plan.burn_t)
+        )
     } else {
         let home = match &reserve {
-            Some(Ok(_)) => " with the leg home",
-            _ => "",
+            Some(Ok(_)) => format!(" with the leg home and {MANEUVER_T} t for maneuvers"),
+            _ => format!(" with {MANEUVER_T} t for maneuvers"),
         };
         format!(
             "{} t short{home}, the weight of that fuel counted",
@@ -3416,8 +3424,8 @@ pub(crate) type Planned<'a> =
 #[derive(Clone)]
 pub(crate) struct Leaving {
     pub(crate) plan: PassagePlan,
-    /// The fuel for it, a site's leg home and what is held for a haul, tonnes, or what is aboard where
-    /// that is more.
+    /// The fuel for it, a site's leg home, [`MANEUVER_T`] and what is held for a haul, tonnes, or what is
+    /// aboard where that is more.
     pub(crate) tank: u64,
     /// The stores for it, the same, crew-days.
     pub(crate) locker: u64,
@@ -3495,8 +3503,9 @@ pub(crate) fn passage_leaving(
         None => (0, 0),
     };
     let burn = plan.burn_t.saturating_add(home.0);
+    let kept = basis.held.saturating_add(MANEUVER_T);
     Ok(Leaving {
-        tank: basis.tank.max(burn.saturating_add(basis.held)),
+        tank: basis.tank.max(burn.saturating_add(kept)),
         locker: basis
             .locker
             .max(u64::from(plan.crew_days).saturating_add(home.1)),
@@ -3639,7 +3648,10 @@ fn none_aboard(
     at_it.spec.drive.throttle_permille = *throttle;
     let planned =
         |lane: (&Sky, &crate::pack::RulesPack), basis: &Basis| plan_on_sky(lane, basis, routes);
-    let as_loaded = needs.0.saturating_add(basis.held);
+    let as_loaded = needs
+        .0
+        .saturating_add(basis.held)
+        .saturating_add(MANEUVER_T);
     let tank = tank_to_fill(w, &at_it, readings, planned, Some(site), needs).unwrap_or(as_loaded);
     let short = [
         (tank.saturating_sub(basis.tank), "t of reaction mass"),
@@ -3716,7 +3728,8 @@ pub(crate) fn throttle_fit(
             .checked_sub(basis.locker.checked_mul(locker_kg)?)?
             .checked_add(tank_cap.checked_mul(tank_kg)?)?
             .checked_add(locker_cap.checked_mul(locker_kg)?)?;
-        (tank_cap.saturating_sub(basis.held), locker_cap, payload)
+        let kept = basis.held.saturating_add(MANEUVER_T);
+        (tank_cap.saturating_sub(kept), locker_cap, payload)
     };
     // The basis the hint plans on: the pools at what the line assumes (the site reserve
     // reads them for the home payload).
@@ -4530,8 +4543,8 @@ fn hold_back(
     Ok(arrival)
 }
 
-/// **The refusal of a departure whose tank or locker is short** of what she `needs`, tonnes and crew-days,
-/// and what to buy, where it is sold here and she can hold it; `None` when both are enough. For the passage
+/// **The refusal of a departure whose tank or locker is short** of what she `needs`, tonnes to burn and
+/// crew-days, with [`MANEUVER_T`] beside the burn, and what to buy, where it is sold here and she can hold it; `None` when both are enough. For the passage
 /// to `port` from `here`, by the `hour` that was named, or with the leg home from a mining site
 /// (`with_home`).
 #[allow(clippy::too_many_arguments)] // the refusal's whole context
@@ -4546,8 +4559,9 @@ fn short_of(
     readings: &[gauges::Reading],
 ) -> Option<DepartRefusal> {
     use DepartRefusalKind as K;
+    let aboard = needs.0.saturating_add(MANEUVER_T);
     let short = (
-        needs.0.saturating_sub(basis.free_tank()),
+        aboard.saturating_sub(basis.own_tank()),
         needs.1.saturating_sub(basis.locker),
     );
     let (kind, line) = match (short, with_home) {
@@ -4580,7 +4594,7 @@ fn short_of(
     let tank = most_of(w, readings, Consumable::Propellant);
     let locker = most_of(w, readings, Consumable::Provisions);
     let mut most = String::new();
-    if needs.0.saturating_add(basis.held) > tank {
+    if aboard.saturating_add(basis.held) > tank {
         most.push_str(&format!(" Her tank takes {tank} t at most."));
     }
     if needs.1 > locker {
@@ -4697,7 +4711,8 @@ pub(crate) fn cleared_plan(
     }
     let hour = basis.asked.and_then(|asked| asked.arrive_ic);
     let needs = if site.is_some() || leaving.tank > basis.tank {
-        (leaving.tank.saturating_sub(basis.held), leaving.locker)
+        let kept = basis.held.saturating_add(MANEUVER_T);
+        (leaving.tank.saturating_sub(kept), leaving.locker)
     } else {
         (leaving.plan.burn_t, leaving.locker)
     };
@@ -6264,6 +6279,23 @@ mod tests {
             None,
             "a coast drive lands nowhere: no hint"
         );
+    }
+
+    /// The refusals name the tonnes that [`MANEUVER_T`] is.
+    #[test]
+    fn the_refusals_name_the_fuel_that_she_keeps() {
+        let named = format!("{MANEUVER_T} t ");
+        for line in [
+            TANK_SHORT,
+            SITE_TANK_SHORT,
+            aim::OVER_TANK,
+            aim::FUEL_TOO_LITTLE,
+        ] {
+            assert!(
+                line.contains(&named) && line.contains("maneuvers"),
+                "{line}"
+            );
+        }
     }
 
     /// **The departure on the sailing plan** (doc 23 cut S.2, V5): skipped when absent (an
