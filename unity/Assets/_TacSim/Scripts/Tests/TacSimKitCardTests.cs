@@ -208,7 +208,7 @@ namespace TacSim.Tests
             _card.Links(("Stickney Yards", "port", () => opened = "stickney"));
             _card.End(0f, 0f, Width, 575f);
             Assert.AreEqual(string.Join("\n", "Mining ground, ice volcano · the quest's place", "◆ Ahuna Flank", "Fuel 80 of 108 t · 28 t short",
-                "out 66 t | held back for home 40 t | more for the weight of the fuel 2 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
+                "out 66 t | held back for home 40 t | also counted 2 t | in the tank 80 t", "Provisions 60 of 5 crew-days Hold 0/86 t", "9 of them held back for the way home",
                 "Your cargo there about 21,400 cr +5,300 cr", "Launch window", "Now 5 h 21 min · 56 t", "Slowest today", "The lower slope of Ahuna Mons.", "◆ The quest goes on here.", "Stickney Yards port"), _card.Shown);
             Wait();
             _card.LinkOf("Stickney Yards").onClick.Invoke();
@@ -223,16 +223,16 @@ namespace TacSim.Tests
 
         // ---- The bar ----------------------------------------------------------------------------------------
 
-        [TestCase(66, 40, 108, 80, 300f, "WayOut 0 183 | WayHome 183 111 | More 294 6 | Tank 221 2")]
-        [TestCase(1, 1, 2, 5, 300f, "WayOut 0 60 | WayHome 60 60 | Tank 298 2")]
-        [TestCase(1, 1, 2, 0, 300f, "WayOut 0 150 | WayHome 150 150 | Tank 0 2")]
+        [TestCase(66, 40, 108, 80, 300f, "Part_0 0 183 | Part_1 183 111 | Part_2 294 6 | Mark 221 2")]
+        [TestCase(1, 1, 2, 5, 300f, "Part_0 0 60 | Part_1 60 60 | Mark 298 2")]
+        [TestCase(1, 1, 2, 0, 300f, "Part_0 0 150 | Part_1 150 150 | Mark 0 2")]
         public void TheBarIsAsLongAsTheLargerOfTheNeedAndTheTank(int way, int home, int need, int tank, float width, string says)
         {
             var bar = new TacSimKitBar(_root.transform, null);
             bar.Show(way, home, need, tank, width);
-            Assert.AreEqual(says, string.Join(" | ", new[] { "WayOut", "WayHome", "More", "Tank" }.Select(name => bar.Root.Find(name)).Where(part => part.gameObject.activeSelf)
+            Assert.AreEqual(says, string.Join(" | ", new[] { "Part_0", "Part_1", "Part_2", "Mark" }.Select(name => bar.Root.Find(name)).Where(part => part != null && part.gameObject.activeSelf)
                 .Select(part => (RectTransform)part).Select(part => $"{part.name} {part.offsetMin.x} {part.sizeDelta.x}")));
-            Assert.AreEqual(need > way + home, bar.Shown.Contains("more for the weight of the fuel"));
+            Assert.AreEqual(need > way + home, bar.Shown.Contains("also counted"));
         }
     }
 }

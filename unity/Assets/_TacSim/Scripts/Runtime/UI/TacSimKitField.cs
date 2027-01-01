@@ -22,6 +22,15 @@ namespace TacSim.UI
         /// so it has no cap, and Enter only leaves it. The owner keeps <see cref="Words"/>.
         /// </summary>
         public bool IsSearch;
+        /// <summary>
+        /// It stands in a form or in a row, and the act is a button elsewhere: with smaller letters, and without a cap. 36 high in a form, 32 in a
+        /// row of a table, and 26 beside the acts of a row, where the words are a figure.
+        /// </summary>
+        public bool IsInForm;
+        /// <summary>Quiet words in it, before and behind what the player types, such as "not over" and "cr a tonne". Only for one in a form.</summary>
+        public string Before, Unit;
+        /// <summary>What stands in it cannot be taken, and its owner says why. <see cref="Refused"/> has the line and the words.</summary>
+        public bool IsWrong;
         public float Height = 42f;
         /// <summary>The most letters that it takes, or 0.</summary>
         public int Most;
@@ -46,7 +55,9 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimKitField
     {
-        private const float Under = 6f, BesideGap = 8f, NameHeight = 44f;
+        private const float Under = 6f, BesideGap = 8f, NameHeight = 44f, QuietGap = 6f;
+        /// <summary>The height beside the acts of a row.</summary>
+        internal const float LowHeight = 26f;
         /// <summary>A key that is held down comes again within this time. It counts anew once <see cref="Follow"/> has found it up.</summary>
         internal const float RepeatSeconds = 1f;
 
@@ -62,6 +73,7 @@ namespace TacSim.UI
         private readonly RectTransform _cap;
         private readonly Text _capWord;
         private readonly TacSimKitLine _line;
+        private Text _before, _unit;
         private Image _glass;
         private TacSimLogButton _clear;
         private readonly Dictionary<float, TacSimKitButton> _besides = new Dictionary<float, TacSimKitButton>();
@@ -162,11 +174,11 @@ namespace TacSim.UI
             }
             TacSimPanelColumn.Stand(_frame, 0f, y, wide, high);
             bool refused = !string.IsNullOrEmpty(look.Refused);
-            var line = refused ? TacSimPalette.Red : look.IsName ? TacSimPalette.Raised(0.40f) : look.IsSearch ? TacSimPalette.Raised(0.35f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.60f);
+            var line = refused || look.IsWrong ? TacSimPalette.Red : look.IsName ? TacSimPalette.Raised(0.40f) : look.IsSearch ? TacSimPalette.Raised(0.35f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.60f);
             var fill = look.IsName ? TacSimPalette.Raised(0.07f) : look.IsSearch ? TacSimPalette.Raised(0.05f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.07f);
             _chrome.Wear(new TacSimSkin(fill, line));
 
-            string cap = (look.IsName || look.IsSearch) && look.Submit == null ? string.Empty : look.Submit ?? "Enter";
+            string cap = (look.IsName || look.IsSearch || look.IsInForm) && look.Submit == null ? string.Empty : look.Submit ?? "Enter";
             bool capped = cap.Length > 0;
             _enter.gameObject.SetActive(capped);
             float forWords = wide - 6f;
@@ -181,15 +193,17 @@ namespace TacSim.UI
                 TacSimPanelColumn.Stand(_cap, 0f, 0f, capWide, 22f);
             }
             if (look.IsSearch) forWords = LayOutSearch(look, wide, high);
+            bool isLow = look.IsInForm && high <= LowHeight;
+            float pad = look.IsName ? 12f : look.IsSearch ? 28f : isLow ? 8f : look.IsInForm ? 11f : 14f;
+            LayOutQuiet(look, wide, high, ref pad, ref forWords);
             TacSimPanelColumn.Stand((RectTransform)Input.transform, 0f, 0f, forWords, high);
-            float pad = look.IsName ? 12f : look.IsSearch ? 28f : 14f;
             foreach (var text in new[] { _hint, Input.textComponent })
             {
-                int size = look.IsName ? 18 : look.IsSearch ? 13 : 14;
+                int size = look.IsName ? 18 : isLow ? 12 : look.IsSearch || look.IsInForm ? 13 : 14;
                 if (text.fontSize != size)
                 {
                     text.fontSize = size;
-                    TacSimFonts.Wear(text, look.IsName ? TacSimFace.Title : TacSimFace.Body);
+                    TacSimFonts.Wear(text, look.IsName ? TacSimFace.Title : isLow && text != _hint ? TacSimFace.Number : TacSimFace.Body);
                 }
                 if (text.rectTransform.offsetMin.x != pad) text.rectTransform.offsetMin = new Vector2(pad, 0f);
             }
@@ -207,6 +221,29 @@ namespace TacSim.UI
             if (under > 0f) y += Under + under;
             Root.sizeDelta = new Vector2(width, y);
             return y;
+        }
+
+        /// <summary>The quiet words in a field of a form. They take their room from the words of the player.</summary>
+        private void LayOutQuiet(TacSimKitFieldLook look, float wide, float high, ref float pad, ref float forWords)
+        {
+            float Say(ref Text text, string says)
+            {
+                bool any = look.IsInForm && !string.IsNullOrEmpty(says);
+                if (text != null) TacSimKitWords.Switch(text, any);
+                if (!any) return 0f;
+                if (text == null) text = TacSimBarParts.Word(_frame, _font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
+                if (text.text != says) text.text = says;
+                return Mathf.Ceil(text.preferredWidth);
+            }
+            float edge = pad, before = Say(ref _before, look.Before), unit = Say(ref _unit, look.Unit);
+            if (before > 0f)
+            {
+                TacSimPanelColumn.Stand(_before.rectTransform, edge, 0f, before, high);
+                pad += before + QuietGap;
+            }
+            if (unit <= 0f) return;
+            TacSimPanelColumn.Stand(_unit.rectTransform, wide - edge - unit, 0f, unit, high);
+            forWords = wide - edge - unit - QuietGap;
         }
 
         /// <returns>The width that is left for the words.</returns>
@@ -294,6 +331,51 @@ namespace TacSim.UI
             // The engine keeps it as the selected one, and the next Esc would only take that away.
             var events = EventSystem.current;
             if (events != null && events.currentSelectedGameObject == Input.gameObject) events.SetSelectedGameObject(null);
+        }
+    }
+
+    /// <summary>What a field in a row of a table shows now. All words are plain text.</summary>
+    internal struct TacSimKitFieldWords
+    {
+        /// <summary>What it is about, such as the key of its row. <see cref="TacSimKitFieldPart"/> says it with each edit.</summary>
+        public string Id;
+        public string Before, Unit, Hint;
+        /// <summary>What stands in it. Its owner keeps it.</summary>
+        public string Words;
+        public bool IsWrong;
+        /// <summary>Another width than that of the part, or 0. Only in a column of its own (<see cref="TacSimKitTable.PartColumn"/>).</summary>
+        public float Width;
+        public int Most;
+    }
+
+    /// <summary>A field in the rows of a table, such as the price limit of an order before its acts, or an hour in the column of the hours.</summary>
+    internal sealed class TacSimKitFieldPart : ITacSimKitPart
+    {
+        private readonly TacSimKitField _field;
+        private readonly float _height;
+        private readonly Action<string, string> _edit;
+
+        /// <param name="edit">The player changed the words: what it is about, and the words.</param>
+        internal TacSimKitFieldPart(Transform into, string name, Font font, float width, float height, Action<string, string> edit)
+        {
+            (Width, _height, _edit) = (width, height, edit);
+            _field = new TacSimKitField(into, name, font, () => null) { SaysWhy = false };
+            _field.Root.sizeDelta = new Vector2(width, height);
+        }
+
+        public RectTransform Root => _field.Root;
+        public float Width { get; }
+        internal InputField Input => _field.Input;
+
+        public void Show(object what)
+        {
+            TacSimKitWords.Switch(Root, what != null);
+            if (!(what is TacSimKitFieldWords words)) return;
+            _field.LayOut(new TacSimKitFieldLook
+            {
+                IsInForm = true, Height = _height, Before = words.Before, Unit = words.Unit, Hint = words.Hint, Words = words.Words ?? string.Empty, IsWrong = words.IsWrong, Most = words.Most,
+                OnEdit = typed => _edit?.Invoke(words.Id, typed),
+            }, words.Width > 0f ? words.Width : Width);
         }
     }
 

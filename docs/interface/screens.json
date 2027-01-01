@@ -64,6 +64,8 @@
   { "id": "kit-table", "title": "The table of the kit with all its parts, and the choices of a window", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-chart", "title": "The cards of the solar chart with all their parts", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-chart-reasons", "title": "The same cards with the reasons over their buttons", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-plan", "title": "Orders, forms and long lists of the kit in all their states", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-plan-cards", "title": "Cards of a page, radios and bars of the kit in all their states", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-table-long", "title": "A table of the kit with 300 rows", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "quests-log", "title": "The quest log", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-offer", "title": "A quest that a person offers", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },

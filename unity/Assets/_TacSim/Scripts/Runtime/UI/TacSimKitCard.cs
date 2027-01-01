@@ -6,8 +6,26 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
+    /// <summary>Where a card stands: in the solar chart, or beside a page of a window, where its head is lower and its foot has one act over the whole width.</summary>
+    internal enum TacSimKitCardLook { Chart, Page }
+
+    /// <summary>A name at the left with its figure at the right end, or a line between two blocks of them.</summary>
+    internal readonly struct TacSimKitValue
+    {
+        internal readonly string Name, Value;
+        internal readonly TacSimKitInk Ink;
+        /// <summary>The value is words, and not a figure: it has their face, and wraps where it has to.</summary>
+        internal readonly bool IsWords;
+
+        internal TacSimKitValue(string name, string value, TacSimKitInk ink = TacSimKitInk.Plain, bool isWords = false) => (Name, Value, Ink, IsWords) = (name ?? string.Empty, value ?? string.Empty, ink, isWords);
+
+        /// <summary>A line, with more air than between two rows.</summary>
+        internal static TacSimKitValue Line => default;
+        internal bool IsLine => Name == null;
+    }
+
     /// <summary>
-    /// The frame of a card of the solar chart (board C): a head that stands, a middle that scrolls, and a foot that stands with the reasons over its
+    /// The frame of a card (boards C and B): a head that stands, a middle that scrolls, and a foot that stands with the reasons over its
     /// buttons. Its owner writes all of it anew at each draw, between <see cref="Begin"/> and <see cref="End"/>, and only then is it laid out. The
     /// objects are kept and used again, a button by the id of its act, so that it stays the same one under the mouse.
     /// </summary>
@@ -19,9 +37,11 @@ namespace TacSim.UI
         /// </summary>
         internal const float Least = 371f, Gap = 10f, LeastMiddle = 72f;
 
-        private const float Pad = 15f, KickerTop = 17f, TitleTop = 32f, LineTop = 61f, HeadHeight = 87f, WithoutLine = 19f, Diamond = TacSimKitTable.DiamondSize, DiamondGap = 7f;
-        private const float MiddlePad = 10f, Between = 8f, Inset = 11f, Row = 18f, Word = 17f, SmallLine = 16f, WindowRow = 20f, NameGap = 9f, LabelWide = 62f;
+        private const float KickerTop = 17f, LineTop = 61f, HeadHeight = 87f, WithoutLine = 19f, PageHead = 71f, TitleLine = 24f, UnderKicker = 19f, Diamond = TacSimKitTable.DiamondSize, DiamondGap = 7f;
+        private const float Between = 8f, Inset = 11f, Row = 18f, Word = 17f, SmallLine = 16f, WindowRow = 20f, NameGap = 9f, LabelWide = 62f;
         private const float FootPad = 10f, FootGap = 9f, FootEnd = 12f, ButtonGap = 8f, LinkGap = 12f, Rule = 2f;
+        /// <summary>Of a page: over the first part of the foot, between two, and from the edge of the card to the last.</summary>
+        private const float PagePad = 12f, PageGap = 9f, PageEnd = 15f, ValueGap = 5f, LineAir = 3f;
         /// <summary>How far a button can be from where it was and still be under the same mouse.</summary>
         private const float Moved = 0.5f, Wider = 6f;
 
@@ -109,6 +129,9 @@ namespace TacSim.UI
 
         private sealed class FootNow
         {
+            public string Verdict;
+            public TacSimAct Main, LeftHalf, RightHalf;
+            public bool IsPage;
             public IReadOnlyList<(string Plain, TacSimKitLine.Tone Tone)> Why = Array.Empty<(string, TacSimKitLine.Tone)>();
             public Func<TacSimAct, string> Then;
             public TacSimAct[] Left = Array.Empty<TacSimAct>(), Right = Array.Empty<TacSimAct>();
@@ -128,6 +151,9 @@ namespace TacSim.UI
         private readonly Pool<Link> _links;
         private readonly Pool<TacSimKitBar> _bars;
         private readonly Link _footLink;
+        private readonly TacSimKitVerdict _verdict;
+        private readonly TacSimKitCardLook _look;
+        private readonly float Pad, MiddlePad, TitleTop;
         private readonly Dictionary<string, TacSimKitButton> _buttons = new Dictionary<string, TacSimKitButton>();
 
         /// <summary>What goes into the middle: it lays itself out from this height on, and says how high it is.</summary>
@@ -144,12 +170,16 @@ namespace TacSim.UI
         private (Image Rule, float Top)? _short;
         private Dictionary<string, Rect> _places = new Dictionary<string, Rect>(), _placesBefore = new Dictionary<string, Rect>();
 
+        private bool IsPage => _look == TacSimKitCardLook.Page;
+
         /// <param name="name">Its name in the scene. Each button has the id of its act there.</param>
-        internal TacSimKitCard(RectTransform into, string name, Font font, TacSimKitDesk desk)
+        internal TacSimKitCard(RectTransform into, string name, Font font, TacSimKitDesk desk, TacSimKitCardLook look = TacSimKitCardLook.Chart)
         {
+            _look = look;
+            (Pad, MiddlePad, TitleTop) = IsPage ? (16f, 12f, KickerTop + UnderKicker) : (15f, 10f, 32f);
             _font = font;
             _desk = desk;
-            Root = TacSimLogPanel.Framed(into, name, 5f, TacSimPalette.Raised(0.07f), TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.50f));
+            Root = TacSimLogPanel.Framed(into, name, 5f, TacSimPalette.Raised(0.07f), IsPage ? TacSimPalette.Hairline : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.50f));
             _kicker = Words(Root, 11, TacSimFace.Label, TacSimPalette.Cyan);
             _title = Words(Root, 20, TacSimFace.Title, TacSimPalette.Text);
             _headLine = Words(Root, 12, TacSimFace.Body, TacSimPalette.TextMuted);
@@ -169,8 +199,10 @@ namespace TacSim.UI
 
             _foot = TacSimBarParts.Box(Root, "CardFoot");
             _footRule = TacSimPanelColumn.Hairline(_foot);
-            _under = Words(_foot, 13, TacSimFace.Body, TacSimPalette.TextOverWorld);
+            _under = Words(_foot, 13, TacSimFace.Body, IsPage ? TacSimPalette.TextMuted : TacSimPalette.TextOverWorld);
+            if (IsPage) _under.horizontalOverflow = HorizontalWrapMode.Wrap;
             _footLink = new Link(_foot, font, desk);
+            _verdict = new TacSimKitVerdict(_foot, font);
 
             _texts = new Pool<Text>(() => Words(_content, 13, TacSimFace.Body, TacSimPalette.Text), one => one);
             _boxes = new Pool<Image>(() => Box(_content, "Mark", TacSimPalette.Red), one => one);
@@ -242,14 +274,14 @@ namespace TacSim.UI
         }
 
         /// <param name="ink">Of the kicker: plain is cyan, and quiet for a body without a port. Of the quest it is amber, and so is the title.</param>
-        /// <param name="line">The distance and the signal, or null: then the head is lower.</param>
+        /// <param name="line">The distance and the signal, or null: then the head is lower. A card of a page has none.</param>
         /// <param name="ifRoom">More words of the kicker, which it has whole or not at all.</param>
         internal void Head(string kicker, TacSimKitInk ink, string title, string line, bool isOfQuest, string ifRoom = null)
         {
             _head = (kicker ?? string.Empty, ifRoom, ink, title ?? string.Empty, line, isOfQuest);
             // What the kicker says is known when it is laid out.
             _says.Add(string.Empty);
-            Note(_says, isOfQuest ? $"◆ {_head.Title}" : _head.Title, line);
+            Note(_says, isOfQuest ? $"◆ {_head.Title}" : _head.Title, IsPage ? null : line);
         }
 
         private static void Note(List<string> into, params string[] lines) => into.AddRange(lines.Where(line => !string.IsNullOrEmpty(line)));
@@ -354,6 +386,45 @@ namespace TacSim.UI
                 }
                 return high;
             }, before: 9f);
+        }
+
+        /// <summary>Rows of a name and a figure, and lines between blocks of them. A value that has no room beside its name stands under it.</summary>
+        internal void Values(params TacSimKitValue[] rows)
+        {
+            foreach (var row in rows)
+                if (!row.IsLine) Note(_says, $"{row.Name} {row.Value}".Trim());
+            Put(y =>
+            {
+                float at = y, end = _wide - Pad, room = end - Pad;
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    if (i > 0) at += ValueGap;
+                    if (rows[i].IsLine)
+                    {
+                        var line = _boxes.Next();
+                        line.color = TacSimPalette.Hairline;
+                        line.sprite = null;
+                        TacSimPanelColumn.Stand(line.rectTransform, Pad, at + LineAir, room, 1f);
+                        at += 2f * LineAir + 1f;
+                        continue;
+                    }
+                    var name = Text(rows[i].Name, 13, TacSimFace.Body, TacSimPalette.TextMuted);
+                    float its = WidthOf(name);
+                    TacSimPanelColumn.Stand(name.rectTransform, Pad, at, its, Row);
+                    var value = Text(rows[i].Value, 13, rows[i].IsWords ? TacSimFace.Body : TacSimFace.Number, InkOf(rows[i].Ink, TacSimPalette.Text), wraps: rows[i].IsWords);
+                    float wide = WidthOf(value), high = Row;
+                    if (its + NameGap + wide > room)
+                    {
+                        at += Row;
+                        if (rows[i].IsWords) high = Word * TacSimKitWords.Lines(value, rows[i].Value, room);
+                    }
+                    // Words that wrap get a hair more than they need, or the last one would go on a line of its own.
+                    wide = Mathf.Min(wide + 1f, room);
+                    TacSimPanelColumn.Stand(value.rectTransform, end - wide, at, wide, high);
+                    at += high;
+                }
+                return at - y;
+            });
         }
 
         /// <summary>A small caption in capitals. What follows it stands close under it.</summary>
@@ -499,6 +570,28 @@ namespace TacSim.UI
                 Right = right?.Where(act => act != null && act.Offered).ToArray() ?? Array.Empty<TacSimAct>(),
             };
 
+        /// <summary>
+        /// The foot of a page, from its lower edge up: a quiet line with a link, two halves beside each other, the reasons, or what the second press
+        /// of a half does, the main act over the whole width, what its second press does, and the verdict. So no button moves while it waits, and
+        /// what grows pushes only what is over it.
+        /// </summary>
+        /// <param name="verdict">Such as `Ready to leave`, or null.</param>
+        /// <param name="why">The reasons, each whole and with its own rule. Why an act is off stands behind them by itself.</param>
+        /// <param name="left">With one half alone the other side stays empty.</param>
+        /// <param name="then">What stands behind what the second press of an act does, such as the hour of the arrival. It is no part of what the first press asked for.</param>
+        /// <param name="under">A quiet line under all, with the link behind it.</param>
+        internal void FootOfPage(string verdict, TacSimAct main, IReadOnlyList<(string Plain, TacSimKitLine.Tone Tone)> why, TacSimAct left, TacSimAct right, Func<TacSimAct, string> then = null,
+            string under = null, (string Words, Action Open)? link = null)
+        {
+            TacSimAct Here(TacSimAct act) => act != null && act.Offered ? act : null;
+            _footNow = new FootNow
+            {
+                IsPage = true, Verdict = verdict, Main = Here(main), LeftHalf = Here(left), RightHalf = Here(right),
+                Why = why ?? Array.Empty<(string, TacSimKitLine.Tone)>(), Then = then, Under = under, Link = link,
+            };
+            _footNow.Left = new[] { _footNow.Main, _footNow.LeftHalf, _footNow.RightHalf }.Where(act => act != null).ToArray();
+        }
+
         // ---- Laying out -----------------------------------------------------------------------------------------
 
         /// <summary>Puts the card in its place, with all that was written since <see cref="Begin"/>.</summary>
@@ -548,13 +641,28 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(_diamond.rectTransform, Pad, TitleTop + 8f, Diamond, Diamond);
             float at = isOfQuest ? Pad + Diamond + DiamondGap : Pad;
             _title.color = isOfQuest ? TacSimPalette.Amber : TacSimPalette.Text;
+            if (IsPage) return LayPageHead(title, at, kicker.Length > 0);
             _title.text = Fit(_title, title, _wide - Pad - at);
-            TacSimPanelColumn.Stand(_title.rectTransform, at, TitleTop, _wide - Pad - at, 24f);
+            TacSimPanelColumn.Stand(_title.rectTransform, at, TitleTop, _wide - Pad - at, TitleLine);
             bool lined = !string.IsNullOrEmpty(line);
             TacSimKitWords.Switch(_headLine, lined);
             if (lined) _headLine.text = Fit(_headLine, line, room);
             TacSimPanelColumn.Stand(_headLine.rectTransform, Pad, LineTop, room, SmallLine);
             float head = lined ? HeadHeight : HeadHeight - WithoutLine;
+            TacSimPanelColumn.Stand(_headRule.rectTransform, 1f, head, _wide - 2f, 1f);
+            return head + 1f;
+        }
+
+        /// <summary>Beside a page a name wraps and is never cut, and without a kicker it stands in its place.</summary>
+        private float LayPageHead(string title, float at, bool hasKicker)
+        {
+            float top = hasKicker ? TitleTop : KickerTop, room = _wide - Pad - at;
+            if (_title.horizontalOverflow != HorizontalWrapMode.Wrap) _title.horizontalOverflow = HorizontalWrapMode.Wrap;
+            float words = TitleLine * TacSimKitWords.Lines(_title, title, room);
+            TacSimPanelColumn.Stand(_title.rectTransform, at, top - 2f, room, words);
+            TacSimPanelColumn.Stand(_diamond.rectTransform, Pad, top + (TitleLine - Diamond) / 2f, Diamond, Diamond);
+            TacSimKitWords.Switch(_headLine, false);
+            float head = PageHead + words - TitleLine - (hasKicker ? 0f : UnderKicker);
             TacSimPanelColumn.Stand(_headRule.rectTransform, 1f, head, _wide - 2f, 1f);
             return head + 1f;
         }
@@ -581,7 +689,9 @@ namespace TacSim.UI
             _footHigh = 0f;
             (_places, _placesBefore) = (_placesBefore, _places);
             _places.Clear();
+            if (foot?.IsPage != true) _verdict.Show(null, 0f);
             if (foot == null) return none;
+            if (foot.IsPage) return LayPageFoot(foot, room, height);
 
             var rows = Rowed(foot, out int linkRow, out float linkAt, out float linkWide);
             int count = rows.Select(one => one.Row + 1).Concat(new[] { linkRow + 1, 0 }).Max();
@@ -656,17 +766,124 @@ namespace TacSim.UI
             return up;
         }
 
+        private IReadOnlyList<(string Plain, TacSimKitLine.Tone Tone)> LayPageFoot(FootNow foot, float room, float height)
+        {
+            float wide = _wide - 2f * Pad, half = Mathf.Floor((wide - ButtonGap) / 2f);
+            if (foot.Main != null) ButtonFor(foot.Main, TacSimKitButton.Primary).Show(foot.Main, wide);
+            foreach (var act in new[] { foot.LeftHalf, foot.RightHalf })
+                if (act != null) ButtonFor(act, TacSimKitButton.Normal).Show(act, half);
+            string DeedOf(TacSimAct act) => act != null && ButtonFor(act).State == TacSimKitState.Armed ? Joined(ButtonFor(act).Line, foot.Then?.Invoke(act)) : null;
+            string deed = DeedOf(foot.Main), halfDeed = DeedOf(foot.LeftHalf) ?? DeedOf(foot.RightHalf);
+
+            var says = new List<(string Plain, TacSimKitLine.Tone Tone)>();
+            if (halfDeed != null) says.Add((halfDeed, TacSimKitLine.Tone.Deed));
+            else
+            {
+                says.AddRange(foot.Why.Where(line => !string.IsNullOrEmpty(line.Plain)));
+                foreach (var act in foot.Left)
+                {
+                    var button = ButtonFor(act);
+                    if (button.State != TacSimKitState.Armed && button.Line.Length > 0 && button.Line != _desk.WhyNot && !says.Exists(line => line.Plain == button.Line)) says.Add((button.Line, TacSimKitLine.Tone.Reason));
+                }
+            }
+
+            // From the lower edge up. Each part says how high it is, and what is over it begins a gap higher.
+            bool under = !string.IsNullOrEmpty(foot.Under), halves = foot.LeftHalf != null || foot.RightHalf != null;
+            float linkWide = foot.Link is { } link ? _footLink.Write(link.Words, link.Open) : 0f, underWide = 0f, underHigh = foot.Link != null ? Word : 0f;
+            bool linkBeside = false;
+            if (under)
+            {
+                _under.text = foot.Under;
+                underWide = WidthOf(_under);
+                linkBeside = foot.Link != null && underWide + LinkGap + linkWide <= wide;
+                float words = Word * TacSimKitWords.Lines(_under, foot.Under, wide);
+                underHigh = linkBeside || foot.Link == null ? words : words + Word;
+            }
+            TacSimKitLine deedLine = deed == null ? null : _footLines.Next();
+            float deedHigh = deedLine?.Show(deed, TacSimKitLine.Tone.Deed, wide) ?? 0f, verdictHigh = _verdict.Show(foot.Verdict, wide);
+            var laid = new List<(TacSimKitLine Line, float High)>();
+            foreach (var (plain, tone) in says)
+            {
+                var line = _footLines.Next();
+                laid.Add((line, line.Show(plain, tone, wide)));
+            }
+            float HighOf(IEnumerable<float> lines)
+            {
+                var parts = new[] { verdictHigh, deedHigh, foot.Main != null ? TacSimKitButton.Primary : 0f }.Concat(lines).Concat(new[] { halves ? TacSimKitButton.Normal : 0f, underHigh }).Where(part => part > 0f).ToList();
+                return parts.Count == 0 ? 0f : 1f + PagePad + parts.Sum() + PageGap * (parts.Count - 1) + PageEnd;
+            }
+            _footHigh = HighOf(laid.Select(one => one.High));
+            IReadOnlyList<(string, TacSimKitLine.Tone)> up = Array.Empty<(string, TacSimKitLine.Tone)>();
+            if (halfDeed == null && laid.Count > 0 && room - _footHigh < LeastMiddle)
+            {
+                up = says.ToArray();
+                foreach (var (line, _) in laid) line.Show(null, TacSimKitLine.Tone.Quiet, 0f);
+                laid.Clear();
+                _footHigh = HighOf(Array.Empty<float>());
+            }
+
+            TacSimKitWords.Switch(_foot, _footHigh > 0f);
+            TacSimPanelColumn.Stand(_foot, 0f, height - _footHigh, _wide, _footHigh);
+            TacSimPanelColumn.Stand(_footRule.rectTransform, 1f, 0f, _wide - 2f, 1f);
+            float y = 1f + PagePad;
+            void Put(RectTransform part, float high)
+            {
+                if (high <= 0f) return;
+                var to = new Vector2(Pad, -y);
+                if (part.anchoredPosition != to) part.anchoredPosition = to;
+                y += high + PageGap;
+            }
+            void Act(TacSimAct act, float x, float high, float its)
+            {
+                var button = ButtonFor(act);
+                var to = new Vector2(x, -y);
+                if (button.Root.anchoredPosition != to) button.Root.anchoredPosition = to;
+                _places[IdOf(act)] = new Rect(x, height - _footHigh + y, its, high);
+                Note(_footSays, button.Says);
+            }
+            Note(_footSays, foot.Verdict, deed);
+            Put(_verdict.Root, verdictHigh);
+            if (deedLine != null) Put(deedLine.Root, deedHigh);
+            if (foot.Main != null)
+            {
+                Act(foot.Main, Pad, TacSimKitButton.Primary, wide);
+                y += TacSimKitButton.Primary + PageGap;
+            }
+            if (up.Count == 0) Note(_footSays, says.Select(line => line.Plain).ToArray());
+            foreach (var (line, high) in laid) Put(line.Root, high);
+            if (foot.LeftHalf != null) Act(foot.LeftHalf, Pad, TacSimKitButton.Normal, half);
+            if (foot.RightHalf != null) Act(foot.RightHalf, _wide - Pad - half, TacSimKitButton.Normal, half);
+            if (halves) y += TacSimKitButton.Normal + PageGap;
+            TacSimKitWords.Switch(_under, under);
+            TacSimKitWords.Switch(_footLink.Root, foot.Link != null);
+            if (under)
+            {
+                TacSimPanelColumn.Stand(_under.rectTransform, Pad, y, wide, underHigh);
+                Note(_footSays, foot.Under);
+            }
+            if (foot.Link != null)
+            {
+                _footLink.Stand(linkBeside ? Pad + underWide + LinkGap : Pad, y + (linkBeside ? 0f : underHigh - Word), linkWide);
+                Note(_footSays, foot.Link.Value.Words);
+            }
+            return up;
+        }
+
         private static string Joined(string deed, string then) =>
             string.IsNullOrEmpty(then) ? deed : deed.EndsWith(".", StringComparison.Ordinal) ? $"{deed} {then}" : $"{deed}. {then}";
 
         private static string IdOf(TacSimAct act) => act.Id ?? act.Label;
 
-        private TacSimKitButton ButtonFor(TacSimAct act)
+        private TacSimKitButton ButtonFor(TacSimAct act) => ButtonFor(act, 0f);
+
+        /// <param name="high">0: as it is, or as high as the buttons of the chart.</param>
+        private TacSimKitButton ButtonFor(TacSimAct act, float high)
         {
             string id = IdOf(act);
-            if (!_buttons.TryGetValue(id, out var button))
-                _buttons.Add(id, button = new TacSimKitButton(_foot, id, _font, _desk, TacSimKitButton.InCard, ownLine: false, listens: false) { Fills = true });
-            return button;
+            if (_buttons.TryGetValue(id, out var button) && (high <= 0f || button.Height == high)) return button;
+            // The same act can be the main one now and a half a moment later.
+            button?.Show(null);
+            return _buttons[id] = new TacSimKitButton(_foot, id, _font, _desk, high > 0f ? high : TacSimKitButton.InCard, ownLine: false, listens: false) { Fills = true, OnRaised = true };
         }
 
         /// <summary>

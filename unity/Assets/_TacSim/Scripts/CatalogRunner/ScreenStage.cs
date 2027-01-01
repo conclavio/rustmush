@@ -347,6 +347,15 @@ namespace TacSim.Tests
             button.onClick.Invoke();
         }
 
+        /// <summary>Presses the button of the kit whose act has this id, such as an arrow in a row, which has no words.</summary>
+        public void PressAct(string id)
+        {
+            var button = OnScreen<TacSimKitTouch>().Select(one => one.On).FirstOrDefault(one => one?.Id == id);
+            if (button == null) throw new InvalidOperationException($"no button on the screen is for the act \"{id}\"");
+            if (!button.Button.interactable) throw new InvalidOperationException($"the button of the act \"{id}\" is off");
+            button.Button.onClick.Invoke();
+        }
+
         /// <summary>Uses a thing or a person of the room, as the key E does.</summary>
         public void Use(InteractableKind kind, string name = "")
         {

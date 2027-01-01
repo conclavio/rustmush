@@ -28,6 +28,22 @@ namespace TacSim.Tests
                 }),
             },
             new ScreenPicture { Id = "kit-chart-reasons", At = "StationWalk", Words = KitChartBoard.Title, Go = Ways(KitChartBoard.Cards) },
+            new ScreenPicture
+            {
+                Id = "kit-plan", At = "StationWalk", Words = "Press again to send: puts \"await every rig\" first", Go = Ways(KitPlanBoard.Orders, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.PressAct("4:up");
+                }),
+            },
+            new ScreenPicture
+            {
+                Id = "kit-plan-cards", At = "StationWalk", Words = "Press again to send: takes her out now", Go = Ways(KitPlanBoard.Cards, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.PressNamed("kit:undock");
+                }),
+            },
             new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },
         };
     }
