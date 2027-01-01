@@ -31,12 +31,13 @@ namespace TacSim.Tests
         }
 
         /// <summary>Puts one into each section of the works that has no page, so that the desk stands.</summary>
-        internal static Dictionary<TacSimWorksSection, DeskStandIn> Fill(TacSimHudController hud)
+        /// <param name="all">In place of the real pages too, for a test of the frame alone.</param>
+        internal static Dictionary<TacSimWorksSection, DeskStandIn> Fill(TacSimHudController hud, bool all = false)
         {
             var made = new Dictionary<TacSimWorksSection, DeskStandIn>();
             foreach (TacSimWorksSection section in Enum.GetValues(typeof(TacSimWorksSection)))
             {
-                if (hud.Works.Host.PageOf(TacSimWorksTab.IdOf(section)) != null) continue;
+                if (!all && hud.Works.Host.PageOf(TacSimWorksTab.IdOf(section)) != null) continue;
                 var page = new DeskStandIn(hud.Works.Host) { Title = TacSimWorksTab.NameOf(section) };
                 made.Add(section, page);
                 hud.Works.Put(section, page);

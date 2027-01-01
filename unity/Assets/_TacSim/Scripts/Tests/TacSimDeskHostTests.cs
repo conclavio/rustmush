@@ -28,7 +28,7 @@ namespace TacSim.Tests
             using var stage = new ScreenStage(new ScreenPicture { Id = "desk-host", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            var pages = stands ? DeskStandIn.Fill(stage.Hud) : new Dictionary<TacSimWorksSection, DeskStandIn>();
+            var pages = stands ? DeskStandIn.Fill(stage.Hud, all: true) : new Dictionary<TacSimWorksSection, DeskStandIn>();
             SizeTo(stage, Board);
             check(stage, pages);
         }

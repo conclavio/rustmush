@@ -150,6 +150,7 @@ namespace TacSim.UI
         private readonly Font _font;
         private readonly TacSimKitDesk _desk;
         private readonly RectTransform _view, _content, _foot;
+        private CanvasGroup _fade;
         private readonly ScrollRect _scroll;
         private readonly Text _kicker, _title, _headLine, _under;
         private readonly Image _diamond, _headRule, _footRule;
@@ -280,6 +281,7 @@ namespace TacSim.UI
             _footSays.Clear();
             _footNow = null;
             _underNow = null;
+            IsOld = false;
             // A card that is off the screen has none.
             _head = (string.Empty, null, TacSimKitInk.Plain, string.Empty, null, false);
         }
@@ -301,6 +303,21 @@ namespace TacSim.UI
         /// </summary>
         /// <param name="put">Lays out the parts: the box that they stand in, which is as wide as the card, and that width. Their air at the sides is theirs.</param>
         internal void Under(float height, Action<RectTransform, float> put) => _underNow = (height, put);
+
+        /// <summary>
+        /// What stands in the middle is out of date, such as the figures for another number of runs while the new ones are out: it is paler. Its owner says
+        /// it in words too. <see cref="Begin"/> takes it back.
+        /// </summary>
+        internal bool IsOld
+        {
+            get => _fade != null && _fade.alpha < 1f;
+            set
+            {
+                if (IsOld == value) return;
+                if (_fade == null) _fade = _content.gameObject.AddComponent<CanvasGroup>();
+                _fade.alpha = value ? TacSimKitRows.OldAlpha : 1f;
+            }
+        }
 
         /// <summary>The air at both sides of what stands in the card.</summary>
         internal float SidePad => Pad;
@@ -625,7 +642,7 @@ namespace TacSim.UI
             });
         }
 
-        /// <summary>A link in each row, with quiet words behind it, such as the places of a body.</summary>
+        /// <summary>A link in each row, with quiet words behind it, such as the places of a body. A row that opens nothing is only words, at the same place.</summary>
         internal void Links(params (string Words, string Aside, Action Open)[] rows)
         {
             foreach (var (words, aside, _) in rows) Note(_says, string.Join(" ", new[] { words, aside }.Where(part => !string.IsNullOrEmpty(part))));
@@ -634,9 +651,19 @@ namespace TacSim.UI
                 float at = y;
                 foreach (var (words, aside, open) in rows)
                 {
-                    var link = _links.Next();
-                    float wide = link.Write(words, open);
-                    link.Stand(Pad, at + 1f, wide);
+                    float wide;
+                    if (open == null)
+                    {
+                        var plain = Text(words ?? string.Empty, 13, TacSimFace.Body, TacSimPalette.TextMuted);
+                        wide = WidthOf(plain);
+                        TacSimPanelColumn.Stand(plain.rectTransform, Pad, at + 1f, wide, Word);
+                    }
+                    else
+                    {
+                        var link = _links.Next();
+                        wide = link.Write(words, open);
+                        link.Stand(Pad, at + 1f, wide);
+                    }
                     if (!string.IsNullOrEmpty(aside))
                     {
                         var beside = Text(aside, 12, TacSimFace.Body, TacSimPalette.TextMuted);

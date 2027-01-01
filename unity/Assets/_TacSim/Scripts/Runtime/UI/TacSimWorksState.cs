@@ -59,6 +59,10 @@ namespace TacSim.UI
         internal const float TypedWait = 0.3f;
         /// <summary>After an act the works is asked once more: the first answer can be older than what the act did.</summary>
         internal const float AgainAfter = 3f;
+        /// <summary>So long after a booking the order is waited for. The first list of the orders can be older than the booking.</summary>
+        internal const float BookingWait = 8f;
+        /// <summary>The id of the act that books the quote for the player, or for the organization that they picked. An order out of a treasury is `fund:` with its number.</summary>
+        internal const string BookId = "book", FundId = "fund:";
         private const string Feed = "port.industry", Facilities = "facilities", Recipes = "recipes", OrdersSection = "orders";
         internal const string DidNotSayWhether = "The server did not say whether you can.";
 
@@ -80,7 +84,7 @@ namespace TacSim.UI
         private JsonNode _ordersFrame;
         private float _ordersAt, _askAt = float.MaxValue, _againAt = float.MaxValue;
         private bool _picksRuns;
-        private (string Recipe, List<string> Before)? _booking;
+        private (string Recipe, List<string> Before, string By, float Until)? _booking;
         private string _for;
         private Dictionary<TacSimWorksSection, List<TacSimWorksRecipe>> _bySection;
 
@@ -91,7 +95,8 @@ namespace TacSim.UI
         internal TacSimWorksState(Func<TacSimTradeAndShipState> trade, Func<MushQuestCheckpoint> step, Func<string, bool> isOut, Action changed)
         {
             (_trade, _step) = (trade, step);
-            Refusals = new TacSimActRefusals(isOut, changed);
+            // The desk takes a booking for over with the first list of the orders, and its refusal can come after that.
+            Refusals = new TacSimActRefusals(id => isOut(id) || IsBooking(id), changed);
             Refusals.Later(TacSimWorksWords.OrderOfLine);
         }
 
@@ -275,6 +280,8 @@ namespace TacSim.UI
         {
             if (line.Source == LogSource.System && TacSimWorksWords.OrderOfLine(line.Plain) is { } order) _phaseThen[order] = PhaseOf(order);
             Refusals.Hear(line);
+            // A refusal goes with the next press anywhere, and the booking is over all the same.
+            if (_booking is { } booking && Refusals.Of(booking.By) != null) _booking = null;
         }
 
         private string PhaseOf(string order) => TacSimFeedWords.Rows(Orders.Data).Find(row => Said(row, "id") == order)?.Str("phase", null);
@@ -377,8 +384,29 @@ namespace TacSim.UI
         /// <summary>The row of the asked recipe in an answer, with `quote`, `quote_blocked_text` and `fund`, or null: the port does not make it, or there is no answer.</summary>
         internal JsonNode QuotedRow(PortSectionView view) => view?.Data == null ? null : TacSimWorksDesk.QuotedRow(view.Data).Row;
 
-        /// <summary>The order is being booked. When the orders are read again, the new one of this recipe is the one that was made.</summary>
-        internal void NoteBooking() => _booking = Asked == null ? ((string, List<string>)?)null : (Asked, Open.Select(order => Said(order, "id")).ToList());
+        /// <summary>The order is being booked: called right after its line went out. When the orders are read again, the new one of this recipe is the one that was made.</summary>
+        /// <param name="by">The id of the act.</param>
+        internal void NoteBooking(string by = BookId) =>
+            _booking = Asked == null ? ((string, List<string>, string, float)?)null : (Asked, Open.Select(order => Said(order, "id")).ToList(), by, Time.unscaledTime + BookingWait);
+
+        /// <summary>
+        /// Whether a booking is on its way: neither its order nor a refusal has come. The list of the orders that is read first can be older than the
+        /// booking, and a second one would book again, so the button stays out until then.
+        /// </summary>
+        /// <param name="by">The id of the act.</param>
+        internal bool IsBooking(string by) => _booking is { } booking && booking.By == by && Time.unscaledTime < booking.Until && Refusals.Of(by) == null;
+
+        // ---- What the quest wants of the quote ----------------------------------------------------------------------------
+
+        /// <summary>The step of the tracked quest that waits for the works, at whichever port, or null. And the same when its port is this one.</summary>
+        internal MushQuestCheckpoint Step => _step();
+        internal MushQuestCheckpoint StepHere => _step() is { } step && Place.Where == TacSimWorksWhere.Here && step.Objective.Market == Place.Port ? step : null;
+
+        /// <summary>
+        /// The quote that stands there is the order that the quest wants next: its recipe, with runs enough, for the player. Then the button that books it
+        /// is that of the quest, and no other one on the screen is.
+        /// </summary>
+        internal bool IsQuoteOfTheQuest => Asked != null && BookedOrder == null && _for == null && StepHere is { Progress: { Stage: "order", Left: > 0 } } step && step.Objective.Recipe == Asked && Runs >= step.Progress.Left;
 
         private void SettleBooking()
         {
