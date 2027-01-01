@@ -232,10 +232,15 @@ namespace TacSim.Tests
             int Says() => Regex.Matches(NewGround.Words, "Field 1 is being fought on Ahuna Flank").Count;
             _server.Frames["port.operations"]["aboard_docked_port_name"] = JsonNode.FromString("Ahuna Flank");
             TheNewGround();
+            Quest(2);
+            Stage.SetOreFamilyFilter("carbon");
+            Gets("site.map", CarbonAtM169());
+            Stage.SetOreFamilyFilter("metals");
+            Maps2(TacSimGroundFrames.Site("rest"));
             Open("Occator Rim");
-            Assert.AreEqual(0, Says());
+            Assert.AreEqual((0, true), (Says(), NewGround.StepAct.IsOn));
             Open("Ahuna Flank");
-            Assert.AreEqual(1, Says());
+            Assert.AreEqual((1, false), (Says(), NewGround.StepAct.IsOn), "nor does the step button repeat it");
             Open("Occator Rim");
             Assert.AreEqual(0, Says());
         }
