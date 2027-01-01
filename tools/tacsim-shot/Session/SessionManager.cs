@@ -23,7 +23,7 @@ public sealed class SessionManager
 
     public SessionManager(string rootDirectory)
     {
-        RootDirectory = Path.GetFullPath(rootDirectory);
+        RootDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
         Directory.CreateDirectory(RootDirectory);
     }
 
@@ -76,19 +76,45 @@ public sealed class SessionManager
         return store;
     }
 
-    /// <summary>Folders of the root that are no sessions.</summary>
-    private static bool IsReservedName(string folder) =>
+    /// <summary>Folders of the root that are not capture sessions.</summary>
+    internal static bool IsReservedName(string folder) =>
         folder.Equals("extracted", StringComparison.OrdinalIgnoreCase) ||
-        folder.Equals(SessionStore.UndoneFolderName, StringComparison.OrdinalIgnoreCase);
+        folder.Equals(SessionStore.UndoneFolderName, StringComparison.OrdinalIgnoreCase) ||
+        folder.Equals(MockupStore.MockupsFolderName, StringComparison.OrdinalIgnoreCase);
+
+    private bool TryResolveContainedSessionDir(string name, out string resolvedDir)
+    {
+        resolvedDir = string.Empty;
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string trimmed = name.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (trimmed == ".")
+        {
+            resolvedDir = RootDirectory;
+            return true;
+        }
+
+        if (!SessionStore.IsSafeBareFileName(trimmed) || IsReservedName(trimmed) || trimmed.StartsWith('.'))
+            return false;
+
+        string rootWithSep = RootDirectory + Path.DirectorySeparatorChar;
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(RootDirectory, trimmed)));
+        if (!full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        resolvedDir = full;
+        return true;
+    }
 
     /// <summary>The folder of a session by folder name or display name, or null. Creates nothing.</summary>
     public string? FindSession(string folderOrName)
     {
-        foreach (string name in new[] { folderOrName, ScreenshotNamer.Slugify(folderOrName, 48) })
+        if (string.IsNullOrWhiteSpace(folderOrName)) return null;
+        string trimmed = folderOrName.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        foreach (string name in new[] { trimmed, ScreenshotNamer.Slugify(trimmed, 48) })
         {
-            if (string.IsNullOrWhiteSpace(name)) continue;
-            string dir = Path.GetFullPath(Path.Combine(RootDirectory, name));
-            if (Directory.Exists(dir)) return dir;
+            if (TryResolveContainedSessionDir(name, out string dir) && Directory.Exists(dir))
+                return dir;
         }
         return null;
     }
@@ -98,13 +124,17 @@ public sealed class SessionManager
         if (folderOrName == "." || string.IsNullOrWhiteSpace(folderOrName))
             return new SessionStore(RootDirectory, Path.GetFileName(RootDirectory), defaultDescription);
 
-        string candidate = Path.Combine(RootDirectory, folderOrName);
-        if (Directory.Exists(candidate))
+        string trimmed = folderOrName.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (TryResolveContainedSessionDir(trimmed, out string candidate) && Directory.Exists(candidate))
             return new SessionStore(candidate);
 
-        string slug = ScreenshotNamer.Slugify(folderOrName, 48);
-        string slugPath = Path.Combine(RootDirectory, string.IsNullOrEmpty(slug) ? folderOrName : slug);
-        var store = new SessionStore(slugPath, folderOrName.Trim(), defaultDescription);
+        string slug = ScreenshotNamer.Slugify(trimmed, 48);
+        if (string.IsNullOrEmpty(slug) || IsReservedName(slug))
+            slug = $"session-{DateTime.Now:yyyyMMdd-HHmmss}";
+        if (!TryResolveContainedSessionDir(slug, out string slugPath))
+            throw new ArgumentException($"Invalid session folder name '{folderOrName}'.", nameof(folderOrName));
+
+        var store = new SessionStore(slugPath, trimmed, defaultDescription);
         if (!File.Exists(store.ManifestPath))
             store.RebuildIndex();
         return store;
@@ -114,15 +144,15 @@ public sealed class SessionManager
     {
         if (!string.IsNullOrWhiteSpace(preferredSessionFolder))
         {
-            if (preferredSessionFolder == "." &&
+            string trimmed = preferredSessionFolder.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (trimmed == "." &&
                 (File.Exists(Path.Combine(RootDirectory, "manifest.json")) ||
                  Directory.EnumerateFiles(RootDirectory, "*.png").Any()))
             {
                 return new SessionStore(RootDirectory);
             }
 
-            string prefPath = Path.Combine(RootDirectory, preferredSessionFolder);
-            if (Directory.Exists(prefPath))
+            if (TryResolveContainedSessionDir(trimmed, out string prefPath) && Directory.Exists(prefPath))
                 return new SessionStore(prefPath);
         }
 

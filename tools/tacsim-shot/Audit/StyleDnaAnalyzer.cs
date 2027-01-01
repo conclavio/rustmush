@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using TacSimShot.Compare;
 using TacSimShot.Models;
 using TacSimShot.Png;
+using TacSimShot.Session;
 
 namespace TacSimShot.Audit;
 
@@ -81,7 +82,8 @@ public sealed record ScreenChromeMetric(
     int OcrLineCount,
     int DetectedRegionCount,
     bool ExceedsBudget,
-    double BudgetThreshold);
+    double BudgetThreshold,
+    bool HasVisionTelemetry = true);
 
 public sealed record ChromeBudgetSummary(
     int GameplayScreenCount,
@@ -161,10 +163,12 @@ public static class StyleDnaAnalyzer
         string sessionName,
         string sessionDir,
         IReadOnlyList<SessionShotEntry> shots,
-        StyleDnaOptions? options = null)
+        StyleDnaOptions? options = null,
+        CancellationToken ct = default)
     {
         var opts = options ?? new StyleDnaOptions();
-        var imageShots = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        var imageShots = shots.Where(s => s != null && !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        string normSessionRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDir)) + Path.DirectorySeparatorChar;
 
         var colorBuckets = new Dictionary<int, ColorBucketAcc>();
         long totalColorSamples = 0;
@@ -172,6 +176,7 @@ public static class StyleDnaAnalyzer
         var heightMap = new Dictionary<int, HeightAcc>();
         var headerHeights = new List<int>();
         var headerHeightSeqs = new Dictionary<int, List<int>>();
+        var subMinSeqs = new HashSet<int>();
         int totalOcrLines = 0;
         int subMinOcrLines = 0;
 
@@ -180,12 +185,17 @@ public static class StyleDnaAnalyzer
 
         foreach (var shot in imageShots)
         {
-            string pngPath = Path.Combine(sessionDir, shot.FileName);
+            ct.ThrowIfCancellationRequested();
+            if (!SessionStore.IsSafeBareFileName(shot.FileName)) continue;
+            string pngPath = Path.GetFullPath(Path.Combine(sessionDir, shot.FileName));
+            if (!pngPath.StartsWith(normSessionRoot, StringComparison.OrdinalIgnoreCase)) continue;
+
             var chunks = ReadChunksSafe(pngPath);
             var hud = TryDeserialize<HudChunk>(chunks, PngChunkKeywords.Hud);
             var vision = TryDeserialize<VisionChunk>(chunks, PngChunkKeywords.Vision);
             string clientKind = ShotComparisonEngine.DetectClientKind(shot, chunks);
-            string screenLabel = !string.IsNullOrWhiteSpace(shot.ActiveScreen) ? shot.ActiveScreen! : shot.InferredTitle;
+            string title = shot.InferredTitle ?? shot.FileName;
+            string screenLabel = !string.IsNullOrWhiteSpace(shot.ActiveScreen) ? shot.ActiveScreen! : title;
 
             // 1. Typography collection from tacsim.vision OCR boxes
             int imgH = vision?.ImageHeight > 0 ? vision.ImageHeight : Math.Max(1, shot.Height);
@@ -193,15 +203,19 @@ public static class StyleDnaAnalyzer
             {
                 foreach (var line in ocrLines)
                 {
-                    if (string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 2) continue;
-                    double rawH = line.PixelBounds.Height > 0
-                        ? line.PixelBounds.Height
-                        : line.NormalizedBounds.Height * imgH;
-                    if (rawH < 5.0 || rawH > 96.0) continue;
+                    if (line == null || string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 2) continue;
+                    double pixH = line.PixelBounds?.Height ?? 0;
+                    double normH = line.NormalizedBounds?.Height ?? 0;
+                    double rawH = pixH > 0 ? pixH : normH * imgH;
+                    if (!double.IsFinite(rawH) || rawH < 5.0 || rawH > 96.0) continue;
 
                     int pxH = (int)Math.Round(rawH);
                     totalOcrLines++;
-                    if (rawH < opts.MinReadableFontPx) subMinOcrLines++;
+                    if (rawH < opts.MinReadableFontPx)
+                    {
+                        subMinOcrLines++;
+                        subMinSeqs.Add(shot.Sequence);
+                    }
 
                     if (!heightMap.TryGetValue(pxH, out var acc))
                     {
@@ -214,7 +228,7 @@ public static class StyleDnaAnalyzer
                     bool isTopLeftHeader =
                         string.Equals(line.Zone, "TopLeft", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(line.Zone, "LocationHeader", StringComparison.OrdinalIgnoreCase) ||
-                        (line.NormalizedBounds.Y <= 0.08 && line.NormalizedBounds.X <= 0.38 && line.Text.Trim().Length >= 4);
+                        (line.NormalizedBounds != null && line.NormalizedBounds.Y <= 0.08 && line.NormalizedBounds.X <= 0.38 && line.Text.Trim().Length >= 4);
                     if (isTopLeftHeader)
                     {
                         headerHeights.Add(pxH);
@@ -228,27 +242,30 @@ public static class StyleDnaAnalyzer
                 }
             }
 
-            // 2. Chrome vs Viewport budget metric
+            // 2. Chrome vs Viewport budget metric (3D gameplay viewport budget applies only to Unity)
             bool hasModal = (shot.OpenModals?.Count ?? 0) > 0
-                || (hud?.Modals?.Any(m => m.IsOpen) == true)
+                || (hud?.Modals?.Any(m => m != null && m.IsOpen) == true)
                 || hud?.IsLoginOverlayVisible == true
                 || vision?.HasVisualModalOverlay == true;
 
+            bool hasVision = vision != null;
+            bool isUnity = string.Equals(clientKind, "unity", StringComparison.OrdinalIgnoreCase);
             double coverage = vision?.UiCoverageRatio ?? 0.0;
             double budget = hasModal ? opts.MaxModalChromeRatio : opts.MaxGameplayChromeRatio;
-            bool overBudget = vision != null && coverage > budget;
+            bool overBudget = hasVision && (hasModal || isUnity) && coverage > budget;
 
             chromeMetrics.Add(new ScreenChromeMetric(
                 Sequence: shot.Sequence,
                 FileName: shot.FileName,
-                Title: shot.InferredTitle,
+                Title: title,
                 ClientKind: clientKind,
                 HasModal: hasModal,
                 UiCoverageRatio: coverage,
                 OcrLineCount: vision?.OcrLines?.Count ?? 0,
                 DetectedRegionCount: vision?.DetectedUiRegions?.Count ?? 0,
                 ExceedsBudget: overBudget,
-                BudgetThreshold: budget));
+                BudgetThreshold: budget,
+                HasVisionTelemetry: hasVision));
 
             // 3. Palette pixel quantization over UI chrome/modal/OCR regions
             if (File.Exists(pngPath))
@@ -268,7 +285,7 @@ public static class StyleDnaAnalyzer
 
         // Build Typography Ramp analysis
         var typography = BuildTypographyAudit(
-            heightMap, totalOcrLines, subMinOcrLines, headerHeights, headerHeightSeqs, opts, findings);
+            heightMap, totalOcrLines, subMinOcrLines, subMinSeqs, headerHeights, headerHeightSeqs, opts, findings);
 
         // Build Chrome vs Viewport analysis
         var chrome = BuildChromeAudit(chromeMetrics, opts, findings);
@@ -342,7 +359,8 @@ public static class StyleDnaAnalyzer
         {
             int byteStride = Math.Abs(bd.Stride);
             byte[] pixels = new byte[byteStride * h];
-            Marshal.Copy(bd.Scan0, pixels, 0, pixels.Length);
+            for (int row = 0; row < h; row++)
+                Marshal.Copy(bd.Scan0 + row * bd.Stride, pixels, row * byteStride, byteStride);
 
             // Track visited sample grid cells so overlapping regions don't double-count pixels
             int gridW = (w + stridePx - 1) / stridePx;
@@ -612,27 +630,29 @@ public static class StyleDnaAnalyzer
 
     internal static string ClassifyColorFamily(int r, int g, int b)
     {
-        RgbToHsl(r, g, b, out double h, out double s, out double l);
+        RgbToHsl(r, g, b, out double h, out double s, out double l, out double chroma);
 
-        if (l < 0.24 && s < 0.58)
+        // Chroma-aware neutral guards avoid HSL saturation blow-up near pure white/black
+        // (e.g. DarkTheme.Text #E8EFFA has delta=0.071, l=0.945, s=0.643 -> Text & Highlights).
+        if (l < 0.14 || (l < 0.24 && (s < 0.58 || chroma < 0.16)))
             return "Dark Surfaces";
-        if (l >= 0.65 && s < 0.30)
+        if ((l >= 0.84 && chroma < 0.20) || (l >= 0.65 && (s < 0.30 || chroma < 0.15)))
             return "Text & Highlights";
-        if (s < 0.24)
+        if (s < 0.24 || chroma < 0.09)
             return l < 0.30 ? "Dark Surfaces" : "Borders & Chrome";
 
         if (h >= 175 && h <= 258)
             return "Blue / Cyan Accents";
-        if (h >= 28 && h <= 68)
+        if (h >= 28 && h <= 74)
             return "Amber / Gold Warnings";
         if (h < 28 || h >= 332)
             return "Red / Danger";
-        if (h >= 85 && h < 175)
+        if (h > 74 && h < 175)
             return "Green / Success";
         return "Purple / Misc Accents";
     }
 
-    private static void RgbToHsl(int r, int g, int b, out double h, out double s, out double l)
+    private static void RgbToHsl(int r, int g, int b, out double h, out double s, out double l, out double chroma)
     {
         double rf = r / 255.0;
         double gf = g / 255.0;
@@ -640,6 +660,7 @@ public static class StyleDnaAnalyzer
         double max = Math.Max(rf, Math.Max(gf, bf));
         double min = Math.Min(rf, Math.Min(gf, bf));
         double delta = max - min;
+        chroma = delta;
 
         l = (max + min) / 2.0;
         if (delta <= 1e-6)
@@ -664,6 +685,7 @@ public static class StyleDnaAnalyzer
         Dictionary<int, HeightAcc> heightMap,
         int totalOcrLines,
         int subMinOcrLines,
+        HashSet<int> subMinSeqs,
         List<int> headerHeights,
         Dictionary<int, List<int>> headerHeightSeqs,
         StyleDnaOptions opts,
@@ -769,12 +791,7 @@ public static class StyleDnaAnalyzer
         if (subMinRatio >= 0.05)
         {
             penalty += Math.Min(30, (int)Math.Round(subMinRatio * 120));
-            var tinySeqs = heightMap
-                .Where(kv => kv.Key < opts.MinReadableFontPx)
-                .SelectMany(kv => kv.Value.Sequences)
-                .Distinct()
-                .OrderBy(s => s)
-                .ToList();
+            var tinySeqs = subMinSeqs.OrderBy(s => s).ToList();
             findings.Add(new StyleDnaFinding(
                 Category: "TypographyReadability",
                 Severity: subMinRatio >= 0.15 ? AuditSeverity.Warning : AuditSeverity.Info,
@@ -840,28 +857,30 @@ public static class StyleDnaAnalyzer
         List<StyleDnaFinding> findings)
     {
         var ranked = metrics.OrderByDescending(m => m.UiCoverageRatio).ThenBy(m => m.Sequence).ToList();
-        var gameplay = ranked.Where(m => !m.HasModal).ToList();
-        var modals = ranked.Where(m => m.HasModal).ToList();
+        var gameplayMeasured = ranked
+            .Where(m => !m.HasModal && m.HasVisionTelemetry && string.Equals(m.ClientKind, "unity", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var modalsMeasured = ranked.Where(m => m.HasModal && m.HasVisionTelemetry).ToList();
 
-        int gpOver = gameplay.Count(m => m.ExceedsBudget);
-        int modOver = modals.Count(m => m.ExceedsBudget);
+        int gpOver = gameplayMeasured.Count(m => m.ExceedsBudget);
+        int modOver = modalsMeasured.Count(m => m.ExceedsBudget);
 
-        double medGp = Percentile(gameplay.Select(m => m.UiCoverageRatio), 0.50);
-        double p90Gp = Percentile(gameplay.Select(m => m.UiCoverageRatio), 0.90);
-        double maxGp = gameplay.Count > 0 ? gameplay.Max(m => m.UiCoverageRatio) : 0.0;
-        double medMod = Percentile(modals.Select(m => m.UiCoverageRatio), 0.50);
+        double medGp = Percentile(gameplayMeasured.Select(m => m.UiCoverageRatio), 0.50);
+        double p90Gp = Percentile(gameplayMeasured.Select(m => m.UiCoverageRatio), 0.90);
+        double maxGp = gameplayMeasured.Count > 0 ? gameplayMeasured.Max(m => m.UiCoverageRatio) : 0.0;
+        double medMod = Percentile(modalsMeasured.Select(m => m.UiCoverageRatio), 0.50);
 
         int penalty = 0;
         if (gpOver > 0)
         {
-            double overRatio = gpOver / (double)Math.Max(1, gameplay.Count);
+            double overRatio = gpOver / (double)Math.Max(1, gameplayMeasured.Count);
             penalty += Math.Min(45, gpOver * 8 + (int)Math.Round(overRatio * 20));
-            var seqs = gameplay.Where(m => m.ExceedsBudget).Select(m => m.Sequence).ToList();
-            var worst = gameplay.First();
+            var seqs = gameplayMeasured.Where(m => m.ExceedsBudget).Select(m => m.Sequence).ToList();
+            var worst = gameplayMeasured.First();
             findings.Add(new StyleDnaFinding(
                 Category: "ChromeBudget",
                 Severity: AuditSeverity.Warning,
-                Title: $"{gpOver}/{gameplay.Count} gameplay screen(s) exceed {opts.MaxGameplayChromeRatio:P0} HUD chrome budget",
+                Title: $"{gpOver}/{gameplayMeasured.Count} gameplay screen(s) exceed {opts.MaxGameplayChromeRatio:P0} HUD chrome budget",
                 Detail: $"Worst non-modal screen: #{worst.Sequence:D3} '{worst.Title}' at {worst.UiCoverageRatio:P1} UI coverage (median gameplay: {medGp:P1}). Trim peripheral chrome or fold secondary widgets into drawers.",
                 AffectedSequences: seqs));
         }
@@ -869,20 +888,20 @@ public static class StyleDnaAnalyzer
         if (modOver > 0)
         {
             penalty += Math.Min(25, modOver * 5);
-            var seqs = modals.Where(m => m.ExceedsBudget).Select(m => m.Sequence).ToList();
-            var worst = modals.First();
+            var seqs = modalsMeasured.Where(m => m.ExceedsBudget).Select(m => m.Sequence).ToList();
+            var worst = modalsMeasured.First();
             findings.Add(new StyleDnaFinding(
                 Category: "ChromeBudget",
                 Severity: AuditSeverity.Info,
-                Title: $"{modOver}/{modals.Count} modal screen(s) exceed {opts.MaxModalChromeRatio:P0} overlay coverage",
+                Title: $"{modOver}/{modalsMeasured.Count} modal screen(s) exceed {opts.MaxModalChromeRatio:P0} overlay coverage",
                 Detail: $"Heaviest modal screen: #{worst.Sequence:D3} '{worst.Title}' at {worst.UiCoverageRatio:P1} UI coverage (median modal: {medMod:P1}).",
                 AffectedSequences: seqs));
         }
 
         int score = Math.Clamp(100 - penalty, 0, 100);
         return new ChromeBudgetSummary(
-            GameplayScreenCount: gameplay.Count,
-            ModalScreenCount: modals.Count,
+            GameplayScreenCount: gameplayMeasured.Count,
+            ModalScreenCount: modalsMeasured.Count,
             GameplayOverBudgetCount: gpOver,
             ModalOverBudgetCount: modOver,
             MedianGameplayCoverage: medGp,
@@ -941,12 +960,13 @@ public static class StyleDnaAnalyzer
         typeGroup["scale"] = scaleObj;
         root["typography"] = typeGroup;
 
+        double gpBudget = ResolveGameplayBudget(report);
         root["layout"] = new JsonObject
         {
             ["gameplayChromeBudget"] = new JsonObject
             {
                 ["$type"] = "number",
-                ["$value"] = 0.45,
+                ["$value"] = Math.Round(gpBudget, 3),
                 ["$description"] = $"Current median gameplay coverage: {report.Chrome.MedianGameplayCoverage:P1}; p90: {report.Chrome.P90GameplayCoverage:P1}"
             }
         };
@@ -958,23 +978,24 @@ public static class StyleDnaAnalyzer
     public static string BuildCssVariables(StyleDnaReport report)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"/* TacSim Style DNA — Starter CSS Tokens ({report.SessionName}) */");
+        sb.AppendLine($"/* TacSim Style DNA — Starter CSS Tokens ({SanitizeCssComment(report.SessionName)}) */");
         sb.AppendLine($"/* Overall Consistency: {report.OverallScore}/100 · Palette: {report.PaletteScore} · Type: {report.TypographyScore} · Chrome: {report.ChromeScore} */");
         sb.AppendLine(":root {");
         string[] tiers = ["1", "2", "3"];
         foreach (var fam in report.PaletteFamilies)
         {
-            sb.AppendLine($"  /* {fam.Family}{(fam.HasDrift ? $" — DRIFT: {fam.DistinctSwatchCount} variants consolidated" : "")} */");
+            sb.AppendLine($"  /* {SanitizeCssComment(fam.Family)}{(fam.HasDrift ? $" — DRIFT: {fam.DistinctSwatchCount} variants consolidated" : "")} */");
+            string cssPrefix = SanitizeCssToken(ToKebab(fam.TokenPrefix), "token");
             for (int i = 0; i < Math.Min(3, fam.Swatches.Count); i++)
             {
                 var sw = fam.Swatches[i];
-                sb.AppendLine($"  --ts-{ToKebab(fam.TokenPrefix)}-{tiers[i]}: {sw.Hex}; /* {sw.PixelShare:P1}, {sw.ScreenCount} screens */");
+                sb.AppendLine($"  --ts-{cssPrefix}-{tiers[i]}: {SanitizeHex(sw.Hex)}; /* {sw.PixelShare:P1}, {sw.ScreenCount} screens */");
             }
         }
         sb.AppendLine();
         sb.AppendLine("  /* Recommended Typography Ramp */");
         foreach (var step in report.Typography.RecommendedRamp)
-            sb.AppendLine($"  --ts-font-{step.Role.ToLowerInvariant()}: {step.CenterPx}px;");
+            sb.AppendLine($"  --ts-font-{SanitizeCssToken(step.Role.ToLowerInvariant(), "step")}: {step.CenterPx}px;");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -984,7 +1005,7 @@ public static class StyleDnaAnalyzer
     {
         var sb = new StringBuilder();
         sb.AppendLine("// Auto-generated starter Style DNA tokens from TacSim Shot Studio");
-        sb.AppendLine($"// Session: {report.SessionName} ({report.TotalShots} screens, Style Score {report.OverallScore}/100)");
+        sb.AppendLine($"// Session: {SanitizeCSharpLineComment(report.SessionName)} ({report.TotalShots} screens, Style Score {report.OverallScore}/100)");
         sb.AppendLine("using UnityEngine;");
         sb.AppendLine();
         sb.AppendLine("namespace RustMUSH.TacSim.UI");
@@ -994,18 +1015,18 @@ public static class StyleDnaAnalyzer
         string[] tiers = ["Primary", "Secondary", "Tertiary"];
         foreach (var fam in report.PaletteFamilies)
         {
-            sb.AppendLine($"        // {fam.Family}{(fam.HasDrift ? $" (consolidated from {fam.DistinctSwatchCount} observed variants)" : "")}");
-            string prefix = char.ToUpperInvariant(fam.TokenPrefix[0]) + fam.TokenPrefix[1..];
+            sb.AppendLine($"        // {SanitizeCSharpLineComment(fam.Family)}{(fam.HasDrift ? $" (consolidated from {fam.DistinctSwatchCount} observed variants)" : "")}");
+            string prefix = SanitizeCSharpIdentifier(fam.TokenPrefix, "Token");
             for (int i = 0; i < Math.Min(3, fam.Swatches.Count); i++)
             {
                 var sw = fam.Swatches[i];
-                sb.AppendLine($"        public static readonly Color32 {prefix}{tiers[i]} = new Color32({sw.R}, {sw.G}, {sw.B}, 255); // {sw.Hex}");
+                sb.AppendLine($"        public static readonly Color32 {prefix}{tiers[i]} = new Color32({sw.R}, {sw.G}, {sw.B}, 255); // {SanitizeHex(sw.Hex)}");
             }
         }
         sb.AppendLine();
         sb.AppendLine("        // Recommended Typography Ramp (px @ 96 DPI baseline)");
         foreach (var step in report.Typography.RecommendedRamp)
-            sb.AppendLine($"        public const float Font{step.Role}Px = {step.CenterPx}f;");
+            sb.AppendLine($"        public const float Font{SanitizeCSharpIdentifier(step.Role, "Step")}Px = {step.CenterPx}f;");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         return sb.ToString();
@@ -1013,10 +1034,11 @@ public static class StyleDnaAnalyzer
 
     /// <summary>
     /// Renders a visual Style DNA Swatch Card PNG showing color families with drift badges,
-    /// the OCR typography ramp histogram, and the top chrome-heaviest screens against the 45% budget.
+    /// the OCR typography ramp histogram, and the top chrome-heaviest screens against the gameplay budget.
     /// </summary>
     public static Bitmap RenderSwatchCardPng(StyleDnaReport report, int width = 1400)
     {
+        width = Math.Max(900, width);
         int pad = 28;
         int innerW = width - pad * 2;
         int headerH = 92;
@@ -1041,38 +1063,45 @@ public static class StyleDnaAnalyzer
 
         int totalH = headerH + paletteH + Math.Max(typeH, chromeH) + pad * 3;
         var bmp = new Bitmap(width, Math.Max(520, totalH), PixelFormat.Format32bppArgb);
+        bmp.SetResolution(96f, 96f);
 
-        using var g = Graphics.FromImage(bmp);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        g.Clear(Color.FromArgb(11, 16, 25));
+        try
+        {
+            using var g = Graphics.FromImage(bmp);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Color.FromArgb(11, 16, 25));
 
-        using var titleFont = new Font("Segoe UI Semibold", 17f, FontStyle.Bold);
-        using var secFont = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold);
-        using var bodyFont = new Font("Segoe UI", 9.5f, FontStyle.Regular);
-        using var smallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-        using var monoFont = new Font("Consolas", 8.5f, FontStyle.Bold);
+            using var titleFont = new Font("Segoe UI Semibold", 17f, FontStyle.Bold);
+            using var secFont = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold);
+            using var bodyFont = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            using var smallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            using var monoFont = new Font("Consolas", 8.5f, FontStyle.Bold);
+            using var ellipFmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
 
-        using var surfaceBrush = new SolidBrush(Color.FromArgb(18, 26, 40));
-        using var cardBrush = new SolidBrush(Color.FromArgb(24, 35, 54));
-        using var borderPen = new Pen(Color.FromArgb(39, 55, 82));
-        using var textBrush = new SolidBrush(Color.FromArgb(232, 239, 250));
-        using var mutedBrush = new SolidBrush(Color.FromArgb(143, 164, 194));
-        using var accentBrush = new SolidBrush(Color.FromArgb(78, 168, 255));
-        using var warnBrush = new SolidBrush(Color.FromArgb(247, 185, 85));
-        using var dangerBrush = new SolidBrush(Color.FromArgb(242, 100, 100));
-        using var okBrush = new SolidBrush(Color.FromArgb(58, 210, 159));
+            using var surfaceBrush = new SolidBrush(Color.FromArgb(18, 26, 40));
+            using var cardBrush = new SolidBrush(Color.FromArgb(24, 35, 54));
+            using var borderPen = new Pen(Color.FromArgb(39, 55, 82));
+            using var textBrush = new SolidBrush(Color.FromArgb(232, 239, 250));
+            using var mutedBrush = new SolidBrush(Color.FromArgb(143, 164, 194));
+            using var accentBrush = new SolidBrush(Color.FromArgb(78, 168, 255));
+            using var warnBrush = new SolidBrush(Color.FromArgb(247, 185, 85));
+            using var dangerBrush = new SolidBrush(Color.FromArgb(242, 100, 100));
+            using var okBrush = new SolidBrush(Color.FromArgb(58, 210, 159));
 
-        // 1. Header bar
-        g.FillRectangle(surfaceBrush, 0, 0, width, headerH);
-        g.DrawLine(borderPen, 0, headerH - 1, width, headerH - 1);
-        g.DrawString($"STYLE DNA & VISUAL CONSISTENCY — {report.SessionName}", titleFont, textBrush, pad, 18);
-        g.DrawString(
-            $"{report.TotalShots} screen(s) · {report.TotalDistinctSwatches} swatches ({report.DriftingFamilyCount} drifting families) · {report.Typography.ClusteredStepCount} type steps · Median gameplay chrome {report.Chrome.MedianGameplayCoverage:P0}",
-            bodyFont, mutedBrush, pad, 54);
+            // 1. Header bar (clipped so long session names never collide with score badges)
+            g.FillRectangle(surfaceBrush, 0, 0, width, headerH);
+            g.DrawLine(borderPen, 0, headerH - 1, width, headerH - 1);
+            int headerTextMaxW = Math.Max(200, width - pad * 2 - 466);
+            g.DrawString(
+                $"STYLE DNA & VISUAL CONSISTENCY — {report.SessionName}",
+                titleFont, textBrush, new RectangleF(pad, 16, headerTextMaxW, 34), ellipFmt);
+            g.DrawString(
+                $"{report.TotalShots} screen(s) · {report.TotalDistinctSwatches} swatches ({report.DriftingFamilyCount} drifting families) · {report.Typography.ClusteredStepCount} type steps · Median gameplay chrome {report.Chrome.MedianGameplayCoverage:P0}",
+                bodyFont, mutedBrush, new RectangleF(pad, 54, headerTextMaxW, 24), ellipFmt);
 
-        // Score badges on top-right
-        DrawScoreBadge(g, width - pad - 450, 18, 104, 56, "STYLE", report.OverallScore, secFont, smallFont);
+            // Score badges on top-right
+            DrawScoreBadge(g, width - pad - 450, 18, 104, 56, "STYLE", report.OverallScore, secFont, smallFont);
         DrawScoreBadge(g, width - pad - 336, 18, 104, 56, "PALETTE", report.PaletteScore, secFont, smallFont);
         DrawScoreBadge(g, width - pad - 222, 18, 104, 56, "TYPE", report.TypographyScore, secFont, smallFont);
         DrawScoreBadge(g, width - pad - 108, 18, 104, 56, "CHROME", report.ChromeScore, secFont, smallFont);
@@ -1153,34 +1182,40 @@ public static class StyleDnaAnalyzer
         string recText = "Target ramp: " + string.Join(" · ", report.Typography.RecommendedRamp.Select(r => $"{r.Role} {r.CenterPx}px"));
         g.DrawString(recText, smallFont, okBrush, pad + 16, y + bottomH - 24);
 
-        // Right: Chrome vs Viewport Budget
-        g.FillRectangle(surfaceBrush, rightX, y, rightW, bottomH);
-        g.DrawRectangle(borderPen, rightX, y, rightW, bottomH);
-        g.DrawString("CHROME VS. VIEWPORT BUDGET (45% GAMEPLAY LINE)", secFont, accentBrush, rightX + 16, y + 12);
+            // Right: Chrome vs Viewport Budget
+            double gpBudget = ResolveGameplayBudget(report);
+            g.FillRectangle(surfaceBrush, rightX, y, rightW, bottomH);
+            g.DrawRectangle(borderPen, rightX, y, rightW, bottomH);
+            g.DrawString($"CHROME VS. VIEWPORT BUDGET ({gpBudget:P0} GAMEPLAY LINE)", secFont, accentBrush, rightX + 16, y + 12);
 
-        int cy = y + 44;
-        int labelW = 240;
-        int cBarX = rightX + 16 + labelW;
-        int cBarMaxW = Math.Max(80, rightW - labelW - 84);
+            int cy = y + 44;
+            int labelW = 240;
+            int cBarX = rightX + 16 + labelW;
+            int cBarMaxW = Math.Max(80, rightW - labelW - 84);
 
-        // 45% dashed budget line
-        int budgetX = cBarX + (int)Math.Round(cBarMaxW * 0.45);
-        using (var dashPen = new Pen(Color.FromArgb(180, 247, 185, 85), 1.5f) { DashStyle = DashStyle.Dash })
-            g.DrawLine(dashPen, budgetX, cy - 4, budgetX, cy + chromeBars * 26);
+            int budgetX = cBarX + (int)Math.Round(cBarMaxW * Math.Clamp(gpBudget, 0.05, 0.95));
+            using (var dashPen = new Pen(Color.FromArgb(180, 247, 185, 85), 1.5f) { DashStyle = DashStyle.Dash })
+                g.DrawLine(dashPen, budgetX, cy - 4, budgetX, cy + chromeBars * 26);
 
-        foreach (var scr in report.Chrome.RankedScreens.Take(10))
-        {
-            string lbl = $"#{scr.Sequence:D3} {Truncate(scr.Title, 28)}";
-            g.DrawString(lbl, smallFont, textBrush, rightX + 16, cy + 3);
-            int bw = Math.Max(3, (int)Math.Round(cBarMaxW * Math.Clamp(scr.UiCoverageRatio, 0, 1)));
-            Brush bBrush = scr.ExceedsBudget ? (scr.HasModal ? warnBrush : dangerBrush) : okBrush;
-            g.FillRectangle(bBrush, cBarX, cy + 4, bw, 16);
-            string pctText = $"{scr.UiCoverageRatio:P0}{(scr.HasModal ? " M" : "")}";
-            g.DrawString(pctText, monoFont, scr.ExceedsBudget ? warnBrush : mutedBrush, cBarX + cBarMaxW + 8, cy + 3);
-            cy += 26;
+            foreach (var scr in report.Chrome.RankedScreens.Take(10))
+            {
+                string lbl = $"#{scr.Sequence:D3} {Truncate(scr.Title, 28)}";
+                g.DrawString(lbl, smallFont, textBrush, rightX + 16, cy + 3);
+                int bw = Math.Max(3, (int)Math.Round(cBarMaxW * Math.Clamp(scr.UiCoverageRatio, 0, 1)));
+                Brush bBrush = scr.ExceedsBudget ? (scr.HasModal ? warnBrush : dangerBrush) : okBrush;
+                g.FillRectangle(bBrush, cBarX, cy + 4, bw, 16);
+                string pctText = $"{scr.UiCoverageRatio:P0}{(scr.HasModal ? " M" : "")}";
+                g.DrawString(pctText, monoFont, scr.ExceedsBudget ? warnBrush : mutedBrush, cBarX + cBarMaxW + 8, cy + 3);
+                cy += 26;
+            }
+
+            return bmp;
         }
-
-        return bmp;
+        catch
+        {
+            bmp.Dispose();
+            throw;
+        }
     }
 
     public static void WriteTokenBundle(StyleDnaReport report, string outputDir)
@@ -1239,8 +1274,74 @@ public static class StyleDnaAnalyzer
         return sb.ToString();
     }
 
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    private static double ResolveGameplayBudget(StyleDnaReport report)
+    {
+        var gp = report.Chrome.RankedScreens.FirstOrDefault(s => !s.HasModal && s.BudgetThreshold > 0);
+        return gp?.BudgetThreshold ?? 0.45;
+    }
+
+    private static string SanitizeCSharpLineComment(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        return text
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Replace("\u0085", " ", StringComparison.Ordinal)
+            .Replace("\u2028", " ", StringComparison.Ordinal)
+            .Replace("\u2029", " ", StringComparison.Ordinal)
+            .Trim();
+    }
+
+    private static string SanitizeCssComment(string? text) =>
+        SanitizeCSharpLineComment(text).Replace("*/", "* /", StringComparison.Ordinal);
+
+    private static string SanitizeCSharpIdentifier(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var sb = new StringBuilder(raw.Length);
+        bool capNext = true;
+        foreach (char c in raw)
+        {
+            if (char.IsLetterOrDigit(c) || c == '_')
+            {
+                if (sb.Length == 0 && char.IsDigit(c)) sb.Append('_');
+                sb.Append(capNext ? char.ToUpperInvariant(c) : c);
+                capNext = false;
+            }
+            else
+            {
+                capNext = true;
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : fallback;
+    }
+
+    private static string SanitizeCssToken(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw)
+        {
+            if (char.IsAsciiLetterOrDigit(c) || c == '-')
+                sb.Append(char.ToLowerInvariant(c));
+        }
+        string res = sb.ToString().Trim('-');
+        return res.Length > 0 ? res : fallback;
+    }
+
+    private static string SanitizeHex(string? hex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex) && hex.Length is 4 or 7 or 9 && hex[0] == '#' &&
+            hex.Skip(1).All(c => Uri.IsHexDigit(c)))
+            return hex;
+        return "#000000";
+    }
+
+    private static string Truncate(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    }
 
     private static Dictionary<string, PngTextChunk> ReadChunksSafe(string pngPath)
     {

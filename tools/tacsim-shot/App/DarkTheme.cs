@@ -149,6 +149,23 @@ public static class DarkTheme
         };
 
     /// <summary>
+    /// Safely assigns <see cref="SplitContainer.SplitterDistance"/> clamped to the container's
+    /// actual current bounds so compact/high-DPI windows or unselected tabs never throw
+    /// <see cref="InvalidOperationException"/>.
+    /// </summary>
+    public static bool SetSafeSplitterDistance(SplitContainer sc, int desired)
+    {
+        if (sc.IsDisposed) return false;
+        int extent = sc.Orientation == Orientation.Horizontal ? sc.Height : sc.Width;
+        int max = extent - sc.Panel2MinSize - sc.SplitterWidth;
+        if (max < sc.Panel1MinSize) return false;
+        int clamped = Math.Clamp(desired, sc.Panel1MinSize, max);
+        if (sc.SplitterDistance != clamped)
+            sc.SplitterDistance = clamped;
+        return true;
+    }
+
+    /// <summary>
     /// A wrapping <see cref="FlowLayoutPanel"/> with <see cref="AutoSizeMode.GrowAndShrink"/>
     /// that computes its exact wrapped height for the offered width and keeps its docked height
     /// synchronized when resized or when child visibility changes.
@@ -156,6 +173,7 @@ public static class DarkTheme
     public sealed class WrappingFlowPanel : FlowLayoutPanel
     {
         private int _lastWidth;
+        private int _lastDesiredHeight = -1;
         private bool _syncing;
 
         public WrappingFlowPanel()
@@ -202,25 +220,40 @@ public static class DarkTheme
         {
             if (!WrapContents || _syncing || Width <= 0 || Parent == null) return;
             int desiredH = base.GetPreferredSize(new Size(Width, 0)).Height;
-            if (desiredH <= 0 || Math.Abs(desiredH - Height) <= 1) return;
+            if (desiredH < 0) return;
 
-            _syncing = true;
-            try
+            if (Dock is DockStyle.Top or DockStyle.Bottom)
             {
-                if (Dock is DockStyle.Top or DockStyle.Bottom)
+                if (Math.Abs(desiredH - Height) <= 1)
                 {
+                    _lastDesiredHeight = desiredH;
+                    return;
+                }
+                _syncing = true;
+                try
+                {
+                    _lastDesiredHeight = desiredH;
                     AutoSize = false;
                     Height = desiredH;
                     Parent.PerformLayout();
                 }
-                else
+                finally
                 {
-                    Parent.PerformLayout();
+                    _syncing = false;
                 }
             }
-            finally
+            else if (desiredH != _lastDesiredHeight)
             {
-                _syncing = false;
+                _syncing = true;
+                try
+                {
+                    _lastDesiredHeight = desiredH;
+                    Parent.PerformLayout();
+                }
+                finally
+                {
+                    _syncing = false;
+                }
             }
         }
     }
@@ -268,7 +301,7 @@ public static class DarkTheme
                     {
                         var pref = c.GetPreferredSize(innerW > 0 ? new Size(innerW, 0) : Size.Empty);
                         int h = UsesPreferredHeight(c) ? pref.Height : c.Height;
-                        topBottomH += h + c.Margin.Vertical;
+                        topBottomH += h;
                         break;
                     }
                     case DockStyle.Left:
@@ -277,19 +310,37 @@ public static class DarkTheme
                         var pref = c.GetPreferredSize(Size.Empty);
                         int w = UsesPreferredHeight(c) ? pref.Width : c.Width;
                         int h = UsesPreferredHeight(c) ? pref.Height : c.Height;
-                        sideW += w + c.Margin.Horizontal;
-                        fillAreaH = Math.Max(fillAreaH, h + c.Margin.Vertical);
+                        sideW += w;
+                        fillAreaH = Math.Max(fillAreaH, h);
                         break;
                     }
                 }
             }
 
-            int fillW = innerW > 0 ? Math.Max(1, innerW - sideW) : 0;
+            int fillW = innerW > 0 ? Math.Max(0, innerW - sideW) : 0;
             foreach (Control c in Controls)
             {
                 if ((Visible && !c.Visible) || c.Dock != DockStyle.Fill) continue;
-                var pref = c.GetPreferredSize(fillW > 0 ? new Size(fillW, 0) : Size.Empty);
-                fillAreaH = Math.Max(fillAreaH, pref.Height + c.Margin.Vertical);
+                if (innerW > 0 && fillW <= 0)
+                {
+                    // No horizontal space remains for the Fill control; avoid clamping width to 1px
+                    // and turning wrapping children into a tall vertical tower.
+                    continue;
+                }
+                if (UsesPreferredHeight(c))
+                {
+                    var pref = c.GetPreferredSize(fillW > 0 ? new Size(fillW, 0) : Size.Empty);
+                    fillAreaH = Math.Max(fillAreaH, pref.Height);
+                }
+                else if (c is Label lbl)
+                {
+                    int h = Math.Max(lbl.MinimumSize.Height, lbl.GetPreferredSize(Size.Empty).Height);
+                    fillAreaH = Math.Max(fillAreaH, h);
+                }
+                else
+                {
+                    fillAreaH = Math.Max(fillAreaH, Math.Max(c.MinimumSize.Height, c.Height));
+                }
             }
 
             int totalH = topBottomH + fillAreaH + Padding.Vertical;

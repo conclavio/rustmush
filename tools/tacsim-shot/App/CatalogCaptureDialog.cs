@@ -1182,10 +1182,9 @@ public sealed class CatalogCaptureDialog : Form
 
     private static Panel MakeSection(string title, out Panel body)
     {
-        var outer = new Panel
+        var outer = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(10, 8, 10, 8),
             Margin = new Padding(0, 0, 0, 10)
@@ -1195,19 +1194,19 @@ public sealed class CatalogCaptureDialog : Form
             using var pen = new Pen(DarkTheme.Border);
             e.Graphics.DrawRectangle(pen, 0, 0, outer.Width - 1, outer.Height - 1);
         };
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
-        stack.Controls.Add(new Label
+        var hdr = new Label
         {
+            Dock = DockStyle.Top,
             Text = title,
             UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 5)
-        }, 0, 0);
-        body = new Panel { Dock = DockStyle.Fill, AutoSize = true };
-        stack.Controls.Add(body, 0, 1);
-        outer.Controls.Add(stack);
+            Padding = new Padding(2, 0, 0, 5)
+        };
+        body = new DarkTheme.AutoHeightPanel { Dock = DockStyle.Top };
+        outer.Controls.Add(body);
+        outer.Controls.Add(hdr);
         return outer;
     }
 

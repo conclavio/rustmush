@@ -157,6 +157,7 @@ public sealed class MainStudioForm : Form
     private readonly MainWindowState? _restoredWindowState;
     private Rectangle _lastNormalBounds;
     private bool _windowStateReady;
+    private bool _suppressFilterEvents;
 
     private int S(int px) => DarkTheme.S(this, px);
 
@@ -266,13 +267,9 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip1.Height - 1, strip1.Width, strip1.Height - 1);
         };
 
-        var leftTools = new FlowLayoutPanel
+        var leftTools = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Left,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            FlowDirection = FlowDirection.LeftToRight,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -349,10 +346,12 @@ public sealed class MainStudioForm : Form
         {
             Text = "○ Checking for TacSim 3D...",
             UseMnemonic = false,
+            AutoSize = true,
+            AutoEllipsis = true,
+            MaximumSize = new Size(S(240), 0),
             ForeColor = DarkTheme.Warning,
             Font = DarkTheme.SmallBold,
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleCenter
+            Margin = new Padding(S(4), S(7), S(8), 0)
         };
 
         var s1Right = new FlowLayoutPanel
@@ -373,12 +372,12 @@ public sealed class MainStudioForm : Form
 
         _btnSettings = MakeCompactHeaderBtn("Options");
         _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        s1Right.Controls.Add(_lblGameStatus);
         s1Right.Controls.Add(_btnEdgeBridge);
         s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
-        // Dock order: Fill first, then Left/Right so side panels claim edges cleanly
-        strip1.Controls.Add(_lblGameStatus);
+        // Dock order: Fill first (leftTools wraps cleanly at narrow/150% DPI widths), then Right (s1Right)
         strip1.Controls.Add(leftTools);
         strip1.Controls.Add(s1Right);
 
@@ -568,7 +567,7 @@ public sealed class MainStudioForm : Form
         _txtFilter = DarkTheme.MakeTextBox("Filter shots, videos, modals, tags...");
         _txtFilter.Dock = DockStyle.Fill;
         _txtFilter.Margin = new Padding(0, S(1), S(4), 0);
-        _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+        _txtFilter.TextChanged += (_, _) => { if (!_suppressFilterEvents) RebuildFilmstrip(preserveSelection: true); };
 
         _cmbTriageFilter = new ComboBox
         {
@@ -582,7 +581,7 @@ public sealed class MainStudioForm : Form
         };
         _cmbTriageFilter.Items.AddRange(["All Status", "NeedsRedesign", "Bug", "InProgress", "Approved", "Archived"]);
         _cmbTriageFilter.SelectedIndex = 0;
-        _cmbTriageFilter.SelectedIndexChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+        _cmbTriageFilter.SelectedIndexChanged += (_, _) => { if (!_suppressFilterEvents) RebuildFilmstrip(preserveSelection: true); };
 
         filterTopRow.Controls.Add(_txtFilter, 0, 0);
         filterTopRow.Controls.Add(_cmbTriageFilter, 1, 0);
@@ -603,7 +602,7 @@ public sealed class MainStudioForm : Form
         _chkIssuesOnly = DarkTheme.MakeCheckBox("Issues only", false, DarkTheme.SmallFont);
         _chkIssuesOnly.ForeColor = DarkTheme.Warning;
         _chkIssuesOnly.Margin = new Padding(S(8), S(3), 0, 0);
-        _chkIssuesOnly.CheckedChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+        _chkIssuesOnly.CheckedChanged += (_, _) => { if (!_suppressFilterEvents) RebuildFilmstrip(preserveSelection: true); };
 
         _lblShotCount = new Label
         {
@@ -1293,6 +1292,14 @@ public sealed class MainStudioForm : Form
         _hotkeys.Update();
         UpdateCaptureModeButtons();
         RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            string activeMockup = _liveGhostOverlay.MockupPath;
+            if (File.Exists(activeMockup))
+                StartLiveGhostOverlay(activeMockup);
+            else
+                CloseLiveGhostOverlay();
+        }
         _ = PollTacSimStatusAsync();
         SetStatus($"Manual capture target set to {src}.");
     }
@@ -2131,10 +2138,21 @@ public sealed class MainStudioForm : Form
     private void SwitchToStore(SessionStore newStore)
     {
         _inspector.SaveUnsavedText();
+        string oldDir = _store.OutputDirectory;
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            string oldMockupsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(oldDir, MockupStore.MockupsFolderName)))
+                + Path.DirectorySeparatorChar;
+            string activePath = Path.GetFullPath(_liveGhostOverlay.MockupPath);
+            if (activePath.StartsWith(oldMockupsRoot, StringComparison.OrdinalIgnoreCase))
+                CloseLiveGhostOverlay();
+        }
+
         _store = newStore;
         _auditFlaggedSequences.Clear();
         ClearThumbnailCache();
         _preview.SetScreenshot(null, null);
+        LoadAttachedMockupForShot(null);
         _inspector.ClearSelection();
 
         _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
@@ -2233,6 +2251,7 @@ public sealed class MainStudioForm : Form
         if (_filmstrip.Items.Count == 0)
         {
             _preview.SetScreenshot(null, null);
+            LoadAttachedMockupForShot(null);
             _inspector.ClearSelection();
             UpdateNavControls();
             return;
@@ -2269,6 +2288,7 @@ public sealed class MainStudioForm : Form
         if (_filmstrip.SelectedItem is not SessionShotEntry shot)
         {
             _preview.SetScreenshot(null, null);
+            LoadAttachedMockupForShot(null);
             _inspector.ClearSelection();
             UpdateNavControls();
             return;
@@ -2287,6 +2307,7 @@ public sealed class MainStudioForm : Form
             string? posterPath = ResolvePosterPath(shot);
             Image? poster = posterPath != null ? LoadBitmapUnlocked(posterPath) : null;
             _preview.SetVideoPreview(poster, shot.DurationSeconds, shot.FrameCount, shot.AverageFps, vision);
+            LoadAttachedMockupForShot(null);
             _btnEditVideo.Visible = true;
         }
         else
@@ -2398,14 +2419,25 @@ public sealed class MainStudioForm : Form
         ToggleLiveGhostOverlay();
     }
 
+    private void CloseLiveGhostOverlay()
+    {
+        var old = _liveGhostOverlay;
+        _liveGhostOverlay = null;
+        if (old != null && !old.IsDisposed)
+        {
+            try { old.Close(); } catch { }
+            if (!old.IsDisposed)
+                try { old.Dispose(); } catch { }
+        }
+        if (!IsDisposed)
+            _btnLiveGhost.Text = "👻 Ghost";
+    }
+
     private void ToggleLiveGhostOverlay()
     {
         if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
         {
-            _liveGhostOverlay.Close();
-            _liveGhostOverlay.Dispose();
-            _liveGhostOverlay = null;
-            _btnLiveGhost.Text = "👻 Ghost";
+            CloseLiveGhostOverlay();
             SetStatus("Closed live click-through ghost overlay.");
             return;
         }
@@ -2430,41 +2462,64 @@ public sealed class MainStudioForm : Form
 
     private void StartLiveGhostOverlay(string mockupPath)
     {
-        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
-        {
-            _liveGhostOverlay.Close();
-            _liveGhostOverlay.Dispose();
-            _liveGhostOverlay = null;
-        }
+        CloseLiveGhostOverlay();
 
+        LiveGhostOverlayForm? overlay = null;
         try
         {
-            _liveGhostOverlay = new LiveGhostOverlayForm(
+            overlay = new LiveGhostOverlayForm(
                 mockupPath,
                 ActiveManualSource,
                 _settings.ProcessName,
                 _settings.WindowTitleFilter,
                 initialOpacity: _trackMockupOpacity.Value / 100.0);
-            _liveGhostOverlay.FormClosed += (_, _) =>
+            overlay.OverlayClosed += () =>
             {
-                _liveGhostOverlay = null;
-                if (!IsDisposed) _btnLiveGhost.Text = "👻 Ghost";
+                if (ReferenceEquals(_liveGhostOverlay, overlay))
+                    _liveGhostOverlay = null;
+                if (!IsDisposed && !Disposing)
+                    _btnLiveGhost.Text = "👻 Ghost";
             };
-            _liveGhostOverlay.StartTracking();
+            _liveGhostOverlay = overlay;
+            overlay.StartTracking();
             _btnLiveGhost.Text = "👻 Ghost ON";
             SetStatus($"Live click-through ghost overlay active ({Path.GetFileName(mockupPath)}) over {ActiveManualSource}.");
         }
         catch (Exception ex)
         {
+            if (ReferenceEquals(_liveGhostOverlay, overlay))
+                _liveGhostOverlay = null;
+            try { overlay?.Dispose(); } catch { }
+            if (!IsDisposed && !Disposing)
+                _btnLiveGhost.Text = "👻 Ghost";
             SetStatus($"Could not start live ghost overlay: {ex.Message}", isError: true);
         }
     }
 
+    private void JumpToShotClearingFiltersIfHidden(int sequence)
+    {
+        if (!_filteredShots.Any(s => s.Sequence == sequence))
+        {
+            _suppressFilterEvents = true;
+            try
+            {
+                if (!string.IsNullOrEmpty(_txtFilter.Text)) _txtFilter.Clear();
+                if (_cmbTriageFilter.SelectedIndex > 0) _cmbTriageFilter.SelectedIndex = 0;
+                if (_chkIssuesOnly.Checked) _chkIssuesOnly.Checked = false;
+            }
+            finally
+            {
+                _suppressFilterEvents = false;
+            }
+        }
+        RebuildFilmstrip(preserveSelection: false, selectSequence: sequence);
+    }
+
     private string? ResolvePosterPath(SessionShotEntry shot)
     {
-        if (!string.IsNullOrEmpty(shot.PosterFileName))
+        if (!string.IsNullOrEmpty(shot.PosterFileName) && SessionStore.TryNormalizeSafePosterPath(shot.PosterFileName, out string norm))
         {
-            string p = Path.Combine(_store.OutputDirectory, shot.PosterFileName.Replace('/', Path.DirectorySeparatorChar));
+            string p = Path.Combine(_store.OutputDirectory, norm.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(p)) return p;
         }
         string fallback = Path.Combine(_store.PostersDirectory, Path.GetFileNameWithoutExtension(shot.FileName) + ".png");
@@ -2976,7 +3031,7 @@ public sealed class MainStudioForm : Form
         dlg.JumpToShotRequested += seq =>
         {
             jumpedSeq = seq;
-            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            JumpToShotClearingFiltersIfHidden(seq);
             if (!dlg.HasPendingReorder) dlg.Close();
         };
         dlg.ShowDialog(this);
@@ -3032,7 +3087,7 @@ public sealed class MainStudioForm : Form
         dlg.ShowDialog(this);
         if (jumpedSeq.HasValue)
         {
-            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            JumpToShotClearingFiltersIfHidden(jumpedSeq.Value);
             Activate();
         }
     }
@@ -3054,15 +3109,19 @@ public sealed class MainStudioForm : Form
         {
             if (!string.Equals(jumpSessionPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
             {
+                if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+                {
+                    SetStatus("Stop recording or in-flight capture before switching to another session.", isError: true);
+                    return;
+                }
+                if (!_inspector.SaveUnsavedText()) return;
+
                 SessionStore? nextStore = null;
                 if (!TryFiles("Opening search result session", () => nextStore = new SessionStore(jumpSessionPath)))
                     return;
                 SwitchToStore(nextStore!);
             }
-            if (!string.IsNullOrEmpty(_txtFilter.Text)) _txtFilter.Clear();
-            if (_cmbTriageFilter.SelectedIndex > 0) _cmbTriageFilter.SelectedIndex = 0;
-            if (_chkIssuesOnly.Checked) _chkIssuesOnly.Checked = false;
-            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpSeq.Value);
+            JumpToShotClearingFiltersIfHidden(jumpSeq.Value);
             SetStatus($"Opened search match #{jumpSeq.Value:D3} in session '{_store.Manifest.SessionName}'.");
             Activate();
         }
@@ -3080,7 +3139,7 @@ public sealed class MainStudioForm : Form
         dlg.ShowDialog(this);
         if (jumpedSeq.HasValue)
         {
-            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            JumpToShotClearingFiltersIfHidden(jumpedSeq.Value);
             Activate();
         }
     }
@@ -3094,7 +3153,7 @@ public sealed class MainStudioForm : Form
             jumpedSeq = seq;
             if (_chkIssuesOnly.Checked && !_auditFlaggedSequences.Contains(seq))
                 _auditFlaggedSequences.Add(seq);
-            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            JumpToShotClearingFiltersIfHidden(seq);
             dlg.Close();
         };
         dlg.ShowDialog(this);
@@ -3107,7 +3166,7 @@ public sealed class MainStudioForm : Form
             }
             SetStatus($"QA Audit: Health {report.HealthScore}/100 · {report.ErrorCount} errors · {report.WarningCount} warnings · {report.ShotsWithIssues} shot(s) flagged.");
             if (jumpedSeq.HasValue)
-                RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+                JumpToShotClearingFiltersIfHidden(jumpedSeq.Value);
             else if (_chkIssuesOnly.Checked)
                 RebuildFilmstrip(preserveSelection: true);
         }
@@ -3119,7 +3178,7 @@ public sealed class MainStudioForm : Form
         string folder = _store.OutputDirectory.Equals(_sessionManager.RootDirectory, StringComparison.OrdinalIgnoreCase)
             ? "."
             : Path.GetFileName(_store.OutputDirectory);
-        using var dlg = new CompareSessionsDialog(_sessionManager, folder, focusShotFileName);
+        using var dlg = new CompareSessionsDialog(_sessionManager, folder, focusShotFileName, _settings.RepoRootPath);
         dlg.ShowDialog(this);
     }
 
@@ -3521,7 +3580,7 @@ public sealed class MainStudioForm : Form
             // Text area to the right of thumbnail
             int tx = thumbRect.Right + 10;
             int tw = Math.Max(40, cardRect.Right - tx - 8);
-            var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+            using var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
             int rowH = Math.Max(20, cardRect.Height / 3);
 
             using (var titleBrush = new SolidBrush(DarkTheme.Text))
