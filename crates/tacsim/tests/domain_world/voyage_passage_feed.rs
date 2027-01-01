@@ -36,10 +36,12 @@ fn hold_the_hint(
     };
     if told.starts_with("Arrival:") {
         let tank = passage["tank_t"].as_u64().expect("a figure");
+        // But for the 1 t that she keeps for maneuvers.
+        let burns = tank.saturating_sub(1);
         let rows = passage["arrivals"].as_array().expect("the arrivals");
         let fits = rows.iter().find(|row| row["fits"] == true);
         assert_eq!(
-            told.contains(&format!("fuel={tank} fits")),
+            told.contains(&format!("fuel={burns} fits")),
             fits.is_some(),
             "{told}"
         );
@@ -255,9 +257,12 @@ fn the_fuel_short_is_enough_when_it_is_bought() {
         let figure = |key: &str| passage[key].as_u64().expect(key);
         let short = figure("tank_short_t");
         assert_eq!(figure("tank_needed_t"), 6 + short, "{passage}");
-        assert_eq!(short, figure("burn_t") - 6, "{passage}");
+        assert_eq!(figure("maneuver_t"), 1, "{passage}");
+        assert_eq!(short, figure("burn_t") + 1 - 6, "{passage}");
         let plan = run(&mut rig.tw, pilot, &format!("+ship/plan stickney{typed}"));
-        let said = format!("(tank 6 t; {short} t short, the weight of that fuel counted)");
+        let said = format!(
+            "(tank 6 t; {short} t short with 1 t for maneuvers, the weight of that fuel counted)"
+        );
         assert!(plan.contains(&said), "{said}: {plan}");
 
         seed_pool(&mut rig, hold, "propellant", short - 6, LotId(904));

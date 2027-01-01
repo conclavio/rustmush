@@ -263,6 +263,21 @@ impl PortDef {
             .iter()
             .any(|vendor| vendor.asks.iter().any(|ask| &ask.good == good))
     }
+
+    /// **The fuel that a departure from here keeps aboard for maneuvers, tonnes** (doc 55 repair R1):
+    /// [`MANEUVER_T`](crate::port::passage::MANEUVER_T), and none where no house sells fuel, as on a mining
+    /// site's pad: a ship with just the fuel for her trip may leave there. A house that is sold out for
+    /// now still sells it, and what a player has on sale does not count.
+    #[must_use]
+    pub fn maneuver_t(&self, goods: &crate::definitions::GoodsTable) -> u64 {
+        let propellant =
+            crate::port::burn::consumable_good(goods, crate::definitions::Consumable::Propellant);
+        if propellant.is_none_or(|good| self.authors_ask(&good)) {
+            crate::port::passage::MANEUVER_T
+        } else {
+            0
+        }
+    }
 }
 
 /// The most hulls one hauling house runs (doc 48 unit EX.10).

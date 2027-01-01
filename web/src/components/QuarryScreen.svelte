@@ -1746,9 +1746,7 @@
             {@const siteLowFuel = Boolean(
               !s.here &&
                 liveStowage &&
-                siteTel &&
-                siteTel.burnTonnes > 0 &&
-                Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) < siteTel.burnTonnes,
+                Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) < (s.passage_tank_needed_t ?? 0),
             )}
             <li>
               <button
@@ -1763,7 +1761,7 @@
               </button>
               <div class="sub site-sub-row">
                 <span>
-                  {s.best_line}{#if siteTel?.realEta}{" "}· {siteTel.realEta}{/if}{#if siteEval && siteEval.bestBidMinor > 0}{" "}· <span class="site-yield-pill">{Math.round(siteEval.bestBidMinor / 100)}cr/t{#if siteEval.creditsPerFuelTonne > 0}{" "}· {siteEval.creditsPerFuelTonne}cr/fuel t{/if}</span>{/if}{#if siteLowFuel}{" "}· <span class="site-low-fuel">Low fuel ({Math.floor(Math.max(0, liveStowage?.propellantKg ?? 0) / 1000)}/{siteTel?.burnTonnes}t)</span>{/if}
+                  {s.best_line}{#if siteTel?.realEta}{" "}· {siteTel.realEta}{/if}{#if siteEval && siteEval.bestBidMinor > 0}{" "}· <span class="site-yield-pill">{Math.round(siteEval.bestBidMinor / 100)}cr/t{#if siteEval.creditsPerFuelTonne > 0}{" "}· {siteEval.creditsPerFuelTonne}cr/fuel t{/if}</span>{/if}{#if siteLowFuel}{" "}· <span class="site-low-fuel">Low fuel ({Math.floor(Math.max(0, liveStowage?.propellantKg ?? 0) / 1000)}/{s.passage_tank_needed_t}t)</span>{/if}
                 </span>
                 {#if !s.here && s.venue}
                   <button

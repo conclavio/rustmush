@@ -42,6 +42,8 @@ namespace TacSim.Tests
             TacSimOwnTime.ZoneMinutesForTests = -420;
             TacSimOwnTime.NowForTests = DepartureRig.Now;
             Frame["now_utc"] = JsonNode.FromLong(DepartureRig.Now);
+            // No fuel is sold on a pad, so a ship leaves it with the fuel of its trip alone.
+            if (berth == "settled") Passage["maneuver_t"] = JsonNode.FromLong(0);
             DepartureRig.TakeRow(Passage, 0);
             Fits();
             TacSimPassages.AnswersForTests = (_, query) =>
@@ -72,7 +74,7 @@ namespace TacSim.Tests
 
         internal void Blocked(string says) => (Passage["can_depart"], Passage["depart_blocked_text"]) = (JsonNode.FromBool(false), JsonNode.FromString(says));
 
-        internal void Short(int tank, int fuel, int stores = 0, string says = "17 t of fuel and 2 crew-days of provisions short.")
+        internal void Short(int tank, int fuel, int stores = 0, string says = "18 t of fuel and 2 crew-days of provisions short.")
         {
             Blocked(says);
             (Passage["tank_t"], Passage["tank_short_t"], Passage["stores_short_crew_days"]) = (JsonNode.FromLong(tank), JsonNode.FromLong(fuel), JsonNode.FromLong(stores));

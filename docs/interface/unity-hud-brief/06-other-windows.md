@@ -89,7 +89,7 @@ Notes for all nine boards:
 - Holdings (`mind.holdings`): license 41 "Kestrel Line", `grace`, 4 days left, renewal offered; filed mind 7 "Drift Kestrel".
 - Workshop: "night watch" and "ore runner" (P). Check result: "contact ahead", 812 operations, no fault (P).
 - Bench (`mind.bulk`): run 9, `complete`, 30 games; run 11, `running`. Report: "Win rate 19 of 30: 95% Wilson 45.5 to 78.1%." (P)
-- Berth: "No mind is sealed aboard the Passenger Moth. If you lose your link, the house default takes her home."
+- Berth: "No mind is sealed aboard the Passenger Moth. If you lose your link, the house default has her helm."
 
 **Acts**
 - Quote, Refresh. Pay quote, Pay renewal, Refund, Decline, Withdraw, List, Offer, Accept, Fork (second press each).

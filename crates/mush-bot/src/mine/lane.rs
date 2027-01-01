@@ -120,8 +120,8 @@ pub const MAX_RUNS: usize = 4;
 pub const MAX_BUNKER_ROUNDS: usize = 6;
 /// Then the lane mines open ground (revision 2, F2).
 pub const MAX_REFUSED_STAKES: u32 = 3;
-/// `sm_story`'s measured 0, plus one (the brief's D9).
-pub const EXTRA_BURN_T: u64 = 1;
+/// The 1 t that every departure keeps for maneuvers (doc 55 repair R1), and one more (the brief's D9).
+pub const EXTRA_BURN_T: u64 = 2;
 /// `sm_story`'s measured 0, plus one (the brief's D9). SM.8's measured 1 was
 /// the pad stay's charge on the story's own margin, which the leg-home floor
 /// caps (doc 20b RK-1); the one kept pays a pad day's stay.
@@ -2900,7 +2900,7 @@ mod tests {
         // A stale quote quoted afresh; a stale sale sent again.
         let fuel_quotes = sent
             .iter()
-            .filter(|send| send.line == "+market/quote 3=6")
+            .filter(|send| send.line == "+market/quote 3=7")
             .count();
         assert_eq!(fuel_quotes, 2, "{:#?}", lines_of(&sent));
         let sales = sent
@@ -3294,7 +3294,7 @@ mod tests {
         for line in [
             "c",
             "+coop/enroll Ardent Lode",
-            "+market/quote 3=6",
+            "+market/quote 3=7",
             "+market/accept 41",
             "+ship/plan kerwan",
             "+ship/lift ceres",

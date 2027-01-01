@@ -287,7 +287,7 @@ it("files the departure of the desk whole on a second press, and says first what
   await pass();
   expect(server.commands).toHaveLength(1);
   const said = screen.getByLabelText("departure to file").textContent;
-  expect(said).toMatch(/^Ceres Freeport: 4\.0 IC days, ~4h 01m real, there about .* UTC .*\. Takes 50 of 108 t of fuel and 10 of 146 d of provisions\.$/);
+  expect(said).toMatch(/^Ceres Freeport: 4\.0 IC days, ~4h 01m real, there about .* UTC .*\. Takes 50 of 108 t of fuel and 10 of 146 d of provisions\. 1 t of fuel stays aboard for maneuvers\.$/);
   screen.getByRole("button", { name: "Confirm Departure" }).click();
   await tick();
   expect(server.commands).toEqual(["+ship/order check depart ceres", "+ship/order file rev=3 from=ceres depart ceres"]);

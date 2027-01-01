@@ -34,6 +34,13 @@ namespace TacSim.UI
         /// <summary>`5 of 9 t · 4 t short`, and `4 of 10 crew-days · 6 short`.</summary>
         internal static string OfNeed(int? has, int? needs, int? missing, string unit, string shortUnit) => $"{Count(has)} of {Count(needs)} {unit}{(missing > 0 ? $" · {Count(missing)}{shortUnit} short" : string.Empty)}";
 
+        /// <summary>A need in one part, with the fuel that stays aboard for maneuvers apart from it.</summary>
+        internal static TacSimKitBarPart[] Takes(int needed, int kept, string unit)
+        {
+            var takes = new TacSimKitBarPart("takes", $"{Count(needed - kept)}{unit}", needed - kept);
+            return kept > 0 ? new[] { takes, TacSimKitBar.Kept($"{Count(kept)}{unit}", kept) } : new[] { takes };
+        }
+
         /// <returns>The height of both, or 0 when nobody has said what the trip takes.</returns>
         internal float Show(TacSimPassage passage, float x, float y, float wide)
         {
@@ -50,9 +57,10 @@ namespace TacSim.UI
                 TacSimKitWords.Switch(Bars[i].Root, needed != null);
                 if (needed == null) continue;
                 float left = x + i * (half + Gap), room = half - Inset, at = y + Figure(name, OfNeed(has, needed, missing, unit, shortUnit), missing > 0, left, y, half, isTall) + UnderFigure;
+                int kept = i == 0 ? passage.ManeuverT ?? 0 : 0;
                 // Of a landing site the way home is held back, and the bar says how much of it.
-                float its = i == 0 && passage.BurnT is { } there && passage.HomeBurnT is { } home && has is { } tank ? Bars[i].Show(there, home, needed.Value, tank, room)
-                    : Bars[i].Show(new[] { new TacSimKitBarPart("takes", Count(needed), needed.Value) }, has is { } aboard ? ("aboard", Count(aboard), aboard) : ((string, string, float)?)null, Mathf.Max(needed.Value, has ?? 0), room);
+                float its = i == 0 && passage.BurnT is { } there && passage.HomeBurnT is { } home && has is { } tank ? Bars[i].Show(there, home, kept, needed.Value, tank, room)
+                    : Bars[i].Show(Takes(needed.Value, kept, string.Empty), has is { } aboard ? ("aboard", Count(aboard), aboard) : ((string, string, float)?)null, Mathf.Max(needed.Value, has ?? 0), room);
                 Bars[i].Root.anchoredPosition = new Vector2(left + Inset, -at);
                 _pen.Says.Add(Bars[i].Shown);
                 at += its;

@@ -76,6 +76,7 @@ namespace TacSim.Tests
             string strip = _coord.Hud.GetComponentsInChildren<UnityEngine.RectTransform>(true).Single(rect => rect.name == TacSimWindowRoom.AnswerStrip)
                 .GetComponentInChildren<UnityEngine.UI.Text>(true).text;
             StringAssert.Contains(takes, strip);
+            StringAssert.Contains($"{passage.Int("maneuver_t")} t of fuel stays aboard for maneuvers.", strip);
             StringAssert.Contains("nobody can call her back", strip);
             _coord.ExecutePlayerCommand(Trade.Passages.Command("+ship/undock", "isidis"));
             Assert.AreEqual("+ship/undock isidis arrive=+4h", _sent.Last());
@@ -108,15 +109,15 @@ namespace TacSim.Tests
             string Row(int at) => table.Shown[at];
             bool IsField() => table.PartOf(TacSimArrivalsTable.HourKey) is { } part && part.Root.gameObject.activeSelf;
             StringAssert.StartsWith("Soonest | ", Row(0));
-            StringAssert.EndsWith(" | 36 t | 4 | 31 t | 13%", Row(0));
-            StringAssert.EndsWith(" | 9 t | 8 | 4 t | 92%", Row(3));
+            StringAssert.EndsWith(" | 36 t | 4 | 32 t | 13%", Row(0));
+            StringAssert.EndsWith(" | 9 t | 8 | 5 t | 92%", Row(3));
             StringAssert.Contains(" more saves ", hud.SailingOutputSnapshot);
-            foreach (string arrive in new[] { "+4h", "+6h", "+8h", "+10h", "+776m" })
+            foreach (string arrive in new[] { "+4h", "+6h", "+8h", "+10h", "+966m" })
             {
                 hud.TriggerSailingArrivalForTests();
                 Assert.AreEqual(arrive, Trade.Passages.Arrive);
                 Assert.AreEqual(7, table.Shown.Count, "the choices stay while the figures are asked for");
-                StringAssert.EndsWith(" | 36 t | 4 | 31 t | 13%", Row(0));
+                StringAssert.EndsWith(" | 36 t | 4 | 32 t | 13%", Row(0));
                 Assert.IsFalse(IsField());
             }
             StringAssert.StartsWith("On the fuel aboard | ", Row(5));

@@ -78,6 +78,13 @@ port is cheap one month and dear another. Every tonne aboard — cargo, the tank
 itself, the stores — counts; the stores are crew-days for the souls aboard.
 `+ship/plan` reads it all: plan it, do not assume it.
 
+A departure keeps 1 t of reaction mass aboard for maneuvers, beside the burn:
+the burn takes the tank down to it and no further. It is what she slows down with
+when customs or an interdictor stops her. What you do not use is still aboard when
+she arrives, and counts for the next departure. Only a place that sells no reaction
+mass, as a pad or Isidis, does not ask for it: a ship takes off there with the burn
+of her trip and nothing more.
+
   +ship/plan <port> throttle=<permille>   fly slower and cheaper: 500 is half
                                           thrust, 41 % longer, 29 % less burn
                                           (250 to 1000)
@@ -162,9 +169,9 @@ one on a full tank: she coasts on the way.
 
 `+ship/undock` files a clearance: the port checks the plan, the tank and the
 locker, and on its next tick the burn is committed and the ship launches. If the
-plan cannot go — the tank short of the burn, the locker short of the stores, the
-hold over its limits, goods you bought not yet aboard — it says why and nothing
-is burned. A clearance that cannot launch is held, you are told, and staff are
+plan cannot go — the tank short of the burn and the 1 t for maneuvers, the locker
+short of the stores, the hold over its limits, goods you bought not yet aboard —
+it says why and nothing is burned. A clearance that cannot launch is held, you are told, and staff are
 told; staff can stand it down, and nothing burned is returned. To leave at a
 later hour, or while you are off watch, file a sailing plan (`help orders`).
 The buttons of the clients ask for a second press before she leaves. A line that
@@ -187,7 +194,7 @@ or Titan, and a hop is never free: lifting off a pad burns at least a tonne.
 Nothing sells reaction mass or provisions on a pad, so a departure for a site
 holds back the leg home: `+ship/undock` (and a sailing plan's departure) refuses
 unless the tank and the locker cover the passage out and the worst passage home
-in the next thirty IC days, and `+ship/plan` prints that leg home with the
+in the next thirty IC days, with the 1 t for maneuvers once for both, and `+ship/plan` prints that leg home with the
 throttle it is held at — the least that lifts her. For a hull whose hold takes
 ore it prints a second leg home, with the hold full of ore: the departure does
 not hold that one back, but it is what to bunker for if you mean to come home
@@ -300,7 +307,8 @@ The mind flies her only while her crew has no link. If you lose yours, then
 after five minutes it has her helm and her sensors in place of the house
 default, and it is held to the same limits: it never fires, it burns only to
 heave to for a ship that stops her, and outside an encounter it may take her
-to port or hold her where she is. It may lock a contact, which the house
+to port or hold her where she is, but not from a mining belt or a body, where
+she waits (below). It may lock a contact, which the house
 default may not. Come back and the helm is yours at once.
 
 If her core is changed, or she is no longer yours to fly it on, the mind
@@ -319,17 +327,29 @@ Set it from aboard her before you leave her: no relay carries an order to a
 ship. It is refused from an OOC room. `+ship` shows it when it is not RETURN.
 
 - **RETURN**, the default. Five minutes after her last crew link drops (at once
-  if you QUIT away from port) a mind makes for the port she filed for. In an
+  if you QUIT away from port) a mind makes for the port she filed for, if she is
+  adrift in free flight. On her way to a mining belt or a body, or at one, she
+  waits there instead (below). In an
   encounter she heaves to for a ship that stops her, and she returns fire on a
   ship that has fired on her and on no other. Answering does not end her
   return: she is on her way again when the encounter lets her go.
-- **HOLD**. She stays. Adrift or at a cluster she holds where she is and makes
+- **HOLD**. She stays. Adrift she holds where she is and makes
   for no port. In an encounter she heaves to, submits to customs and returns
   fire as on RETURN.
 - **GUARD**. As HOLD, and she also returns fire on a ship that has fired on
   another ship of yours in the same encounter. A ship with nothing to fire
   flies GUARD as HOLD; one whose drive is destroyed flies it as RETURN. The
   word you set is kept.
+
+Under every posture a ship that is flying to a mining belt or to a body such as
+Europa flies on when her crew is gone, and waits there; one that is there already
+stays. She is held in place and burns nothing, for as long as it takes, and no mind
+takes her away. At a body she is held with her crew aboard too. An idle visit to a
+belt ends after 7 game days (7 real hours) with one of her crew linked, counted from
+when the first of them is back, and then she is held at the body near the belt.
+There is one exception: a ship that burned by hand at a body is no longer held. She
+drifts, and the word above says what the mind does with her, until `+helm/autopilot`
+takes her to a place again.
 
 Under every posture she never fires first, never fires on a ship that is only
 marked hostile, and never fires on the customs or picket ship she has hove to

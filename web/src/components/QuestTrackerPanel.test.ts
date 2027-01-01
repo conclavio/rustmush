@@ -732,7 +732,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const first = render(QuestTrackerPanel, { props: { app, onCmd } });
     const pfStrip = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfStrip.textContent).toContain("[PROVISIONS SHORT]");
-    expect(pfStrip.textContent).toContain("Fuel 12/1 t");
+    expect(pfStrip.textContent).toContain("Fuel 12/2 t");
     expect(pfStrip.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(pfStrip.textContent).toContain("→ Stickney Yards");
     first.unmount();
@@ -1527,7 +1527,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const pfLow = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfLow.classList.contains("ready")).toBe(false);
     expect(pfLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(pfLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfLow.textContent).toContain("Fuel 10/51 t (41 t short)");
     expect(pfLow.textContent).toContain("Provisions 2/5 d (3 d short)");
     expect(pfLow.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfLow.textContent).toContain("Cargo ~10400cr");
@@ -1538,7 +1538,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("Fuel 55/50 t");
+    expect(pfOk.textContent).toContain("Fuel 55/51 t");
     expect(pfOk.textContent).toContain("Provisions 10/5 d");
     expect(pfOk.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfOk.textContent).toContain("Cargo ~10400cr");
@@ -1589,7 +1589,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     });
     const pfBetween = screen.getByLabelText("Next guided quest sailing preflight");
     expect(pfBetween.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(pfBetween.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfBetween.textContent).toContain("Fuel 10/51 t (41 t short)");
     expect(pfBetween.textContent).toContain("Provisions 2/5 d (3 d short)");
     expect(pfBetween.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfBetween.textContent).toContain("Cargo ~10400cr");

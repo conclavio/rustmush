@@ -29,7 +29,7 @@ namespace TacSim.Tests
         {
             using var rig = new HelmBerthRig();
             (rig.Tank, rig.Stores) = (19, 2);
-            rig.Short(19, 17, 2);
+            rig.Short(19, 18, 2);
             rig.Sit();
             rig.Quests(QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 0));
             string title = rig.Hud.QuestJournal.GetTrackedActiveQuest().Title;
@@ -83,7 +83,7 @@ namespace TacSim.Tests
         {
             using var rig = new HelmBerthRig();
             Holds(rig, "metals", 60);
-            rig.Short(19, 17, says: "The passage takes 36 t; the tank holds 19 t.");
+            rig.Short(19, 18, says: "The plan for Stickney Yards burns 36 t of reaction mass and keeps 1 t for maneuvers; the tank holds 19 t.");
             rig.Sit();
             rig.Quests(QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1));
             string Ship() => rig.Hud.QuestJournal.ShownCard.Ship;

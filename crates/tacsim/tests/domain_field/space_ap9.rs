@@ -335,16 +335,17 @@ fn ap9_one_player_sets_a_ship_and_a_rig_to_hold_by_the_same_word_on_the_same_rec
     assert_eq!(posture_of(&rig, hull), Posture::Guard);
 }
 
-/// What became of a hull left at a cluster with her crew's link down.
+/// What became of a hull left adrift off a cluster with her crew's link down.
 #[derive(Debug)]
 struct Adrift {
     act: BackupAct,
     trace: Option<String>,
-    at_her_cluster: bool,
+    is_adrift: bool,
 }
 
-/// A prospector sets `posture`, hops to the Ceres halo, and loses the link there.
-fn left_at_a_cluster(posture: Posture) -> Adrift {
+/// A prospector sets `posture`, hops to the Ceres halo, idles there until the visit closes, burns for a second,
+/// which leaves her adrift (at a cluster or a body she would wait: doc 55 repair R4), and loses the link.
+fn left_adrift(posture: Posture) -> Adrift {
     let mut rig = crate::excursions::stocked_fitted();
     let (pilot, row) =
         crate::excursions::docked_prospector(&mut rig, ("Miner", 2, "Tally Moth"), (75, 90));
@@ -378,6 +379,21 @@ fn left_at_a_cluster(posture: Posture) -> Adrift {
         at_cluster(&rig),
         "she is at her cluster with her pilot aboard"
     );
+    let closes = crate::excursions::ic_now(&rig.tw)
+        + tacsim::space::mining::CLUSTER_SESSION_IDLE_TIMEOUT_IC_SECS;
+    for at in [closes, closes + 3_600] {
+        let _ = crate::excursions::to_ic(&mut rig, at);
+    }
+    let is_adrift = |rig: &Rig| {
+        rig.tw
+            .world()
+            .module_state::<SpaceBubbleBook>()
+            .and_then(|book| book.free_flights.get(&hull))
+            .is_some_and(|flight| !flight.is_at_body)
+    };
+    let (burned, burn) = crate::excursions::command(&mut rig, pilot, "+helm/burn 1,ahead 1 force");
+    crate::excursions::land_quietly(&mut rig, &burn);
+    assert!(is_adrift(&rig) && !at_cluster(&rig), "{burned}");
     drop_link(&mut rig, pilot);
     wait_out_the_grace(&mut rig);
     for _ in 0..5 {
@@ -394,26 +410,26 @@ fn left_at_a_cluster(posture: Posture) -> Adrift {
     Adrift {
         act: state.backup_act,
         trace: state.mind_last_trace,
-        at_her_cluster: at_cluster(&rig),
+        is_adrift: is_adrift(&rig),
     }
 }
 
 /// **A ship left adrift holds station on `HOLD` and on `GUARD`, and makes for port on
-/// `RETURN`** (Q-45-23, Q-45-7). The same hull, at the same cluster, with the same link
+/// `RETURN`** (Q-45-23, Q-45-7). The same hull, adrift at the same place, with the same link
 /// loss: only the word her commander left on her differs.
 #[test]
-fn ap9_a_ship_left_at_a_cluster_holds_station_on_hold_and_guard_and_makes_for_port_on_return() {
-    let home = left_at_a_cluster(Posture::Return);
+fn ap9_a_ship_left_adrift_holds_station_on_hold_and_guard_and_makes_for_port_on_return() {
+    let home = left_adrift(Posture::Return);
     assert_eq!(home.act, BackupAct::MakingForPort, "{home:?}");
     assert_eq!(
         home.trace.as_deref(),
         Some("BACKUP_MAKE_FOR_PORT"),
         "{home:?}"
     );
-    assert!(!home.at_her_cluster, "on RETURN she has left: {home:?}");
+    assert!(!home.is_adrift, "on RETURN she has left: {home:?}");
 
     for posture in [Posture::Hold, Posture::Guard] {
-        let stays = left_at_a_cluster(posture);
+        let stays = left_adrift(posture);
         assert_eq!(stays.act, BackupAct::HoldingStation, "{posture}: {stays:?}");
         assert_eq!(
             stays.trace.as_deref(),
@@ -421,7 +437,7 @@ fn ap9_a_ship_left_at_a_cluster_holds_station_on_hold_and_guard_and_makes_for_po
             "{posture}: {stays:?}"
         );
         assert!(
-            stays.at_her_cluster,
+            stays.is_adrift,
             "{posture}: she is where she was: {stays:?}"
         );
     }

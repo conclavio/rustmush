@@ -89,13 +89,13 @@ namespace TacSim.Tests
                 "luna", "stickney", "isidis", "titan", "deimos", "group:ceres", "ahuna", "commons", "juling", "kerwan", "occator", "urvara", "group:vesta", "rheasilvia",
             }, Keys);
             Assert.AreEqual("PORTS, BY FLIGHT TIME\nLOAD NOW\nFULL HOLD\nTRADE THERE", string.Join("\n", Map.Places.List.Shown.Split('\n').Take(4)));
-            StringAssert.StartsWith("Aitken Highport | Orbital port over the Moon | 3 h 35 min | 44 t | 4 h 35 min | 49 t | ", Row("luna"));
-            StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 4 h 08 min | 50 t | 5 h 21 min | 56 t | ", Row("stickney"));
+            StringAssert.StartsWith("Aitken Highport | Orbital port over the Moon | 3 h 35 min | 44 t | 4 h 36 min | 49 t | ", Row("luna"));
+            StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 4 h 08 min | 50 t | 5 h 21 min | 57 t | ", Row("stickney"));
             // Without a flight the server says what a port is, and no figure.
             foreach (var (venue, name, kind) in new[] { ("isidis", "Isidis Concession", "Treaty enclave on Mars"), ("titan", "Ligeia Terminal", "Company port over Titan, Saturn"), ("deimos", "Voltaire Anchorage", "Bonded anchorage on Deimos, Mars") }) Assert.AreEqual($"{name} | No route from here | – | {kind}", Row(venue));
             Assert.AreEqual("Landing sites on Ceres | by name · the way out alone", Row("group:ceres"));
             Assert.AreEqual("Ahuna Flank | 3 min · 1 t | 4 min · 1 t | no market", Row("ahuna"));
-            Assert.AreEqual("Rheasilvia Commons | Mining ground, Vesta | 4 h 41 min | 55 t | 6 h 08 min | 75 t | no market", Row("rheasilvia"));
+            Assert.AreEqual("Rheasilvia Commons | Mining ground, Vesta | 4 h 41 min | 55 t | 6 h 09 min | 75 t | no market", Row("rheasilvia"));
         }
 
         [Test]
@@ -110,14 +110,14 @@ namespace TacSim.Tests
                 RouteOf(chart, "luna")["loaded"] = JsonNode.Null;
             }));
             CollectionAssert.AreEqual(new[] { "stickney", "luna", "isidis" }, Keys.Take(3));
-            StringAssert.StartsWith("Aitken Highport | Orbital port over the Moon | not plannable | 4 h 35 min | 49 t | ", Row("luna"));
+            StringAssert.StartsWith("Aitken Highport | Orbital port over the Moon | not plannable | 4 h 36 min | 49 t | ", Row("luna"));
         }
 
         [Test]
         public void WithoutAShipHereThereIsOneLoad()
         {
             Show(TacSimChartDataTests.Recorded());
-            StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 56 t | ", Row("stickney"));
+            StringAssert.StartsWith("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 57 t | ", Row("stickney"));
             Assert.AreEqual("Isidis Concession | No route from here | – | Treaty enclave on Mars", Row("isidis"));
             Assert.AreEqual("PORTS, BY FLIGHT TIME\nFULL HOLD\nTRADE THERE", string.Join("\n", Map.Places.List.Shown.Split('\n').Take(3)));
             StringAssert.EndsWith("DRAY-CLASS BULK HAULER · FULL HOLD", Map.Chart.Shown);
@@ -182,7 +182,7 @@ namespace TacSim.Tests
             frame["ship"]["voyage"] = JsonNode.Parse(@"{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}");
             _trade.ApplyPortTradeFeed(frame);
             Map.SelectBody("phobos");
-            Assert.AreEqual("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 56 t", Row("stickney"));
+            Assert.AreEqual("Stickney Yards | Shipyard on Phobos, Mars | 5 h 21 min | 57 t", Row("stickney"));
             Assert.AreEqual("Isidis Concession | no route | Treaty enclave on Mars", Row("isidis"));
             StringAssert.StartsWith("Figures from Ceres Freeport, with a full hold.\n", Map.DossierSnapshot);
             StringAssert.EndsWith("From Ceres Freeport\n", Map.Chart.Shown);
@@ -336,7 +336,7 @@ namespace TacSim.Tests
             PassageFeed.Need("stickney", 50, 5, 356_451);
             Show(Own(), "stickney");
             StringAssert.StartsWith(string.Join("\n", "Shipyard on Phobos, Mars", "Stickney Yards", "3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)", "Fuel 60 of 50 t", "Provisions 40 of 5 crew-days Hold 0/100 t",
-                "Launch window, with a full hold", "Now 5 h 21 min · 56 t", "Fastest 3 h 16 min · 36 t in 11 d 6 h (270 game days)", "Slowest today", "Trade there"), Card);
+                "Launch window, with a full hold", "Now 5 h 21 min · 57 t", "Fastest 3 h 16 min · 36 t in 11 d 6 h (270 game days)", "Slowest today", "Trade there"), Card);
             var about = Map.CurrentFrame.FindPlace("stickney").About;
             StringAssert.Contains($"\n{about.About}\n{about.Why}\n", Card);
         }
@@ -354,7 +354,7 @@ namespace TacSim.Tests
             };
             _trade.ApplyPortTradeFeed(Frame(Ship(hold: EmptyHold.Replace(@"""tank_kg"":60000", @"""tank_kg"":5000"))));
             Show(Own(), "stickney");
-            StringAssert.Contains("\nFuel 5 of 50 t · 45 t short\nProvisions 40 of 5 crew-days Hold 0/100 t\n", Card);
+            StringAssert.Contains("\nFuel 5 of 51 t · 46 t short\nProvisions 40 of 5 crew-days Hold 0/100 t\n", Card);
             Map.Pick(pick => pick.PickPort("rheasilvia"));
             StringAssert.DoesNotContain("Fuel", Card);
             StringAssert.DoesNotContain("Provisions", Card);
@@ -365,7 +365,7 @@ namespace TacSim.Tests
         public void ThreeRowsOfTheWindow_AndTheLeastFuelOnlyOnADayOfItsOwn()
         {
             Show(Own(), "luna");
-            StringAssert.Contains("Now 4 h 35 min · 49 t\nFastest 3 h 52 min · 42 t in 3 d 13 h (85 game days)\nSlowest 5 h 32 min · 58 t in 12 d 19 h (307 game days)\n", Card);
+            StringAssert.Contains("Now 4 h 36 min · 49 t\nFastest 3 h 52 min · 42 t in 3 d 13 h (85 game days)\nSlowest 5 h 32 min · 58 t in 12 d 19 h (307 game days)\n", Card);
             StringAssert.DoesNotContain("Least fuel", Card);
             Map.ApplyChartFrame(Own(chart => chart["window"].AsArray().First(one => one.Str("to") == "Aitken Highport")["cheapest"] = JsonNode.Parse(@"{""offset_days"":120,""total_s"":400000,""burn_t"":38}")));
             StringAssert.Contains("\nLeast fuel: 38 t in 5 d 0 h (120 game days), 4 h 38 min.\n", Card);
@@ -427,7 +427,7 @@ namespace TacSim.Tests
                 return answer;
             };
             Show(Own(chart => RouteOf(chart, "stickney")["legs"] = JsonNode.Parse(@"[{""from"":""ceres"",""to"":""vesta""},{""from"":""vesta"",""to"":""deimos""},{""from"":""deimos"",""to"":""phobos""}]")), "stickney");
-            StringAssert.Contains("\nDuty about 20.00cr.\nBy Vesta and Deimos, 3 legs. The straight way: 5 h 20 min, 65 t.\n", Card);
+            StringAssert.Contains("\nDuty about 20.00cr.\nBy Vesta and Deimos, 3 legs. The straight way: 5 h 21 min, 66 t.\n", Card);
             Map.Pick(pick => pick.PickPort("luna"));
             StringAssert.DoesNotContain("straight way", Card);
         }

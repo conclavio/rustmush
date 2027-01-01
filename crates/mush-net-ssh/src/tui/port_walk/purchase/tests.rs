@@ -295,7 +295,7 @@ fn the_quests_key_sets_what_is_missing_and_never_the_whole_again() {
     st.passages = Passages::needing(59, 12, 42_000, 4);
     let mut supplies = page(None, [42, 41], None);
     for (goods, missing) in [
-        (["propellant", "provisions"], 17),
+        (["propellant", "provisions"], 18),
         (["provisions", "propellant"], 8),
     ] {
         for (row, good) in goods.iter().enumerate() {
