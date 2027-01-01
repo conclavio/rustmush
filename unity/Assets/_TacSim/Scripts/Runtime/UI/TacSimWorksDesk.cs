@@ -186,7 +186,7 @@ namespace TacSim.UI
             yield return Line($"Ready to collect: {what}", false, Act(hull ? "Commission" : "Collect", names, $"{verb}/collect {id}", gate, false));
             long? free = Number(order, "storage_grace_remaining_ic_secs");
             if (free == null) yield break;
-            yield return free > 0 ? Line($"Storage is free for {IcTime(free / 86_400, "day")} more.") : Line("Storage costs a slot-day for each IC day now.", true);
+            yield return free > 0 ? Line($"Storage is free for {IcTime(free / 86_400, "day")} more.") : Line($"Storage costs {Price(order, "booking")} an hour now (one game day). When the account is empty, the {FrontOf(order)} keeps the goods.", true);
         }
 
         private static TacSimBayLine Cancellation(JsonNode order, string verb, string id)

@@ -505,7 +505,8 @@ fn collection(order: &Value, verb: &str, id: &str) -> Vec<BayLine> {
             let days = ic_time(Some(free / DAY), "day");
             format!("Storage is free for {days} more.")
         } else {
-            "Storage costs a slot-day for each IC day now.".to_owned()
+            let (booking, front) = (price(order, "booking", false), front_of(order));
+            format!("Storage costs {booking} an hour now (one game day). When the account is empty, the {front} keeps the goods.")
         })
     }));
     lines
