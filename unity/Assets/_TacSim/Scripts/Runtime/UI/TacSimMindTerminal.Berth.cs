@@ -11,7 +11,7 @@ namespace TacSim.UI
     /// <summary>
     /// The ship's berth above the holdings (doc 53 unit CL.36b): which mind is aboard the ship that the player commands, and the
     /// buttons that seal a license of theirs, unseal it, and set what she does while her crew has no link. What it says is in
-    /// <see cref="TacSimMindBerth"/>, as on the Industry tab.
+    /// <see cref="TacSimMindBerth"/>.
     /// </summary>
     public sealed partial class TacSimMindTerminal
     {
@@ -23,7 +23,7 @@ namespace TacSim.UI
         private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, TacSimMindBerth.Section);
         /// <summary>An act that went out, until the ship has been read again. No other goes out meanwhile.</summary>
         private readonly TacSimSentWords _sentBerth = new TacSimSentWords((_, _) => new List<string>());
-        private InputField _sealLicenseInput;
+        private InputField _sealLicenseInput, _sealOrganizationInput;
         private Text _berthText;
         private Button _sealBtn, _unsealBtn;
         private readonly List<Button> _postureBtns = new List<Button>();
@@ -42,6 +42,7 @@ namespace TacSim.UI
             var bar = CreateRow(_holdingsPane.transform, "ShipMindSealBar", -38f, 0f);
             CreateBtn(bar, "Refresh Mind", new Color(0.16f, 0.42f, 0.52f), _hullsFeed.Refresh);
             _sealLicenseInput = CreateMiniInput(bar, "License #", string.Empty);
+            _sealOrganizationInput = CreateMiniInput(bar, "Organization (opt)", string.Empty);
             _sealBtn = CreateBtn(bar, "Seal", new Color(0.16f, 0.50f, 0.36f), () => PressSeal(_sealLicenseInput.text, _sealBtn, "Seal"));
             _unsealBtn = CreateBtn(bar, "Unseal", new Color(0.48f, 0.22f, 0.20f), () => PressBerth(BerthShip is JsonNode ship ? TacSimMindBerth.Unseal(ship) : null, _unsealBtn, "Unseal"));
             _postureBtns.Clear();
@@ -83,7 +84,7 @@ namespace TacSim.UI
         }
 
         private void PressSeal(string license, Button button, string idle) =>
-            PressBerth(BerthShip is JsonNode ship ? TacSimMindBerth.Seal(ship, license, string.Empty) : null, button, idle);
+            PressBerth(BerthShip is JsonNode ship ? TacSimMindBerth.Seal(ship, license, _sealOrganizationInput.text) : null, button, idle);
 
         /// <summary>It goes out on the second press, and the first says what it does.</summary>
         private void PressBerth(TacSimBayAct act, Button button, string idle)

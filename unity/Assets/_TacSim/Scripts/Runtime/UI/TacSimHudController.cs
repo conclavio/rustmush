@@ -183,7 +183,9 @@ namespace TacSim.UI
         /// <summary>Asks for the parts of the port feeds that the windows here show. It runs in every frame.</summary>
         public void FollowPortFeeds(PortFeedStore feeds)
         {
+            bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
+            Works?.FollowFeeds(isWorks, feeds);
             CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
@@ -223,6 +225,7 @@ namespace TacSim.UI
             if (trade) NoteShipAndPort();
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
+            Works?.Read();
             GroundChart?.ReadFeeds();
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
@@ -499,6 +502,7 @@ namespace TacSim.UI
                 kv.Value.Clear();
 
             Sailing?.Reset();
+            Works?.Reset();
             _tradeHelp?.Forget();
             Exchange?.Reset();
 

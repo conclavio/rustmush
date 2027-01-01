@@ -13,6 +13,7 @@ use super::bay_desk::{amount, gate};
 use crate::hardware::counter::{self, Shop, name_of, roman};
 use crate::hardware::sale;
 use crate::hardware::sale::resale::{self, ResaleHost, ResaleOffer};
+use crate::ic_return::room_entry;
 use crate::port_feed_wire::{NO_CAP, capped, marked, merged, principal_json};
 
 /// The section, as `panel.changed` counts it.
@@ -73,6 +74,9 @@ pub(super) fn build_core_shop_json(
         "record_unreadable": false,
         "shop_name": name_of(w, shop.factory),
         "place_name": place.map(|place| name_of(w, place)),
+        "place_entry": place
+            .and_then(|place| room_entry(w, place))
+            .map(|entry| entry.to_string()),
         "classes": classes_json(hook, &shop, actor),
         "cores": rows,
         "fit": (!cores.is_empty()).then(|| fit_json(hook, &shop, actor)),

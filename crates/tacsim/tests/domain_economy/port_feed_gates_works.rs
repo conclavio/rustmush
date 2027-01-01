@@ -60,7 +60,8 @@ pub(crate) fn recipe_agrees(
     agree(&mut rig.tw, who, &RECIPE, &[], read).0
 }
 
-/// Hold the clients' sample of one recipe with its quote, and its price for an organization.
+/// Hold the clients' samples of one recipe with its quote, and its price for an organization, and of
+/// the facilities to one who acts for it.
 pub(crate) fn recipe_sample(rig: &mut Rig, who: ObjId, recipe: &str) {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
     let asked = json!({ "sections": ["recipes"], "recipe": recipe, "quantity": 1 });
@@ -70,6 +71,14 @@ pub(crate) fn recipe_sample(rig: &mut Rig, who: ObjId, recipe: &str) {
         "/recipes/yard/rows/0/fund/organizations/rows",
     ];
     crate::port_sample::hold_sample("port_industry_recipe.json", &frame, &shown)
+        .expect("the sample");
+
+    // And of the two facilities, to one who acts for an organization.
+    let asked = json!({ "sections": ["facilities"] });
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+    let shown = ["works", "yard"].map(|front| format!("/facilities/{front}/organizations/rows"));
+    let shown = shown.each_ref().map(String::as_str);
+    crate::port_sample::hold_sample("port_industry_organizations.json", &frame, &shown)
         .expect("the sample");
 }
 

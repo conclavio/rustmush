@@ -817,6 +817,7 @@ namespace TacSim.UI
         /// <summary>The room on screen, or null before the first view.</summary>
         private string _shownRoomId;
         private string _shownRoomEntry = string.Empty;
+        internal string ShownRoomEntry => _shownRoomEntry;
         public string TrackedQuestKey { get; private set; } = string.Empty;
         public string DialogNpcId { get; private set; } = string.Empty;
         public string DialogQuestKey { get; private set; } = string.Empty;

@@ -120,6 +120,7 @@ public sealed class ClientSourceTests
         ["studioInst"] = "TacSimContentStudioModal",
         ["studioCls"] = "TacSimContentStudioModal",
         ["econ"] = "TacSimEconomyPanels",
+        ["works"] = "TacSimWorksTab",
         ["qj"] = "TacSimQuestJournal",
         ["cs"] = "TacSimCharacterSheet",
         ["inv"] = "TacSimInventoryModal",

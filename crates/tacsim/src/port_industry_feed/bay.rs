@@ -7,6 +7,7 @@ use mush_market::MarketId;
 use serde_json::{Value, json};
 
 use super::bay_desk::{BayDesk, DESK, amount, build_components_json, build_magazines_json};
+use crate::ic_return::room_entry;
 use crate::port::bay_work::command::{
     booked_by, doll, held_for, is_business_of, may_inspect, right_words, sees, stands_by,
 };
@@ -459,8 +460,14 @@ fn build_bay_json(
         "standing": standing,
         "right": right.map(|right| json!({ "kind": right, "text": right_words(right) })),
         "facility": facility.as_ref().ok().map(|at| {
+            // The bay of a carrier is no room that anybody walks to.
+            let workshop = (at.class == FacilityClass::Workshop).then_some(at.room);
             json!({
                 "facility_id": at.room.to_string(),
+                "workshop_name": workshop.map(|room| name_of(w, room)),
+                "room_entry": workshop
+                    .and_then(|room| room_entry(w, room))
+                    .map(|entry| entry.to_string()),
                 "class": at.class.word(),
                 "away": at.away(),
                 "multiplier_permille": at.multiplier_permille,

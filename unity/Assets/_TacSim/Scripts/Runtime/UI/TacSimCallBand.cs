@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The band of the quest, as it stands over the Exchange (board Exchange) and over the sailing plan: a diamond, the name of the quest, what it
+    /// The band of the quest, as it stands over the Exchange (board Exchange), over the sailing plan and over the works: a diamond, the name of the quest, what it
     /// wants, and its one act. What is in the way stands under the words, whole. The band gets as high as its words need.
     /// </summary>
     internal sealed class TacSimCallBand
@@ -26,9 +26,12 @@ namespace TacSim.UI
         /// <param name="send">Sends the line of an act.</param>
         /// <param name="redraw">The line of an act can come or go, and then the band has another height and what is under it another place.</param>
         internal TacSimCallBand(TacSimHudController hud, RectTransform into, Font font, string name, string actName, Action<string> send, Action redraw)
+            : this(into, font, name, actName, new TacSimKitDesk(send, () => hud.WhyNothingGoes, () => hud.Terminal.IsSeen)) => _desk.OnChanged += redraw;
+
+        /// <param name="desk">The desk of what is under the band too, so that an act that stands in both has one state. Its owner draws the band when that changes.</param>
+        internal TacSimCallBand(RectTransform into, Font font, string name, string actName, TacSimKitDesk desk)
         {
-            _desk = new TacSimKitDesk(send, () => hud.WhyNothingGoes, () => hud.Terminal.IsSeen);
-            _desk.OnChanged += redraw;
+            _desk = desk;
             Root = TacSimLogPanel.Framed(into, name, 4f, TacSimPalette.QuestFill, TacSimPalette.OnPanel(TacSimPalette.Amber, 0.40f));
             Root.GetComponent<Image>().raycastTarget = false;
             _mark = TacSimBarParts.Box(Root, "Mark").gameObject.AddComponent<Image>();
@@ -65,7 +68,7 @@ namespace TacSim.UI
             float wide = act != null ? Button.WidthFor(act) : 0f, at = width - Side - wide, left = Side + Mark + Gap;
             // Another act under the pointer takes no press for a moment, such as the second click of a double one.
             var stands = act != null ? (act.Id, at) : default;
-            if (act != null && (stands.Item1 != _stood.Id || Mathf.Abs(stands.Item2 - _stood.X) > 0.5f)) _desk.RowsMoved();
+            if (act != null && (stands.Item1 != _stood.Id || Mathf.Abs(stands.Item2 - _stood.X) > 0.5f) && !_desk.MovesRows) _desk.RowsMoved();
             _stood = stands;
             Button.Show(act, wide);
             // It keeps its place at the top while the band grows.

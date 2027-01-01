@@ -101,18 +101,20 @@ namespace TacSim.UI
 
         /// <summary>
         /// The player's own open orders of the step's recipe at the step's port, out of the answer of `port.industry`: the newest,
-        /// and no more of them than the quest waits for. Null while they were not read. Aboard and at another port an order does not
-        /// say at which port its works is, so they are the quest's only when they are exactly the runs that it waits for.
+        /// and no more of them than the quest waits for. Null while they were not read. An order says at which port its works is. One of a
+        /// server that does not say it can be of any other port than the player's, so then the orders are the quest's only when they are
+        /// exactly the runs that it waits for.
         /// </summary>
         public static List<JsonNode> OrdersFor(MushQuestCheckpoint step, PortSectionView view)
         {
             if (view.Data == null) return null;
             bool isThere = view.Frame.Str("venue") == step.Objective.Market;
             long left = step.Progress?.Pending ?? 0;
+            bool IsThere(JsonNode order) => order["venue"].AsString(null) is { } venue ? venue == step.Objective.Market : order.Bool("at_current_port", true) == isThere;
             var own = TacSimFeedWords.Rows(view.Data)
-                .Where(order => order.Str("recipe") == step.Objective.Recipe && order["closed"].IsNull && order.Bool("at_current_port", true) == isThere &&
+                .Where(order => order.Str("recipe") == step.Objective.Recipe && order["closed"].IsNull && IsThere(order) &&
                     order.Bool("is_requester", true) && order["beneficiary"].Str("kind") != "organization").ToList();
-            if (!isThere && own.Sum(order => order.Long("quantity")) != left) return null;
+            if (!isThere && own.Any(order => order["venue"].AsString(null) == null) && own.Sum(order => order.Long("quantity")) != left) return null;
             return own.TakeWhile(order =>
             {
                 bool counts = left > 0;
@@ -131,7 +133,7 @@ namespace TacSim.UI
         /// <summary>The real seconds until the first running order is done, as the feed had it. The works does its work by the unit, so it is ready up to one unit sooner.</summary>
         private static double? SecondsLeft(List<JsonNode> orders)
         {
-            double unit = 86_400.0 / TacSimReference.Constant("work_units_per_day") / TacSimIcRate.Now;
+            double unit = TacSimWorksWords.UnitSecs / TacSimIcRate.Now;
             return orders?.Where(order => order.Str("phase") == "running" && order["total_units"].AsLong() > 0)
                 .Select(order => (double?)((order.Long("total_units") - order.Long("progress_units")) * unit)).Min();
         }

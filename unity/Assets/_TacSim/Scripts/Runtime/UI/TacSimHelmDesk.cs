@@ -131,39 +131,23 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// Writes a page of the helm from its upper edge down: a kicker, a title with a block at its right, and sentences, each under the one before. The
-    /// foot has the row of buttons, over it the sentence of the second press, and under it a place for the reasons. That place is there whenever there
-    /// is a button, so no button moves when it goes off or waits.
+    /// Writes a page of the helm from its upper edge down: a kicker, a title with a block at its right, and sentences, each under the one before. Its
+    /// foot is that of the kit (<see cref="TacSimKitFoot"/>).
     /// </summary>
     internal sealed class TacSimHelmPen
     {
         internal const float Pad = 18f, PadTop = 18f, PadFoot = 13f, Gap = 8f;
-        internal const float ReasonPlace = 36f, UnderButtons = 6f, OverButtons = 9f, BetweenButtons = 10f, BetweenReasons = 2f;
         /// <summary>The least width of the next step of a quest.</summary>
         internal const float StepWidth = 220f;
         private const float TitleTop = 36f, TitleLine = 27f, UnderTitle = 5f, BesideRight = 24f;
 
-        private sealed class Row
-        {
-            public TacSimAct Act;
-            public TacSimKitButton Button;
-            public float Width;
-        }
-
-        private readonly RectTransform _into;
-        private readonly Font _font;
-        private readonly TacSimKitDesk _desk;
-        private readonly Dictionary<string, TacSimKitButton> _made = new Dictionary<string, TacSimKitButton>();
-        private readonly List<Row> _row = new List<Row>();
-        private readonly List<(string Plain, TacSimKitLine.Tone Tone)> _why = new List<(string, TacSimKitLine.Tone)>();
-        private (string Words, System.Action Open)? _link;
-        private string _then;
+        private readonly TacSimKitFoot _foot;
         private float _width;
 
         internal TacSimHelmPen(RectTransform into, Font font, TacSimKitDesk desk)
         {
-            (_into, _font, _desk) = (into, font, desk);
             Pen = new TacSimPagePen(into, font);
+            _foot = new TacSimKitFoot(into, "Helm_", font, desk, Pen);
         }
 
         /// <summary>For parts that have a place of their own. It is begun and ended with this one.</summary>
@@ -175,16 +159,14 @@ namespace TacSim.UI
         /// <summary>All that it says, a line each.</summary>
         internal string Words { get; private set; } = string.Empty;
         /// <summary>The button of an act on the page, or null.</summary>
-        internal TacSimKitButton ButtonOf(string id) => _row.Find(one => one.Button.Id == id)?.Button;
+        internal TacSimKitButton ButtonOf(string id) => _foot.ButtonOf(id);
 
         internal void Begin(float width)
         {
             _width = width;
             Y = PadTop;
-            _row.Clear();
-            _why.Clear();
-            (_link, _then) = (null, null);
             Pen.Begin();
+            _foot.Begin();
         }
 
         /// <param name="kicker">`Under way · leg 1 of 2`.</param>
@@ -242,98 +224,24 @@ namespace TacSim.UI
 
         /// <summary>A button in the row at the foot, behind the others. Its number tells it apart, and it keeps its width while it waits and after it has gone.</summary>
         /// <param name="then">What stands behind its deed while it waits: all that moves by itself.</param>
-        internal void Button(TacSimAct act, string then = null, float height = TacSimKitButton.Normal, float least = 0f)
-        {
-            if (act == null || !act.Offered) return;
-            string id = act.Id ?? act.Label;
-            if (!_made.TryGetValue(id, out var button) || button.Height != height)
-            {
-                if (button != null) button.Root.gameObject.SetActive(false);
-                _made[id] = button = new TacSimKitButton(_into, $"Helm_{id}", _font, _desk, height, ownLine: false, listens: false) { Fills = true };
-            }
-            _row.Add(new Row { Act = act, Button = button, Width = Mathf.Max(least, button.WidthFor(act)) });
-            if (_desk.IsArmed(act)) _then = then;
-        }
+        internal void Button(TacSimAct act, string then = null, float height = TacSimKitButton.Normal, float least = 0f) => _foot.Button(act, then, height, least);
 
         /// <summary>A reason under the buttons that no act has, whole. Those of the acts come by themselves, each once.</summary>
-        internal void Why(string plain, TacSimKitLine.Tone tone = TacSimKitLine.Tone.Reason)
-        {
-            if (!string.IsNullOrEmpty(plain) && !_why.Exists(line => line.Plain == plain)) _why.Add((plain, tone));
-        }
+        internal void Why(string plain, TacSimKitLine.Tone tone = TacSimKitLine.Tone.Reason) => _foot.Why(plain, tone);
 
         /// <summary>Words that open a window, at the right end of the place for the reasons. One of them at most.</summary>
-        internal void Link(string words, System.Action open) => _link = (words, open);
+        internal void Link(string words, System.Action open) => _foot.Link(words, open);
 
         /// <summary>Draws the foot, and takes off the screen what this draw has not used.</summary>
         /// <returns>The height of the whole panel.</returns>
         internal float End()
         {
-            foreach (var button in _made.Values.Where(one => !_row.Exists(row => row.Button == one))) TacSimKitWords.Switch(button.Root, false);
-            string deed = null;
-            foreach (var row in _row)
-            {
-                row.Button.Show(row.Act, row.Width);
-                Pen.Says.Add(row.Button.Says);
-                if (row.Button.State == TacSimKitState.Armed) deed = TacSimKitCard.Joined(row.Button.Line, _then);
-                else Why(row.Button.Line);
-            }
-
-            // From the lower edge up, so each part is measured before the height is known.
-            float linkWide = _link is { } link ? Pen.WidthOf(link.Words, face: TacSimFace.Strong) + 16f : 0f;
-            var rows = Rows();
-            float whyHigh = _why.Sum(line => Measure(line.Plain, Room - linkWide)) + Mathf.Max(0, _why.Count - 1) * BetweenReasons;
-            bool hasFoot = _row.Count > 0 || _why.Count > 0 || _link != null;
-            float place = !hasFoot ? 0f : Mathf.Max(_row.Count > 0 ? ReasonPlace : TacSimPagePen.Body, whyHigh);
-            float buttons = rows.Sum(row => row.Max(one => one.Button.Height)) + Mathf.Max(0, rows.Count - 1) * Gap;
-            float deedHigh = deed == null ? 0f : Measure(deed, Room);
-            float foot = (deed == null ? 0f : deedHigh + OverButtons) + (buttons > 0f ? buttons + UnderButtons : 0f) + place;
-            float high = Mathf.Max(TacSimHelmDesk.Least, Y + (foot > 0f ? OverButtons + foot : 0f) + PadFoot);
-
-            float y = high - PadFoot - foot;
-            if (deed != null) y += Pen.Line(deed, TacSimKitLine.Tone.Deed, Pad, y, Room) + OverButtons;
-            foreach (var row in rows)
-            {
-                float x = Pad, tall = row.Max(one => one.Button.Height);
-                foreach (var one in row)
-                {
-                    one.Button.Root.anchoredPosition = new Vector2(x, -y - (tall - one.Button.Height) / 2f);
-                    x += Mathf.Min(one.Width, Room) + BetweenButtons;
-                }
-                y += tall + Gap;
-            }
-            if (rows.Count > 0) y += UnderButtons - Gap;
-            if (_link is { } opens) Pen.Link(opens.Words, _width - Pad, y, opens.Open);
-            foreach (var (plain, tone) in _why) y += Pen.Line(plain, tone, Pad, y, Room - linkWide) + BetweenReasons;
+            // From the lower edge up, so the foot is measured before the height is known.
+            float foot = _foot.High(Room), high = Mathf.Max(TacSimHelmDesk.Least, Y + (foot > 0f ? TacSimKitFoot.OverButtons + foot : 0f) + PadFoot);
+            _foot.Lay(Pad, high - PadFoot - foot);
             Pen.End();
             Words = string.Join("\n", Pen.Says);
             return high;
-        }
-
-        private TacSimKitLine _measure;
-        private float Measure(string plain, float width)
-        {
-            _measure ??= new TacSimKitLine(_into, _font);
-            float high = _measure.Show(plain, TacSimKitLine.Tone.Reason, width);
-            _measure.Show(null, TacSimKitLine.Tone.Reason, 0f);
-            return high;
-        }
-
-        /// <summary>The buttons that stand beside each other. One that has no room goes under them.</summary>
-        private List<List<Row>> Rows()
-        {
-            var rows = new List<List<Row>>();
-            float left = 0f;
-            foreach (var one in _row)
-            {
-                if (rows.Count == 0 || one.Width > left)
-                {
-                    rows.Add(new List<Row>());
-                    left = Room;
-                }
-                rows[rows.Count - 1].Add(one);
-                left -= one.Width + BetweenButtons;
-            }
-            return rows;
         }
     }
 }

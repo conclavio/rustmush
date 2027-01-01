@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using TacSim.Net;
 using UnityEngine;
@@ -28,13 +29,19 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimTalkView
     {
-        private const float LookAgainSeconds = 1f;
+        internal const string MindName = "MindLaunchMind", MindOrganizationName = "MindLaunchOrganization";
+        private const float LookAgainSeconds = 1f, MindGap = 8f;
 
         private readonly TacSimHudController _hud;
         private readonly TacSimSidePanel _panel;
         private readonly TacSimKitDesk _offerDesk;
         private readonly RectTransform _offerBox;
         private readonly TacSimKitRows _offerRows;
+        private readonly RectTransform _mindBox;
+        private readonly TacSimKitField _mind, _mindOrganization;
+        private readonly TacSimKitSegments _mindRig;
+        private string _mindWords = string.Empty, _mindOrganizationWords = string.Empty;
+        private int _mindSlot = 1;
         private readonly Dictionary<string, float> _offersStood = new Dictionary<string, float>();
 
         private TacSimTalk _talk = new TacSimTalk();
@@ -55,6 +62,15 @@ namespace TacSim.UI
             _offerBox.gameObject.SetActive(false);
             _offerBox.anchorMin = _offerBox.anchorMax = _offerBox.pivot = Vector2.up;
             _offerRows = new TacSimKitRows(_offerBox, font, offerDesk, TacSimKitRowForm.Card, deedOver: true);
+            _mindBox = TacSimKitChoices.Root(panel.Root, "MindLaunch");
+            _mindBox.gameObject.SetActive(false);
+            TacSimKitField Field(string name) => new TacSimKitField(_mindBox, name, font, () => null, panel.Desk) { SaysWhy = false };
+            (_mind, _mindOrganization) = (Field(MindName), Field(MindOrganizationName));
+            _mindRig = new TacSimKitSegments(_mindBox, "MindLaunchRig", font, id =>
+            {
+                _mindSlot = int.Parse(id, CultureInfo.InvariantCulture);
+                _panel.Redraw();
+            }, shares: true);
         }
 
         internal TacSimSidePanel Panel => _panel;
@@ -122,6 +138,8 @@ namespace TacSim.UI
             _thing = null;
             _groups = null;
             _name = _role = _intro = null;
+            _mindWords = _mindOrganizationWords = string.Empty;
+            _mindSlot = 1;
             _draft = string.Empty;
             _draftFor = null;
             Offers = Array.Empty<TacSimOfferButton>();
@@ -315,6 +333,7 @@ namespace TacSim.UI
                 {
                     column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, groups.Next);
                     WriteDesk(column, groups);
+                    WriteMindLaunch(column, groups.Mind);
                 },
                 Hear = Hear, Sent = command => _talk.Sent(command),
             };
@@ -330,6 +349,38 @@ namespace TacSim.UI
                 else if (entry.Kind == TacSimTalkKind.Refused) column.Line(entry.Words, TacSimKitLine.Tone.Refused);
                 else column.Words(entry.Words, entry.Kind == TacSimTalkKind.Said ? TacSimPanelInk.Said : TacSimPanelInk.Plain, isMarkup: true);
             }
+        }
+
+        /// <summary>A mind takes the cab of a rig: which one, for whom, and a button for each rig in the bay, so that the player sees which one goes.</summary>
+        private void WriteMindLaunch(TacSimPanelColumn column, TacSimMindLaunch launch)
+        {
+            if (launch == null) return;
+            column.Label("Launch with a mind");
+            float half = Mathf.Floor((column.Width - MindGap) / 2f), high = TacSimKitBox.Height;
+            void Lay(TacSimKitField field, string before, string hint, string words, float x, Action<string> keep)
+            {
+                field.LayOut(new TacSimKitFieldLook
+                {
+                    IsInForm = true, Height = TacSimKitBox.Height, Before = before, Hint = hint, Words = words, Most = 64, OnEdit = typed =>
+                    {
+                        keep(typed ?? string.Empty);
+                        _panel.Redraw();
+                    },
+                }, half);
+                field.Root.anchoredPosition = new Vector2(x, 0f);
+            }
+            Lay(_mind, "Mind", "filed:12 or draft:name", _mindWords, 0f, typed => _mindWords = typed);
+            Lay(_mindOrganization, "For", "organization (opt)", _mindOrganizationWords, half + MindGap, typed => _mindOrganizationWords = typed);
+            bool picks = launch.Slots == null;
+            TacSimKitWords.Switch(_mindRig.Root, picks);
+            if (picks)
+            {
+                _mindRig.Show(TacSimMindLaunch.Places.Select(slot => new TacSimKitChoice(slot.ToString(CultureInfo.InvariantCulture), $"Rig {slot}")).ToList(), _mindSlot.ToString(CultureInfo.InvariantCulture));
+                _mindRig.LayOut(0f, high + MindGap, column.Width);
+                high += MindGap + TacSimKitSegments.Height;
+            }
+            column.Put(_mindBox, high);
+            WritePairs(column, (launch.Slots ?? new[] { _mindSlot }).Select(slot => launch.ActFor(slot, _mindWords, _mindOrganizationWords)).ToList());
         }
 
         private static void WriteDesk(TacSimPanelColumn column, TacSimTalkGroups groups)

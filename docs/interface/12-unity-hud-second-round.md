@@ -153,7 +153,7 @@ Nothing here holds up the next cuts.
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
 | 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
-| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm is written (§13), and the advisors of the works are gone. The rest waits |
+| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm (§13) and the works (§14) are written. The rest waits |
 
 ## 7. What cuts 2 to 8 leave for the later ones
 
@@ -177,10 +177,10 @@ Nothing here holds up the next cuts.
 - **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
   (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
   share. The cargo window has its own board in a later batch.
-- **The three other tabs of the terminal** (history, jobs, works) have their old rows, words and buttons in the new window. Only their heights
+- **Two tabs of the terminal** (history, jobs) have their old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
 - **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
-  or port. Until the works has its board, no row of the catalog says how many runs the hold covers nor where the product sells.
+  or port. The rows of the catalog say how many runs the hold covers and where the product sells, and leave the choice to the player.
   One card was a warning and no pick: raiders work Ahuna Flank and Urvara Reach, who they are, and that a raid can come when 3 or more
   units are out and their rigs carry 1 t of ore or more. In Unity only the typed `help field` says it now. Its place is at the site
   in the ground survey chart, before the player goes there, and no board has it yet: the slice of the open field (board 15c) takes it. The
@@ -577,3 +577,58 @@ The owner can overrule each.
 - **The sums in the line at the upper right** read `0/100 t` while nobody has said what the hold has.
 - **Not run against a real server:** the offer after `+helm/decouple`, a passenger in the ship of somebody else, a wreck on the line, a held clearance and the order of the two feeds at an arrival.
   Their frames are made by hand.
+
+## 14. The desk with a sidebar and the works (boards 9a, and 9b, 34 and 35 as plain tables) as it is built
+
+What it does is in [07](07-unity-client.md#the-works). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 9a-1 | `trade-works`, `works-rest`, `works-ten-runs`, `works-strip-two`, `works-quest-order`, `works-no-ship`, `works-booked` |
+| 9a-2 | `works-orders`, `works-orders-goods`, `works-orders-finished`, `works-orders-settling`, `works-orders-move-failed`, `works-orders-elsewhere`, `works-quest-supply`, `works-quest-collect` |
+| 9a-3 | `trade-works-quote`, `works-org`, `works-refused`, `works-asking`, `works-heavy-away` |
+| 9a-4 | `trade-refit`, `refit-cargo`, `refit-dray-p`, `refit-away` |
+| 9b, 34, 35 (tables until their own slice) | `trade-bay`, `trade-bay-workshop`, `bay-whole`, `bay-elsewhere`, `bay-none`, `trade-cores`, `cores-away`, `trade-operations`, `operations-notice`, `operations-drop`, `operations-terms`, `operations-declare`, `trade-posture`, `trade-captives` |
+| Without a board | `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
+| The parts alone | `kit-desk` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | Eleven sections | A twelfth, `Posture and captives` | They go to the Dossier with its own slice, and captives stand in no other window today |
+| All | A box with the server's replies at the foot | Gone | The log beside the window has every line, and a refusal stands under its row too |
+| All | `9 units of work` | `23 min (9.0 game hours)` | The player's own time first |
+| 9a-1 | `Deliver` in the band as an outline | Filled | It is the real act. An outline only leads somewhere. One amber button at most |
+| 9a-1 | `quote open` with a chevron | White and bold, without one | The row is open already, and a link would promise an act |
+| 9a-1, 9a-3 | The reasons over `Book` | Under it | As on the pages of the sailing plan. The button does not move |
+| 9a-1, 9a-3 | What the server has against an order under the title | On the card | Under the title it would move each row when a quote opens |
+| 9a-2 | A thin bar of progress in the row | Words: `about 25 min left (10.0 game hours)` | The server counts whole units of work and does not tell of each |
+| 9a-2 | A row of two lines | Three, with the fee on a line of its own | The fee that was fixed at the booking is on no board, and the player had it. About six orders show at 1600 by 900 |
+| 9a-2 | The price beside the button and on it | On the button, and the price of one in the text | The same sum stood there twice |
+| 9a-4 | Cards 285 high, `Confirm refit` | 320 high, `Confirm` | The sentence of the second press has its room from the start |
+| 35 | A list beside the details | One table whose row opens | Plain until its own slice |
+
+### What the player had at the works and finds elsewhere
+
+- **`Launch Mind`** is in the vehicle bay, on a pad alone. Before, it could be pressed from anywhere.
+- **`Ship Mind`** and **`Mind Bench`** are in the window of the minds, the seal with its box for an organization. **`Rigs & Cabs`** is in the World window.
+- **The corridor atlas, the world clock and the rules packs** are typed.
+- **A hull that is in no list** of the bay, an organization for which a player orders by rank, and a core or a ship of no list in a private offer are typed:
+  `+bay #77`, `+works/order ...=org:<name>`, `+core/offer`. The boxes for a typed name are choosers now.
+- **`Cancel`, `List it` and `Pay bill` on an order that a colleague booked** have no button. `+works/cancel` is typed.
+- **A quest that is ready in this room but not tracked** stands over the works only while the tracked one has nothing to say there, as over the Exchange. The Jobs tab and
+  the quick bar always have it.
+
+### Left
+
+- **The boards of the bay, the core shop and the operations** (9b, 34, 35), with the sections of the hull beside the work.
+- **Accounts and people in the terms of an operation** are typed still. They should be picked from a list.
+- **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, in which room the Co-op yard signs a
+  refit, and that a made good does not fit into the hold. The client works out the last one, has the yard and the room as constants that tests hold to the lane,
+  and says what it knows of the others.
+- **The web and the terminal** still say `A colleague booked it.` of an order that the yard agent of an organization booked with the money of its treasury. Here it reads
+  `Booked for Meridiani.`
+- **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character and an organization. Their frames are made by hand.

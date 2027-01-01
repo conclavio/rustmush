@@ -16,8 +16,8 @@ use smol_str::SmolStr;
 
 use crate::co9_house_hulls::{MARK, laid_up};
 use crate::driving_rig::{
-    Rig, board, cid, command, file_and_launch, land_all, load, open_site, pilot, prospector, run,
-    seed_pool, station_room, stocked, sweep, teleport, to_ic,
+    Rig, board, cid, command, file_and_launch, land_all, load, open_site, pilot, port_map,
+    prospector, run, seed_pool, station_room, stocked, sweep, teleport, to_ic,
 };
 use crate::hull_resale_ex2::{self, owner_of_her};
 use crate::in5_production::{fire_landing, mint, storefront};
@@ -528,6 +528,115 @@ fn a_passenger_reads_neither_the_hull_nor_her_bay() {
         if !reads {
             for frame in [&fleet, &industry] {
                 assert!(!frame.to_string().contains("Quiet Finch"), "{frame}");
+            }
+        }
+    }
+}
+
+/// **The organizations that a reader may order for** are those they act for by right, each with the
+/// answer that `+works/order <recipe>=org:<id>` gives and the fee that it holds. One who may only
+/// spend from a division of one acts for nobody, and has an empty list. The works' own house holds no
+/// fee, so its officer may order for it with an empty account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_facility_says_for_which_organizations_the_reader_may_order() {
+    use crate::pl5_escrow::{booked, buyer};
+    const STICKNEY: &str = "stickney_port";
+
+    let mut rig = stocked();
+    crate::in10_pools::settle(&mut rig, 40);
+    let [officer, purser] =
+        [("Officer", 1), ("Purser", 2)].map(|(who, n)| buyer(&mut rig, who, n).0);
+    let poor = pilot(&mut rig, "Poor", 3);
+    let exchange = station_room(&rig.tw, STICKNEY, "room.p08_exchange");
+    teleport(&mut rig.tw, poor, exchange);
+    for line in [
+        "@org/create Larkline".to_owned(),
+        "@org/scope create Larkline=division".to_owned(),
+        format!("@account/open #{}={}", poor.0, tacsim::CREDIT),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Permission denied"), "{line}: {out}");
+    }
+    let (larkline, division) = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let orgs = orgs.expect("the organizations").state();
+        let org = orgs.orgs().find(|org| org.name == "Larkline").expect("it");
+        let mut scopes = orgs.scopes_in(org.id);
+        let division = scopes.find(|s| s.name == "division").expect("one");
+        (org.id, division.id)
+    };
+    let yards = port_map(&rig.tw, STICKNEY).orgs[&cid("stickney_yards")].org;
+    let post = "economy.account.post";
+    for line in [
+        format!(
+            "@account/open org:Larkline/{}={}",
+            division.0,
+            tacsim::CREDIT
+        ),
+        format!("@org/grant #{}=Larkline {post}", officer.0),
+        format!("@org/grant #{}=Larkline {post}", poor.0),
+        format!("@org/grant #{}=#{yards} {post}", poor.0),
+        format!(
+            "@org/grant #{}=Larkline {post} scope=#{}",
+            purser.0, division.0
+        ),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Permission denied"), "{line}: {out}");
+    }
+    let account = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let mut accounts = economy.expect("the economy").snapshot().accounts();
+        let of_it = accounts.find(|a| a.scope == Some(division));
+        of_it.expect("the division's account").id
+    };
+    let may = |who| mush_economy::may_spend_from(rig.tw.world(), who, account);
+    assert!(may(purser), "the purser spends from the division");
+
+    let asked = |rig: &mut Rig, who: ObjId, section: &str| {
+        let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+        pull(rig, who, feed, json!({ "sections": [section] }))[section].clone()
+    };
+    let fee = |rig: &mut Rig, front: &str| {
+        asked(rig, officer, "facilities")[front]["booking_fee_minor"].clone()
+    };
+    let recipes = [("works", "metals"), ("yard", "dray")];
+    for (front, recipe) in recipes {
+        let customer = fee(&mut rig, front);
+        assert!(customer.as_i64() > Some(0), "{customer}");
+        // Who reads, and each organization in their list: whether they may order for it, and the fee.
+        for (who, listed) in [
+            (purser, vec![]),
+            (officer, vec![(larkline.0, Some(customer))]),
+            (poor, vec![(yards, Some(json!(0))), (larkline.0, None)]),
+        ] {
+            let facility = asked(&mut rig, who, "facilities")[front].clone();
+            let list = &facility["organizations"];
+            assert_eq!(list["total"], listed.len(), "{front}: {facility}");
+            let rows = list["rows"].as_array().expect("a list");
+            assert_eq!(rows.len(), listed.len(), "{facility}");
+            for (org, held) in listed {
+                let row = rows.iter().find(|row| row["organization_id"] == org);
+                let row = row.unwrap_or_else(|| panic!("no {org}: {facility}"));
+                assert!(row["organization_name"].is_string(), "{row}");
+                assert_eq!(row["may_order"], held.is_some(), "{row}");
+                assert_eq!(row["booking_fee_minor"], held.clone().unwrap_or_default());
+                assert_eq!(row["booking_fee_text"].is_null(), held.is_none(), "{row}");
+                let line = format!("+{front}/order {recipe}=org:{org}");
+                let said = run(&mut rig.tw, who, &line);
+                let Some(held) = held else {
+                    assert_eq!(row["order_blocked_text"], said.trim(), "{line}");
+                    continue;
+                };
+                assert_eq!(row["order_blocked_text"], Value::Null, "{row}");
+                let id = booked(&said);
+                crate::in10_pools::settle(&mut rig, 2);
+                let orders = asked(&mut rig, who, "orders");
+                let order = orders["rows"].as_array().expect("the orders").iter();
+                let order = order.clone().find(|order| order["id"] == id);
+                let order = order.unwrap_or_else(|| panic!("no {id}: {orders}"));
+                assert_eq!(order["booking_minor"], held, "{order}");
+                assert_eq!(order["beneficiary"]["id"], org, "{order}");
             }
         }
     }
@@ -1447,7 +1556,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 56] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 58] = [
     ("port.finance/credit/may_spend", TREASURY, SPENDS),
     ("port.finance/accounts/may_spend", TREASURY, SPENDS),
     ("port.finance/coop/can_buy_out", COOP, DESK),
@@ -1473,6 +1582,16 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 56] = [
         "port.industry/facilities/yard/may_order_for_operator",
         BALANCE,
         MOTHBALLS,
+    ),
+    (
+        "port.industry/facilities/works/organizations/may_order",
+        "tacsim/tests/domain_economy/port_feed_rules.rs",
+        HOUSES,
+    ),
+    (
+        "port.industry/facilities/yard/organizations/may_order",
+        "tacsim/tests/domain_economy/port_feed_rules.rs",
+        HOUSES,
     ),
     ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
     ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
@@ -1597,6 +1716,7 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 56] = [
     ("build/places/can_place", BUILDER, BUILD_GATES),
     ("panel.offers/offers/can_accept", MARKS, OFFERS),
 ];
+const HOUSES: &str = "a_facility_says_for_which_organizations_the_reader_may_order";
 const MARKS: &str = "tacsim/tests/domain_world/marks.rs";
 const OFFERS: &str = "what_is_offered_in_words_stands_as_data_until_it_is_taken";
 const COOP: &str = "tacsim/tests/domain_economy/coop.rs";
