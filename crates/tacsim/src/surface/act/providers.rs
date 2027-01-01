@@ -270,9 +270,21 @@ impl ActionProvider for SurfaceActProvider {
                 has_battery,
                 true,
             ));
+            let asked = record.as_ref().is_some_and(|record| {
+                let now = w.world_ic_now().at;
+                // Worked out only where it decides: past the shorter wait and inside the longer one.
+                record.idle_due(false).is_some_and(|due| due <= now)
+                    && record.idle_due(true).is_some_and(|due| due > now)
+                    && crate::surface::lode::words::is_asked(
+                        w,
+                        &crate::port::site_map::EngineReads(engine),
+                        record,
+                    )
+            });
             fixed_rigs.insert(
                 rig.tv.0.to_string(),
                 FixedRig {
+                    asked,
                     crew: rig.crew.clone(),
                     slot: rig.slot,
                     hull: rig.hull,
@@ -318,6 +330,8 @@ impl ActionProvider for SurfaceActProvider {
             fixed_rigs.insert(
                 rig.tv.0.to_string(),
                 FixedRig {
+                    // Off the helm only the plan's variants are offered, never the idle return.
+                    asked: false,
                     crew: rig.crew.clone(),
                     slot: rig.slot,
                     hull: rig.hull,
@@ -863,7 +877,8 @@ impl SurfaceActProvider {
                     },
                 )
             }
-            // The idle return: the recover's own plan, the idle condition checked on the record.
+            // The idle return: the recover's own plan, the idle condition checked on the record by the
+            // tick's rule (`tick::home_at`); whether the pilot is asked is the offer's to read.
             Some(ByWord::Idle) => {
                 let fixed = rig
                     .plans
@@ -877,7 +892,7 @@ impl SurfaceActProvider {
                         && record.run.is_none()
                         && record.queued.is_none()
                         && record.excursion.is_some()
-                        && record.idle_due().is_some_and(|due| due <= now)
+                        && record.idle_due(rig.asked).is_some_and(|due| due <= now)
                 });
                 if !idle {
                     return Err(port_error(

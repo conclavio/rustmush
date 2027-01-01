@@ -14,6 +14,7 @@ use crate::port::site_map::{SurfaceReads, drawn_of, family_param};
 use crate::port::tv;
 use crate::store::TacsimStore;
 use crate::surface::act::{Where, load_words, runs_on, site_of_domain, where_is, world_rigs};
+use crate::surface::address::Scheme;
 use crate::surface::chart::{self, SiteContext};
 use crate::surface::excursion::{
     ActResult, Mined, Outcome, RigRecord, RunEnd, TvRecState, site_cell,
@@ -265,16 +266,7 @@ pub(crate) fn ask(
     }
     let site = chart::site_context(w, &last.site).ok()?;
     let scheme = site.scheme();
-    let Where::Ground {
-        domain, x_cm, y_cm, ..
-    } = where_is(w, tv)
-    else {
-        return None;
-    };
-    if site_of_domain(w, domain).as_ref() != Some(&last.site) {
-        return None;
-    }
-    let (px, py) = scheme.pocket_of_cell(site_cell(x_cm, y_cm))?;
+    let (px, py) = stands_in(w, tv, &last.site, scheme)?;
     let drawn_of = |family| drawn_of(reads, &last.site, scheme, (px, py), family);
     let just = last
         .mined
@@ -354,6 +346,60 @@ pub(crate) fn ask(
         text,
         yes,
         open,
+    })
+}
+
+/// The pocket of `site` that `tv` stands in.
+fn stands_in(w: &World, tv: ObjId, site: &CanonicalId, scheme: Scheme) -> Option<(i64, i64)> {
+    let Where::Ground {
+        domain, x_cm, y_cm, ..
+    } = where_is(w, tv)
+    else {
+        return None;
+    };
+    if site_of_domain(w, domain).as_ref() != Some(site) {
+        return None;
+    }
+    scheme.pocket_of_cell(site_cell(x_cm, y_cm))
+}
+
+/// **Whether the pilot of this rig is asked whether to go deeper**, so that the rig waits for them as long
+/// as a player may be away. It is the question of [`ask`] while there is something to answer, whatever
+/// the rig did last: a scan or a sounding at the hole does not answer it. With the ground layer off
+/// (no key, for one), which lasts for the whole boot, nobody can be told the question, and the rig's
+/// notes alone say whether there was one ([`is_heard_here`]).
+pub(crate) fn is_asked(w: &World, reads: &dyn SurfaceReads, record: &RigRecord) -> bool {
+    // The cheap test first: everywhere else nothing is asked.
+    let Some(last) = record.last.as_ref().filter(|last| is_trial(w, &last.site)) else {
+        return false;
+    };
+    let lease = crate::port::yard::rig_lease(w, record.tv).filter(|lease| lease.live());
+    let Some(pilot) = lease
+        .map(|lease| lease.pilot)
+        .filter(|pilot| *pilot == last.operator)
+    else {
+        return false;
+    };
+    if chart::site_context(w, &last.site).is_err() {
+        return is_heard_here(w, reads, pilot, record.tv, &last.site);
+    }
+    ask(w, reads, pilot, record.tv, record).is_some_and(|ask| ask.open)
+}
+
+/// **Whether `tv` stands in a hole that it cored for `actor`, as deep as it left it**, by its notes and the
+/// hole's cursor, which need no key. The notes do not say which core was the last one of its hole, and
+/// that one asked nothing: the rig waits there too, since a rig sent home on a doubt cannot be called back.
+fn is_heard_here(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    tv: ObjId,
+    site: &CanonicalId,
+) -> bool {
+    let scheme = chart::site_scheme(w, site);
+    stands_in(w, tv, site, scheme).is_some_and(|pocket| {
+        let drawn = |family| drawn_of(reads, site, scheme, pocket, family);
+        heard_at(notes_on(w, tv, actor).into_iter(), pocket, None, &drawn).is_some()
     })
 }
 

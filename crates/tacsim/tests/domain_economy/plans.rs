@@ -3423,7 +3423,7 @@ fn sm11_an_idle_rig_comes_home_after_a_day() {
     println!("P11 pending: {queued:#?}");
     assert_eq!(queued.len(), 2, "{queued:?}");
     assert!(
-        queued[0].starts_with("Rig 1 stood a day idle on Ahuna Flank and came home into the Salt Moth's bay; it unloads its hopper next."),
+        queued[0].starts_with("Rig 1 stood idle on Ahuna Flank and came home into the Salt Moth's bay; it unloads its hopper next."),
         "{queued:?}"
     );
     assert!(queued[1].starts_with("Rig 1 unloads "), "{queued:?}");

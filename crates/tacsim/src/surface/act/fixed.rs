@@ -746,6 +746,10 @@ pub(super) struct FixedRig {
     pub(super) hull: ObjId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) battery_id: Option<CanonicalId>,
+    /// The rig stands past the shorter wait of the idle return, and a question is open for its pilot:
+    /// it stays out for the longer one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) asked: bool,
     pub(super) plans: BTreeMap<String, FixedPlan>,
 }
 

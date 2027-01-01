@@ -123,8 +123,8 @@ ports (`ic_return.rs`) are hangars. The mining sites (doc 20: "a vendor-less por
 2.56 km atlas region"; the Dray-P settles on its pad as `Berth::Docked`, and `+tv/launch` is legal
 only while it is settled) and doc 20 §17's field sites are port entries for the port map's sake
 and the field for the epoch's. So a vehicle's epoch is short — one excursion, from the launch to
-the recover, bounded by SM.11's idle return (`IDLE_PARK_IC_SECS`, 24 IC h) unless the rig is
-`Parked` and waits for staff (doc 20 §8) — and a drone's is bay to bay, while **a ship's epoch is
+the recover, bounded by SM.11's idle return (`IDLE_PARK_IC_SECS`, 24 IC h; 28 IC days while the
+drill's question at the trial site is open) unless the rig is `Parked` and waits for staff (doc 20 §8) — and a drone's is bay to bay, while **a ship's epoch is
 its whole passage between hangar ports**: one leg is under a day at the constant sky by doc 18 R3
 and up to about 65 h on the coasting law (doc 18 §3 Q(5), D-18-50), and a Belt voyage strings
 several legs and several sites into one epoch of IC weeks. A body with no port entry is the field
