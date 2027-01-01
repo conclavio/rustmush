@@ -862,6 +862,59 @@ fn a_restart_keeps_the_wait_and_the_switch_ends_it() {
     }
 }
 
+/// **Without the geology key the rig's notes say whether there was a question**: the rig that took the core
+/// keeps its 28 IC days at the hole. The same pilot's other rig beside it, which was never asked, comes home
+/// after a day, and so does a rig that drove off the hole or whose hole another pilot has drilled since.
+#[test]
+fn a_restart_without_the_key_keeps_only_a_wait_that_was_asked() {
+    for (case, days) in [("asked", 28), ("drove off", 1), ("drilled since", 1)] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 2);
+        let (tv, other) = (tvs[0], tvs[1]);
+        let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+        let truth = Truth::of(&rig.tw);
+        let all = picks(&mut rig.tw, AHUNA);
+        let at = asking(&all, &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if case == "drove off" {
+            let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+            let drive = format!("drive {},{}", far.stand.0, far.stand.1);
+            acted(&mut rig, pilot, tv, &drive);
+        }
+        if case == "drilled since" {
+            launched(&mut rig, rival, 1, rival_tvs[0]);
+            let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+            let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+            let _ = cycle(&mut rig, rival_tvs[0], rival);
+        }
+        acted(&mut rig, pilot, tv, "scan");
+        let since = rests_since(&mut rig, tv);
+        let mut beside = None;
+        if case == "asked" {
+            launched(&mut rig, pilot, 2, other);
+            let drive = format!("+tv/2 drive {},{} go", at.stand.0, at.stand.1);
+            let _ = act_go(&mut rig, pilot, &drive);
+            let _ = finish(&mut rig, other, pilot);
+            beside = Some(rests_since(&mut rig, other));
+        }
+        let _ = to_ic(&mut rig, since + DAY - 600);
+        rig.roster.keyless = true;
+        let mut rig = reboot(rig, &[pilot]);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"], Value::Null, "{case}: nobody can be told it");
+        if let Some(beside) = beside {
+            assert!(!home_by(&mut rig, tv, since + DAY), "{case}");
+            assert!(home_by(&mut rig, other, beside + DAY), "never asked");
+        }
+        assert!(
+            !home_by(&mut rig, tv, since + days * DAY - 300),
+            "{case}: early"
+        );
+        assert!(home_by(&mut rig, tv, since + days * DAY), "{case}: late");
+        no_refused_writes(&rig.tw);
+    }
+}
+
 /// **The last core of a hole asks nothing**: the rig comes home after a day, and after a scan too.
 #[test]
 fn a_rig_at_a_hole_that_is_done_waits_for_a_day() {

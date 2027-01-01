@@ -5761,6 +5761,11 @@ the question still stood. Now the idle return and the question go by one rule:
 - **`surface::tick::home_at`** is the one function that gives the instant. It asks
   `lode::words::is_asked`, which is the question that the map, `+tv/<n>` and the login show, while there
   is something to answer. Nothing new is stored.
+- **With the ground layer off** (no geology key, for one) the question cannot be read or told, for the whole
+  boot. The rig's stored notes then decide: 28 IC days for a rig that stands in a hole it cored for this
+  pilot, as deep as it left it, and an IC day for every other rig. The notes do not say which core was
+  the last one of its hole, so after a scan there the rig waits the 28 IC days too, though nothing was asked.
+- **The line of the return** (`tv::IDLE_HOME`) says "stood idle" for both waits; it said "a day" before.
 - **The tick** filters by the shorter wait, which the record gives, and works the question out at the
   visit. An open question is cached for an IC hour (`ASKED_WAIT_IC_SECS`), by the rig's act ordinal:
   one visit an IC hour for each such rig. The pilot's own act ends the cached wait at once. What
@@ -5770,4 +5775,4 @@ the question still stood. Now the idle return and the question go by one rule:
   (`FixedRig::asked`) between the two waits alone, and the prepare holds the record to it.
 
 Pinned in `mining_lode.rs` (a scan, a sounding, back from the bay, off the hole, another pilot's core and drill,
-a restart, the switch off, the last core, the refused start) and by the workspace's player-wait floors.
+a restart, one without the key, the switch off, the last core, the refused start) and by the workspace's player-wait floors.
