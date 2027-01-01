@@ -25,33 +25,14 @@ namespace TacSim.UI
             PutGroundFoot();
             PutGroundRight();
             PutGroundCards();
-            EndOldGround();
-        }
-
-        private bool _headsTheGround;
-
-        /// <summary>The header of the place stands on the ground too, once its part there has words for it.</summary>
-        internal void ShowPlaceOnGround(bool on)
-        {
-            _headsTheGround = on;
-            StandPlace();
         }
 
         /// <summary>The ground has come or gone: every other part that would say the same steps back or comes back.</summary>
         internal void ShowGround()
         {
-            EndOldGround();
             QuestJournal?.StandOnGround(IsOnGround);
             StepOldPartsBack();
             StandPlace();
-        }
-
-        /// <summary>Once all parts are there the older screen never comes back, not in the clean view either, where this one goes off.</summary>
-        internal void EndOldGround()
-        {
-            if (Overlays == null) return;
-            Overlays.IsGroundQuiet = Ground != null && Ground.Stands;
-            Overlays.RefreshSurfaceHud();
         }
 
         /// <summary>In each frame.</summary>

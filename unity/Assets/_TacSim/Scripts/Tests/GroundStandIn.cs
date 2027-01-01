@@ -1,4 +1,3 @@
-#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
 using System.Collections.Generic;
 using TacSim.UI;
@@ -8,8 +7,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// A part of the ground in place of one that is not there yet: a box with the name of its place, as high as a test says. For tests and pictures of the
-    /// frame alone. No player ever sees it, since the older screen stands while a part is missing.
+    /// A part of the ground in place of the real one: a box with the name of its place, as high as a test says. For the tests of the frame alone.
     /// </summary>
     internal sealed class GroundStandIn : ITacSimGroundCard, ITacSimGroundKeys
     {
@@ -36,17 +34,15 @@ namespace TacSim.Tests
             TacSimGroundPlace.GoesOn => TacSimGoesOnLine.WithSentence, TacSimGroundPlace.Drill => 0f, _ => 0f,
         };
 
-        /// <summary>Puts one into each place that has no part yet. With all of them there the ground stands.</summary>
-        /// <param name="all">Into each place that has a part too, for the tests of the frame alone.</param>
-        internal static Dictionary<TacSimGroundPlace, GroundStandIn> Fill(TacSimHudController hud, bool all = false)
+        /// <summary>Puts one into each place.</summary>
+        internal static Dictionary<TacSimGroundPlace, GroundStandIn> Fill(TacSimHudController hud)
         {
             var made = new Dictionary<TacSimGroundPlace, GroundStandIn>();
             foreach (TacSimGroundPlace where in Enum.GetValues(typeof(TacSimGroundPlace)))
-                if (all || hud.Ground.PartOf(where) == null)
-                {
-                    made[where] = new GroundStandIn(hud.Ground, where, UsualHeight(where));
-                    hud.Ground.Put(where, made[where]);
-                }
+            {
+                made[where] = new GroundStandIn(hud.Ground, where, UsualHeight(where));
+                hud.Ground.Put(where, made[where]);
+            }
             return made;
         }
 
@@ -87,4 +83,3 @@ namespace TacSim.Tests
         public string Words => Where.ToString();
     }
 }
-#endif

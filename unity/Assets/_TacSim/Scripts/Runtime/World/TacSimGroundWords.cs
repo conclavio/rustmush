@@ -141,7 +141,6 @@ namespace TacSim.World
         /// <summary>While the ship is cleared to leave, the ramp is up.</summary>
         internal static string Cleared(string ship, string port) =>
             $"{(string.IsNullOrEmpty(ship) ? "The ship" : $"The {ship}")} is cleared{(string.IsNullOrEmpty(port) ? string.Empty : $" for {port}")}; nothing leaves the bay.";
-        internal const string ShortensTheWait = "A scan or a sounding shortens that to ";
 
         internal const string RunHolds = "Mine, Drive, Dump the hopper and Bring the rig in wait while the run works. Stop the run ends it after this cycle, and the cycle keeps its ore.";
         internal const string CoreHolds = "Drive, Core and Bring the rig in wait until the core is up. Scan and Sound stay on.";

@@ -80,20 +80,10 @@ namespace TacSim.UI
         {
             if (rig == null) return new List<Row>();
             if (rig.Contents is { Count: > 0 } contents)
-                return contents.OrderByDescending(row => row.Worth).Select(row =>
-                {
-                    var (what, amount) = Split(row);
-                    return new Row(what, row.IsFind ? "find" : row.IsPrize ? "prize" : string.Empty, amount, row.Worth > 0 ? Credits(row.Worth) : string.Empty);
-                }).ToList();
+                return contents.OrderByDescending(row => row.Worth)
+                    .Select(row => new Row(row.Label, row.IsFind ? "find" : row.IsPrize ? "prize" : string.Empty, row.Amount, row.Worth > 0 ? Credits(row.Worth) : string.Empty)).ToList();
             // Which ore it is the server does not say then.
             return rig.HopperKg > 0 ? new List<Row> { new Row("ore", string.Empty, $"{TacSimGroundWords.Tonnes(rig.HopperKg.Value)} t", string.Empty) } : new List<Row>();
-        }
-
-        /// <summary>The amount stands in a column of its own. Of a good that this build does not know the unit, both stand together as they came.</summary>
-        private static (string What, string Amount) Split(TacSimHopperRow row)
-        {
-            string amount = TacSimReference.HasGood(row.Good) ? TacSimFeedWords.Amount(row.Quantity, TacSimReference.Text("goods", row.Good, "unit")) : string.Empty;
-            return amount.Length > 0 && row.Words.StartsWith(amount + " ", System.StringComparison.Ordinal) ? (row.Words.Substring(amount.Length + 1), amount) : (row.Words, string.Empty);
         }
 
         public bool Grows => false;

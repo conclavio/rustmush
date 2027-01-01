@@ -216,24 +216,22 @@ namespace TacSim.World
         /// <summary>An ended plan is no state: it stays on the rig until the next one, so it stands under whatever the rig does then.</summary>
         private void Ends(TacSimSiteView.Rig row) => EndedPlan = row?.Plan?.HasEnded == true ? row.Plan.Text : null;
 
-        /// <summary>When the rig comes home by itself. A question that is open holds it for longer, and the next scan or sounding ends that.</summary>
+        /// <summary>When the rig comes home by itself. A question that is open holds it for longer, whatever else the rig does there.</summary>
         /// <param name="isShort">Without how long that is, for a place that has one line for both.</param>
         internal static IEnumerable<Line> HomeLines(TacSimGroundWords.RigNow rig, double? nowIc, long nowUtc, bool isShort = false)
         {
             if (TacSimIcRate.IsStopped) yield break;
             string hour = TacSimGroundWords.Hour(rig.HomeIc, nowIc, nowUtc);
-            string day = TacSimGroundWords.Span(TacSimGroundWords.IdleIcSecs);
             if (hour == null)
             {
                 // An older server does not say it, and at the trial site the rule depends on the last core.
-                if (rig.Row?.TellsHome != true && !rig.IsTrial) yield return new Line($"With no order the rig comes home by itself after {day}.");
+                if (rig.Row?.TellsHome != true && !rig.IsTrial) yield return new Line($"With no order the rig comes home by itself after {TacSimGroundWords.Span(TacSimGroundWords.IdleIcSecs)}.");
                 yield break;
             }
             double left = rig.HomeIc.Value - nowIc.Value;
             if (left <= 0.0) yield return new Line("With no order the rig comes home by itself now.");
             else if (rig.Ask == null) yield return new Line($"With no order the rig comes home by itself in {TacSimGroundWords.Span(left)}, at {hour}.");
             else yield return new Line(isShort ? $"It waits until {hour}." : $"It waits for your answer until {hour}, for {TacSimGroundWords.Span(left)}.");
-            if (rig.Ask != null && left > TacSimGroundWords.IdleIcSecs) yield return new Line($"{TacSimGroundWords.ShortensTheWait}{day}.");
         }
     }
 }

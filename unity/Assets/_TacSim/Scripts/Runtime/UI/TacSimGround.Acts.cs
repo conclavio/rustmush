@@ -14,7 +14,7 @@ namespace TacSim.UI
     internal sealed partial class TacSimGround
     {
         internal const string ScanId = "rig:scan", SoundId = "rig:sound", QuietId = "rig:sound-quiet", MineId = "rig:mine", DeeperId = "rig:deeper", LeaveId = "rig:leave", AskId = "rig:ask", ClaimsId = "rig:claims",
-            UnloadId = "rig:unload", HomeId = "rig:recover", LaunchId = "rig:launch", DriveId = "rig:drive:", PostureId = "rig:posture", PickId = "rig:pick:", CameraId = "rig:camera", BackId = "rig:back", CloseId = "rig:close", FilePlanId = "plan:file";
+            UnloadId = "rig:unload", HomeId = "rig:recover", LaunchId = "rig:launch", DriveId = "rig:drive:", PostureId = "rig:posture", PickId = "rig:pick:", CameraId = "rig:camera", BackId = "rig:back", CloseId = "rig:close", FilePlanId = "plan:file", StepButtonId = "quest:step";
 
         /// <summary>One desk for every act of the screen.</summary>
         internal TacSimKitDesk Acts { get; }
@@ -43,8 +43,14 @@ namespace TacSim.UI
         internal void HearStatus(int slot)
         {
             if (slot != Slot) return;
-            foreach (string id in new[] { ScanId, SoundId, QuietId, MineId, DeeperId, UnloadId, HomeId, LaunchId, TacSimGroundState.StopAct, TacSimGroundState.DumpAct, TacSimGroundState.ClearAct }) Acts.WasRead(id);
+            foreach (string id in new[] { ScanId, SoundId, QuietId, MineId, DeeperId, UnloadId, HomeId, LaunchId, TacSimGroundState.StopAct, TacSimGroundState.DumpAct, TacSimGroundState.ClearAct, FilePlanId, TowId, ReleaseId, LoadId, StepButtonId }) Acts.WasRead(id);
             foreach (var row in Site?.Rows ?? Array.Empty<TacSimSiteView.Row>()) Acts.WasRead(DriveId + row.Target);
+            foreach (var thing in Site?.OnGround ?? Array.Empty<TacSimSiteView.Thing>())
+                if (thing.Number is { } number)
+                {
+                    Acts.WasRead($"{PickUpId}{number}");
+                    Acts.WasRead($"{ScrapId}{number}");
+                }
             Touch();
         }
 
@@ -60,6 +66,9 @@ namespace TacSim.UI
 
         /// <summary>Without any map the client does not know what it would order.</summary>
         internal string WhyBlind => Site != null ? null : string.IsNullOrEmpty(Refused) ? TacSimGroundState.AskingForMap : Refused;
+
+        /// <summary>Why the picked rig cannot drive to a place that the player points at, on the map or on the ground, or null. What the rig does now is asked by the gate of every order.</summary>
+        internal string WhyNoDrive => First(WhyBlind, WhyAway, WhyTheRampIsUp);
 
         private static string First(params string[] reasons) => reasons.FirstOrDefault(reason => !string.IsNullOrEmpty(reason));
 
@@ -218,7 +227,8 @@ namespace TacSim.UI
                     case TacSimPadStep.Recover: return HomeId;
                     case TacSimPadStep.Mine: return RigNow(Slot).Ask == null && Ore != null && Ore == QuestFamily ? MineId : null;
                     case TacSimPadStep.Drive:
-                        return IsOfAnotherPick ? null : Site?.Rows.Where(row => !row.IsHere && !row.IsWorkedOut && Tv($"drive {row.Target} go") == step.Command).Select(row => DriveId + row.Target).FirstOrDefault();
+                        // The form of a plan covers the rows.
+                        return IsOfAnotherPick || Plans ? null : Site?.Rows.Where(row => !row.IsHere && !row.IsWorkedOut && Tv($"drive {row.Target} go") == step.Command).Select(row => DriveId + row.Target).FirstOrDefault();
                     default: return null;
                 }
             }
@@ -233,7 +243,7 @@ namespace TacSim.UI
             {
                 if (!(Step is { } step) || StepId != null) return null;
                 string why = Board?.Refuses(step.Command)?.Line is { } line ? line + "." : Board?.FieldRefuses(step.Command)?.Line;
-                return new TacSimAct { Id = "quest:step", Label = step.Said, Command = why == null ? step.Command : null, Reason = why, GoesOnce = true, Kind = TacSimKitKind.Quest, IsOfQuest = true };
+                return new TacSimAct { Id = StepButtonId, Label = step.Said, Command = why == null ? step.Command : null, Reason = why, GoesOnce = true, Kind = TacSimKitKind.Quest, IsOfQuest = true };
             }
         }
     }

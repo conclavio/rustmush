@@ -12,9 +12,8 @@ namespace TacSim.Tests
     {
         private static ScreenPicture[] GroundPictures() => new[]
         {
-            new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
             // The step is to sound the best field of carbon, which is a pocket here.
-            Rig("rig-map-near", "at M165", stage => JsonNode.Parse(ScreenStage.Fixture("site/ground_site.json")["rest"].ToJson().Replace("metals", "carbon")), also: stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 1))),
+            Rig("quarry-site", "at M165", _ => CarbonHere(), also: stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 1))),
             Rig("rig-map-whole", "500 m", Ordinary("rest"), also: stage => Claimed(stage.Server.Frames["site.map"]), then: LooksAtTheWholeSite),
             Rig("rig-map-wide", "500 m", stage => Of512("drive"), stage => Of512("site"), then: LooksAtTheWholeSite),
             // The pointer is on a row of the readings, so the foot has its words.
@@ -30,12 +29,19 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "ground-raiders", At = "ground", Words = "Raiders: Skulk Syndicate, led by Varga Teodor", Go = Ways(Named("Nav_Map"), Pick("ahuna"), OnePress(TacSimChartActs.GroundId)) },
         };
 
-        private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.AroundTheRig("site/site_map.json"));
+        /// <summary>The same readings, as if they were of carbon.</summary>
+        private static JsonNode CarbonHere()
+        {
+            var rest = ScreenStage.Fixture("site/ground_site.json")["rest"];
+            var frame = JsonNode.Parse(rest.ToJson().Replace("metals", "carbon"));
+            frame["site"]["families"] = rest["site"]["families"].Clone();
+            return frame;
+        }
 
         private static JsonNode Of512(string view) => RecordedPortServer.InRepository($"unity/Assets/_TacSim/Scripts/Tests/Fixtures~/site_map_512_{view}.json");
         private static Func<ScreenStage, JsonNode> Ordinary(string name) => stage => ScreenStage.Fixture("site/ground_site.json")[name];
 
-        /// <summary>The screen of a rig, with this map around it. The places whose parts are not built yet have a box with their name.</summary>
+        /// <summary>The screen of a rig, with this map around it.</summary>
         private static ScreenPicture Rig(string id, string words, Func<ScreenStage, JsonNode> near, Func<ScreenStage, JsonNode> whole = null, Action<ScreenStage> also = null, Action<ScreenStage> then = null) => new ScreenPicture
         {
             Id = id, Room = "bridge", At = "PlanetarySurface", Words = words,
@@ -53,7 +59,6 @@ namespace TacSim.Tests
         private static void Opens(ScreenStage stage)
         {
             InTheBayOfThePad(stage);
-            GroundStandIn.Fill(stage.Hud);
             // The mouse of this computer is no part of the picture.
             stage.Hud.SurfaceStage.HasNoPointer = true;
             OpensTheGround(stage);

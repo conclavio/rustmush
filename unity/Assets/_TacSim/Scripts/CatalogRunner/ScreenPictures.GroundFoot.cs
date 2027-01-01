@@ -5,7 +5,7 @@ using TacSim.Net;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pictures of the foot of the ground: slots, line and the card of the drill. Boxes stand in for the parts of the screen that are not there yet.</summary>
+    /// <summary>The pictures of the foot of the ground: slots, line and the card of the drill.</summary>
     internal static partial class ScreenPictures
     {
         private static ScreenPicture[] GroundFootPictures() => new[]
@@ -52,13 +52,13 @@ namespace TacSim.Tests
                 stage.Hud.Ground.Acts.Press(stage.Hud.Ground.Deeper);
                 stage.Tell("sys", JsonNode.Parse(@"[{ ""text"": ""That hole has changed; look again."", ""tag"": ""error"" }]"));
             }),
-            new ScreenPicture { Id = "rig-line", Room = "underWay", At = "PlanetarySurface", Words = "Rig 2: Unloading into the hold", Before = OnThePad(), Go = Ways(FootAlone, stage =>
+            new ScreenPicture { Id = "rig-line", Room = "underWay", At = "PlanetarySurface", Words = "Rig 2: Unloading into the hold", Before = OnThePad(), Go = Ways(stage =>
             {
                 var map = ScreenStage.Fixture("site/ground_site.json")["run"];
                 Works(map["site"]["rigs"][1], "unload", 7_878, 8_478);
                 Look(stage, map, 8_200);
             }) },
-            new ScreenPicture { Id = "rig-line-lost", Room = "underWay", At = "PlanetarySurface", Words = "No connection", Before = OnThePad(), Go = Ways(FootAlone, stage =>
+            new ScreenPicture { Id = "rig-line-lost", Room = "underWay", At = "PlanetarySurface", Words = "No connection", Before = OnThePad(), Go = Ways(stage =>
             {
                 Look(stage, ScreenStage.Fixture("site/ground_site.json")["run"], 8_200);
                 stage.Hud.BindWsClient(stage.Server.Client);
@@ -78,22 +78,21 @@ namespace TacSim.Tests
             stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 2) }, null, QuestFrames.TourUpTo(4));
         };
 
-        /// <summary>The parts of the other lanes are boxes with their names. The join takes this out.</summary>
-        private static void FootAlone(ScreenStage stage) => GroundStandIn.Fill(stage.Hud);
-
         private static void Look(ScreenStage stage, JsonNode map, long nowIc)
         {
             map["site"]["clock"] = JsonNode.Parse($@"{{ ""now_ic"": {nowIc}, ""rate"": 24 }}");
             // The same again when the client asks anew.
             stage.OnSite(map, ScreenStage.Fixture("site/ground_site.json")["whole"]);
             stage.Push("site.map", map);
-            stage.Server.Client.PumpMainThread();
             Follow(stage);
         }
 
         /// <summary>What the engine does in each frame.</summary>
         private static void Follow(ScreenStage stage)
         {
+            // The mouse of this computer is no part of the picture.
+            stage.Hud.SurfaceStage.HasNoPointer = true;
+            stage.Server.Client.PumpMainThread();
             ScreenStage.AMoment();
             stage.Game.SyncMmorpgHudFramesForTests();
             stage.Hud.LayOutChat();
@@ -102,14 +101,13 @@ namespace TacSim.Tests
 
         private static ScreenPicture Foot(string id, Action<JsonNode> change, string words, Action<ScreenStage> then = null) => new ScreenPicture
         {
-            Id = id, Room = "underWay", At = "PlanetarySurface", Words = words, Before = OnThePad(), Go = Ways(FootAlone, stage =>
+            Id = id, Room = "underWay", At = "PlanetarySurface", Words = words, Before = OnThePad(), Go = Ways(stage =>
             {
                 var map = ScreenStage.Fixture("site/ground_trial.json")["ask"];
                 change(map["site"]["rigs"][0]);
                 Look(stage, map, 9_984);
                 if (then == null) return;
                 then(stage);
-                stage.Server.Client.PumpMainThread();
                 Follow(stage);
             }),
         };

@@ -75,7 +75,7 @@ namespace TacSim.UI
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
-            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip", "SurfaceRoverActions",
+            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip",
             TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
         };
 
@@ -93,12 +93,12 @@ namespace TacSim.UI
         private static readonly string[] CardNames =
         {
             "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
-            "QuarryCard", "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+            "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
             TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
         };
 
         /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>
-        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "QuarryCard", "DockingHud" };
+        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "DockingHud" };
 
         internal static readonly string[] MiddleNames =
         {

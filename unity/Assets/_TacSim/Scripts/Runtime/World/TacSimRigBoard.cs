@@ -121,10 +121,6 @@ namespace TacSim.World
             public bool UnloadsNext;
             /// <summary>What it did last, once that has ended.</summary>
             public string LastAct = string.Empty;
-            /// <summary>What is in its hopper, or null while nobody has said. Only the map says it.</summary>
-            public IReadOnlyList<TacSimHopperRow> Contents;
-            /// <summary>What all of that brings, in credits.</summary>
-            public long HopperWorth;
             /// <summary>Null when it asks nothing.</summary>
             public TacSimCoreAsk Ask;
             public TacSimCoreFind Find;
@@ -331,13 +327,11 @@ namespace TacSim.World
             if (!_heardOf.Add(key) && isNew) OnTreasure?.Invoke(of.Find.Title);
             // A `tv.status` does not say what is in the hopper, and what is known of that stays.
             if (!isMap) return;
-            of.Contents = TacSimHopperRow.Read(rig["contents"]);
-            of.HopperWorth = rig.Long("hopper_worth_cr", 0);
-            if (of.Contents == null) return;
+            if (!(TacSimHopperRow.Read(rig["contents"]) is { } contents)) return;
             if (_hadAboard.TryGetValue(key, out var had) && of.Find == null)
-                foreach (var row in of.Contents.Where(row => row.IsPrize && row.Quantity > had.Where(was => was.Good == row.Good).Sum(was => was.Quantity)))
-                    OnTreasure?.Invoke(row.Words.ToUpperInvariant());
-            _hadAboard[key] = of.Contents;
+                foreach (var row in contents.Where(row => row.IsPrize && row.Quantity > had.Where(was => was.Good == row.Good).Sum(was => was.Quantity)))
+                    OnTreasure?.Invoke($"{row.Amount} {row.Label}".ToUpperInvariant());
+            _hadAboard[key] = contents;
         }
 
         private bool IsHere(string hull) => hull.Length == 0 || _hull.Length == 0 || hull == _hull;

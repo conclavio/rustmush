@@ -12,7 +12,6 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimRigPlan
     {
-        internal const string FileId = "plan:file";
         /// <summary>Names of pockets and blocks in one plan, and how long it works, by the rule of the server (`surface/plan.rs`).</summary>
         internal const int Most = 16;
         internal const int MostHours = 288;

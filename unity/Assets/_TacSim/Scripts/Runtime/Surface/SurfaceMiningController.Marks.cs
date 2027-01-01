@@ -14,9 +14,7 @@ namespace TacSim.Surface
         private void RebuildLiveReadingsMarkers(List<JsonNode> readings)
         {
             _lastReadings = readings;
-            _oreBeacons.Clear();
             _labels.Clear();
-            QuestMatchedBeaconCount = 0;
             if (_markersRoot == null || TerrainGrid == null) return;
             for (int i = _markersRoot.childCount - 1; i >= 0; i--)
             {
@@ -39,22 +37,35 @@ namespace TacSim.Surface
                     continue;
                 // The line of the server ends in the way from the ship. A driver goes by the way from the rig, which the lists add.
                 string txt = r.Str("text", r.Str("line", "Ore Reading"));
-                string grade = r.Str("grade", string.Empty);
-                if (!ReadingPassesFilter(r, ReadingFilterMode))
-                    continue;
-                var echo = TacSimEcho.Read(r);
-                bool isRich = string.Equals(grade, "rich", StringComparison.Ordinal);
-                bool isQuest = IsQuestMatchingReading(r);
-                if (isQuest) QuestMatchedBeaconCount++;
-                Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 2.2f);
-                _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest, echo));
                 var row = Ground.Site?.RowOf(r.Str("target", string.Empty));
                 SpawnReadingMark(siteCx, siteCy, row == null ? txt : $"{row.Target} {row.Words}", row != null ? TacSimGroundMarks.Of(row) : new TacSimGroundMark(TacSimGroundSign.Pocket), row != null && row.Target == _stepTarget, row?.IsHere == true);
                 spawned++;
             }
         }
 
-        private void RebuildOtherRigsVisuals(List<JsonNode> others)
+        /// <summary>A thin ring on the ground where the pointer is: a press there drives to it.</summary>
+        private Transform BuildPointerRing()
+        {
+            const int corners = 32;
+            const float radius = 1.7f;
+            var ring = new GameObject("SurfaceHoverDriveCursor");
+            ring.transform.SetParent(transform, false);
+            ring.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var line = ring.AddComponent<LineRenderer>();
+            (line.useWorldSpace, line.loop, line.alignment) = (false, true, LineAlignment.TransformZ);
+            line.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("SurfaceHoverCursorMat", new Color(TacSimPalette.Text.r, TacSimPalette.Text.g, TacSimPalette.Text.b, 0.45f));
+            line.startWidth = line.endWidth = 0.22f;
+            line.positionCount = corners;
+            for (int at = 0; at < corners; at++)
+            {
+                float angle = at * 2f * Mathf.PI / corners;
+                line.SetPosition(at, new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f));
+            }
+            return ring.transform;
+        }
+
+        /// <param name="own">The rigs of the player. The picked one is there already, as the one that drives.</param>
+        private void RebuildOtherRigsVisuals(List<JsonNode> others, List<JsonNode> own)
         {
             NameRig(ActiveRoverRig, $"Rig {AddressedRigSlot}");
             if (_otherRigsRoot == null || TerrainGrid == null) return;
@@ -64,6 +75,10 @@ namespace TacSim.Surface
                 if (Application.isPlaying) Destroy(ch);
                 else DestroyImmediate(ch);
             }
+
+            foreach (var rig in own ?? new List<JsonNode>())
+                if (rig.Int("slot") != AddressedRigSlot && rig["cell"].AsArray() is { Count: >= 2 } at && TerrainGrid.IsSiteCellInWindow(at[0].AsInt(), at[1].AsInt()))
+                    NameRig(TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, _otherRigsRoot, $"Rig {rig.Int("slot")}", SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(at[0].AsInt(), at[1].AsInt(), 0f), 90f, isEscort: true), $"Rig {rig.Int("slot")}");
 
             if (others == null) return;
             const int MaxOtherRigs = 32;

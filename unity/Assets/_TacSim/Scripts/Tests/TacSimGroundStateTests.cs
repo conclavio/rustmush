@@ -232,15 +232,13 @@ namespace TacSim.Tests
             StringAssert.Contains(" metals (", Of(frame).Title);
         }
 
-        /// <summary>The wait at an open question, and that a scan shortens it, stand there before the press.</summary>
+        /// <summary>The rig waits as long as the question is open, whatever else it does there, so the card has the hour and no warning.</summary>
         [Test]
-        public void ARigThatAsks_SaysHowLongItWaits_AndWhatShortensIt()
+        public void ARigThatAsks_SaysHowLongItWaits_AndThatNothingShortensIt()
         {
             var ask = Of(TacSimGroundFrames.Trial("ask"), now: 2_429_104 - 28 * 86_400);
-            Assert.AreEqual((TacSimGroundKind.OnReading, "On the ground\nAt N241, strong metallic · drilled to 5 t\nIt waits for your answer until 09:00 (16:00 UTC) tomorrow, for 28 h (28 game days).\nA scan or a sounding shortens that to 1 h (1 game day)."), (ask.Kind, All(ask)));
+            Assert.AreEqual((TacSimGroundKind.OnReading, "On the ground\nAt N241, strong metallic · drilled to 5 t\nIt waits for your answer until 09:00 (16:00 UTC) tomorrow, for 28 h (28 game days)."), (ask.Kind, All(ask)));
             CollectionAssert.IsEmpty(ask.Ores);
-            // After the scan it is that hour already.
-            StringAssert.DoesNotContain("shortens", All(Of(TacSimGroundFrames.Trial("ask"), now: 2_429_104 - 86_400)));
         }
 
         [Test]

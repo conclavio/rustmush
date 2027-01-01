@@ -111,7 +111,6 @@ namespace TacSim.Tests
         [TestCase("trade-exchange", true)]
         [TestCase("space-bridge", false)]
         [TestCase("space-docking", false)]
-        [TestCase("quarry-site", false)]
         [TestCase("cockpit-seat", false)]
         [TestCase("replay-match", false)]
         public void TheHeaderAndTheDeckAreForTheWalk_AndTheStripTheFrameAndTheMinimapForTheRest(string id, bool walks) => With(id, stage =>

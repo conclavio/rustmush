@@ -199,7 +199,7 @@ namespace TacSim.UI
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             QuestJournal?.FollowFeeds(feeds);
-            if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
+            RigProgress?.FollowField(feeds);
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             // The runs of the Exchange go behind the filed plan too.
@@ -1581,8 +1581,6 @@ namespace TacSim.UI
             bool fired = false;
             if (IsOnGround)
                 fired = Ground.Press(slotIndex + 1);
-            else if (Overlays != null && Overlays.IsSurfaceActionBarActive)
-                fired = Overlays.TriggerSurfaceActionSlot(slotIndex);
             else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
                 fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);
             else if (Overlays != null && Overlays.IsArenaActionBarActive)

@@ -25,9 +25,6 @@ namespace TacSim.UI
     public sealed partial class TacSimMissionOverlays : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
-        public event Action OnExitSurfaceExcursionRequested;
-        public event Action OnOpenGroundChartRequested;
-        public event Action OnClaimsRequested;
         public event Action<string> OnArenaCockpitVerbRequested;
         public event Action<string> OnPrefillChatRequested;
         public event Action<string> OnSimReceiptCopied;
@@ -46,7 +43,6 @@ namespace TacSim.UI
         /// <summary>Takes in what the feeds have brought.</summary>
         public void ReadFeeds()
         {
-            ReadRigs();
             RefreshSimHistory();
         }
         /// <summary>The second press of every button on these bars that spends or ends something.</summary>
@@ -243,30 +239,12 @@ namespace TacSim.UI
 
         public void BindQuestJournal(TacSimQuestJournal journal)
         {
-            if (_questJournal != null)
-            {
-                _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-            }
             _questJournal = journal;
-            if (_questJournal != null)
-            {
-                _questJournal.OnQuestsPanelUpdated += RefreshSurfaceHud;
-            }
-            RefreshSurfaceHud();
         }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
-            if (_tradeState != null)
-            {
-                _tradeState.OnStateChanged -= RefreshSurfaceHud;
-            }
             _tradeState = trade;
-            if (_tradeState != null)
-            {
-                _tradeState.OnStateChanged += RefreshSurfaceHud;
-            }
-            RefreshSurfaceHud();
         }
 
         // Slice 2: Orbital Ops Bar (Mining + Space Tactical) & Doc 49 (`CC.9`) Fire-Control Card
@@ -1422,12 +1400,9 @@ namespace TacSim.UI
         public string GetOverlayActionSlotLabel(string context, int slotIndex)
         {
             List<string> labels = context == "Space Helm" ? _spaceHelmSlotLabels
-                : context == "Surface Rig" ? _surfaceSlotLabels
                 : context == "Ground Combat" ? _arenaSlotLabels
                 : null;
             if (labels == null || slotIndex < 0 || slotIndex >= labels.Count) return string.Empty;
-            if (context == "Surface Rig" && slotIndex == 6 && IsSurfaceReturnPortButtonVisible && _surfReturnPortBtnLbl != null)
-                return _surfReturnPortBtnLbl.text ?? string.Empty;
             return labels[slotIndex] ?? string.Empty;
         }
 
@@ -2100,8 +2075,6 @@ namespace TacSim.UI
         public void BuildOverlays(Transform gameplayHudRoot, Font sharedFont)
         {
             _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
-            _familyBtnImages.Clear();
-            _familyBtnLabels.Clear();
             _teamBtnImages.Clear();
             _unitBtnImages.Clear();
             _aiFillBtnImages.Clear();
@@ -2120,9 +2093,6 @@ namespace TacSim.UI
             _spaceHelmSlotActions.Clear();
             _spaceHelmSlotLabels.Clear();
             _spaceHelmSlotChrome.Clear();
-            _surfaceSlotActions.Clear();
-            _surfaceSlotLabels.Clear();
-            _surfaceSlotChrome.Clear();
             _arenaSlotActions.Clear();
             _arenaSlotLabels.Clear();
             _arenaSlotChrome.Clear();
@@ -2133,10 +2103,7 @@ namespace TacSim.UI
             BuildSlice2OrbitalOpsBar(gameplayHudRoot);
             BuildSpaceFireControlCard(gameplayHudRoot);
 
-            // 2. Slice 3 Planetary Surface & Quarry HUD (shown when live rover excursion is active)
-            BuildSlice3SurfaceHud(gameplayHudRoot);
-
-            // 3. Diegetic OOC Simulator Selector Console GUI & Pooled 3D Cockpit HUD
+            // 2. Diegetic OOC Simulator Selector Console GUI & Pooled 3D Cockpit HUD
             BuildArenaLobbyModal(gameplayHudRoot);
             BuildArenaBattleCockpitHud(gameplayHudRoot);
         }
@@ -2146,7 +2113,6 @@ namespace TacSim.UI
             OocArenaController arena,
             SpaceFlightController space = null)
         {
-            if (_surface != null) _surface.OnSurfaceTelemetryChanged -= RefreshSurfaceHud;
             if (_arena != null) _arena.OnArenaStateUpdated -= RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged -= RefreshSpaceFireCard;
 
@@ -2154,29 +2120,18 @@ namespace TacSim.UI
             _arena = arena;
             _space = space;
 
-            if (_surface != null) _surface.OnSurfaceTelemetryChanged += RefreshSurfaceHud;
             if (_arena != null) _arena.OnArenaStateUpdated += RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged += RefreshSpaceFireCard;
 
             RefreshLobbySelectionHighlights();
-            RefreshSurfaceHud();
             RefreshArenaHud();
             RefreshSpaceFireCard();
         }
 
         private void OnDestroy()
         {
-            if (_surface != null) _surface.OnSurfaceTelemetryChanged -= RefreshSurfaceHud;
             if (_arena != null) _arena.OnArenaStateUpdated -= RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged -= RefreshSpaceFireCard;
-            if (_questJournal != null)
-            {
-                _questJournal.OnQuestsPanelUpdated -= RefreshSurfaceHud;
-            }
-            if (_tradeState != null)
-            {
-                _tradeState.OnStateChanged -= RefreshSurfaceHud;
-            }
             _surface = null;
             _arena = null;
             _space = null;
@@ -2209,12 +2164,7 @@ namespace TacSim.UI
             _dismissedDebriefNoMatch = false;
             _lastDebriefCopyMatchId = 0;
             LastCopiedDebriefSummary = string.Empty;
-            _surfReturnPortId = string.Empty;
-            _rigsRead = null;
-            RefreshSurfacePostureLabel();
-            HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
-            if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
             IsSpaceLockInPdcRangeSnapshot = false;
@@ -2255,7 +2205,6 @@ namespace TacSim.UI
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
             if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
             if (_spaceFireCard != null) _spaceFireCard.SetActive(false);
-            if (_surfaceHudRoot != null) _surfaceHudRoot.SetActive(false);
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             if (_arenaBattleHudRoot != null) _arenaBattleHudRoot.SetActive(false);
             if (_detachmentBar != null) _detachmentBar.SetActive(false);
@@ -9316,7 +9265,6 @@ namespace TacSim.UI
         private List<OverlaySlotChrome> ResolveSlotChromeList(string context)
         {
             if (context == "Space Helm") return _spaceHelmSlotChrome;
-            if (context == "Surface Rig") return _surfaceSlotChrome;
             if (context == "Ground Combat") return _arenaSlotChrome;
             return null;
         }
@@ -9396,8 +9344,6 @@ namespace TacSim.UI
 
             if (ReferenceEquals(slotActions, _spaceHelmSlotActions))
                 _spaceHelmSlotChrome.Add(chrome);
-            else if (ReferenceEquals(slotActions, _surfaceSlotActions))
-                _surfaceSlotChrome.Add(chrome);
             else if (ReferenceEquals(slotActions, _arenaSlotActions))
                 _arenaSlotChrome.Add(chrome);
 

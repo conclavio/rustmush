@@ -374,6 +374,7 @@ namespace TacSim.Core
                 if (!TradeState.Rigs.NoneAboard)
                     groups.Pairs.Add(Hud.UnlessTheRigIsBusy(Does("bay:launch", "Launch down the stern ramp", () => GivePanelCommand("surface:launch")), order));
                 var inBay = TradeState.Rigs.IsKnown ? TradeState.Rigs.Rigs.Where(rig => rig.InBay && rig.Slot >= 1 && rig.Slot <= 4).Select(rig => rig.Slot).ToList() : null;
+                if (TradeState.Rigs.AnyOnSite && TradeState.SiteOfShip.Length > 0) groups.Pairs.Add(Does("bay:show_rig", "Show the rig", () => ExecutePlayerCommand(TacSimGround.ShowRig)));
                 if (inBay == null || inBay.Count > 0) groups.Mind = new TacSimMindLaunch { Slots = inBay, UnlessBusy = (act, rigOrder) => Hud.UnlessTheRigIsBusy(act, rigOrder) };
             }
             else if (TradeState == null || !TradeState.IsAwayOrCleared)

@@ -114,7 +114,7 @@ namespace TacSim.UI
             float wide = act == null ? 0f : _step.WidthFor(act);
             _step.Show(act, wide);
             if (act != null) _step.Root.anchoredPosition = new Vector2(Side, -StepTop);
-            string beside = act == null ? string.Empty : string.Join(". ", new[] { act.Local == null ? ForAnother() : null, _step.Line }.Where(words => !string.IsNullOrEmpty(words)));
+            string beside = act == null ? string.Empty : string.Join(". ", new[] { act.Local == null ? ForAnother() : null, _ground.IsSaidOnTheLine(act.Reason) ? null : _step.Line }.Where(words => !string.IsNullOrEmpty(words)));
             TacSimKitWords.Switch(_beside, beside.Length > 0);
             if (act == null) return _high;
             float words = 0f, left = Side + wide + Gap, room = width - Side - left;

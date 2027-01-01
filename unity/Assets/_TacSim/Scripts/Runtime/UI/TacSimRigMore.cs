@@ -77,8 +77,8 @@ namespace TacSim.UI
         /// <summary>It files what is ticked, with one press: the form is the first step. The server answers for claims, distances and hours.</summary>
         internal TacSimAct FilePlan(TacSimRigPlan plan)
         {
-            string why = First(PlanForm.Reason, RigNow(Slot).IsAway ? $"Rig {Slot} is not on this site." : null, IsOfAnotherPick ? "The map is being read." : null, plan.Ticks.Count == 0 ? TacSimRigPlan.TickFirst : null);
-            return new TacSimAct { Id = TacSimRigPlan.FileId, Label = "File the plan", Command = why == null ? plan.Line(Slot, Tab) : null, Reason = why, GoesOnce = true, Kind = TacSimKitKind.Leads, After = plan.Filed };
+            string why = First(PlanForm.Reason, WhyAway, IsOfAnotherPick ? "The map is being read." : null, plan.Ticks.Count == 0 ? TacSimRigPlan.TickFirst : null);
+            return new TacSimAct { Id = FilePlanId, Label = "File the plan", Command = why == null ? plan.Line(Slot, Tab) : null, Reason = why, GoesOnce = true, Kind = TacSimKitKind.Leads, After = plan.Filed };
         }
 
         /// <summary>
@@ -88,23 +88,23 @@ namespace TacSim.UI
         internal void Keep(TacSimRigPlan plan)
         {
             plan.See(Slot, Site, IsOfAnotherPick);
-            if (Refusals.Of(TacSimRigPlan.FileId) != null)
+            if (Refusals.Of(FilePlanId) != null)
             {
                 plan.Refused();
-                Acts.WasRead(TacSimRigPlan.FileId);
+                Acts.WasRead(FilePlanId);
             }
             var rig = RigNow(Slot);
             if (!rig.WorksPlan && !rig.IsAway) return;
             if (rig.WorksPlan && plan.IsFiled)
             {
                 plan.Forget();
-                Acts.WasRead(TacSimRigPlan.FileId);
+                Acts.WasRead(FilePlanId);
             }
             Plans = false;
         }
 
         /// <summary>The line of what goes on says this already: what the rig does, an open field, no connection, or a ramp that is up.</summary>
-        internal bool IsSaidOnTheLine(string why) => why == TacSimGroundWords.Holds(RigNow(Slot)) || why == Board?.Field?.Line || why == Acts.WhyNot || why == WhyTheRampIsUp || why == WhyBlind;
+        internal bool IsSaidOnTheLine(string why) => why != null && (why == TacSimGroundWords.Holds(RigNow(Slot)) || why == Board?.Field?.Line || why == Acts.WhyNot || why == WhyTheRampIsUp || why == WhyBlind);
 
         /// <summary>The whole screen, seen from a part of the right column, for a list that opens there.</summary>
         internal UnityEngine.Rect ScreenFrom(float y)

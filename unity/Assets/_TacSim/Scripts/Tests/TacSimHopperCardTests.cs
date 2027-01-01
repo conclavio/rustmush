@@ -37,8 +37,8 @@ namespace TacSim.Tests
             Maps2(frame);
             var lines = HopperCard.Words.Split('\n');
             Assert.AreEqual(8, lines.Length);
-            Assert.AreEqual("2 flasks glow moss | prize | 300 cr", lines[2], "a good that this build does not know stands as it came, in the order of its worth");
-            Assert.AreEqual("1 t dust", lines[7], "without a worth it has none, and not 0");
+            Assert.AreEqual("glow moss | prize | 2 flasks | 300 cr", lines[2], "also of a good that this build does not know, in the order of its worth");
+            Assert.AreEqual("dust | 1 t", lines[7], "without a worth it has none, and not 0");
             Assert.AreEqual(five, HopperCard.High(380f));
             Assert.AreEqual(TacSimHopperCard.Head + 4f + TacSimHopperCard.RowHigh + 6f, HopperCard.Least(380f));
         }

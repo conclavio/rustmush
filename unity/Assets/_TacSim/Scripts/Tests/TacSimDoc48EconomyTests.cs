@@ -550,24 +550,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("EXTRACT ORE", hud.Overlays.OrbitalCollarPrimaryLabel);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
                 Assert.AreEqual("space:mine_laser", emitted[emitted.Count - 1]);
-
-                // 3. P4: Surface Prospecting Pipeline Strip highlights Scan -> Recover based on live hopper/readings
-                var surfGo = new UnityEngine.GameObject("WaveDSurfaceTest");
-                surfGo.transform.SetParent(rootGo.transform, false);
-                var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
-                surf.BuildSurfaceStage(null, "occator_rim");
-                surf.EnterSurfaceMode();
-                hud.Overlays.BindControllers(surf, null, null);
-                surf.ApplySiteMapFrame(JsonNode.Parse(@"{
-                    ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
-                    ""rows"": [[["","", 4]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
-                }"));
-                hud.Overlays.RefreshSurfaceHud();
-                Assert.AreEqual(4, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 5 (RECOVER)");
-                StringAssert.Contains("▸ 5. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
-                Assert.IsTrue(hud.Overlays.TriggerSurfacePipelineNextStage());
-                Assert.AreEqual("surface:recover", emitted[emitted.Count - 1]);
             }
             finally
             {

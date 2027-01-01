@@ -47,8 +47,7 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// The screen of a rig on the ground: where its parts stand, what they all ask, and the one desk with the acts. While one of the parts is missing the
-    /// older screen stands, whole, and this one is not there at all (<see cref="Stands"/>).
+    /// The screen of a rig on the ground: where its parts stand, what they all ask, and the one desk with the acts.
     /// </summary>
     internal sealed partial class TacSimGround
     {
@@ -125,8 +124,6 @@ namespace TacSim.UI
         internal ITacSimGroundPart PartOf(TacSimGroundPlace where) => _parts.TryGetValue(where, out var part) ? part : null;
         private ITacSimGroundCard CardOf(TacSimGroundPlace where) => (ITacSimGroundCard)PartOf(where);
 
-        /// <summary>Every part is there, so this screen stands in place of the older one. Until the last lane has put its parts in, the older one stands whole.</summary>
-        internal bool Stands => _parts.Count == Enum.GetValues(typeof(TacSimGroundPlace)).Length;
         /// <summary>The player looks at the ground now, and sees it.</summary>
         internal bool IsShown { get; private set; }
 
@@ -279,7 +276,7 @@ namespace TacSim.UI
         /// <summary>In each frame.</summary>
         internal void Follow()
         {
-            bool shows = Stands && _hud.Stage == TacSimActiveStage.PlanetarySurface && !_hud.IsCinematicHudActive;
+            bool shows = _hud.Stage == TacSimActiveStage.PlanetarySurface && !_hud.IsCinematicHudActive;
             if (shows != IsShown) Turn(shows);
             if (!shows) return;
             Acts.TickInFrame();

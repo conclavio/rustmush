@@ -126,7 +126,7 @@ namespace TacSim.Tests
         public void ManyStatuses_AskNoMoreThanTheServerAllows()
         {
             OnSiteWithTwoRigs();
-            Stage.SetQuestMiningTarget("carbon_ore", "carbon");
+            Stage.SetQuestMiningTarget("carbon");
             Stage.SetOreFamilyFilter("metals");
             Stage.Ground.ShowsWhole = true;
             var sent = new List<string>();
@@ -334,10 +334,10 @@ namespace TacSim.Tests
         public void TheMapOfTheWholeSite_ChangesNothingButItsOwnPicture()
         {
             OnSiteWithTwoRigs();
-            Stage.SetQuestMiningTarget("metal_ore", "metals");
+            Stage.SetQuestMiningTarget("metals");
             Gets("site.map", TacSimGroundFrames.Site("rest"));
-            (TacSimSiteView, TacSimGroundMapData, DecodedTerrainGrid, int, string, int?) Seen() =>
-                (Stage.Ground.Site, Stage.Ground.Near, Stage.TerrainGrid, Stage.OreBeacons.Count, Stage.QuestReadings().NearestPocket?.Target + Stage.QuestReadings().NearestPocket?.Metres, Stage.PocketMetres());
+            (TacSimSiteView, TacSimGroundMapData, DecodedTerrainGrid, int, string) Seen() =>
+                (Stage.Ground.Site, Stage.Ground.Near, Stage.TerrainGrid, Stage.ActiveBeaconHaloCount, Stage.QuestReadings().NearestPocket?.Target + Stage.QuestReadings().NearestPocket?.Metres);
             var was = Seen();
             Assert.AreEqual("M1650", was.Item5);
             Assert.IsNull(Stage.Ground.Ship, "the pad is not in the window");
@@ -416,7 +416,7 @@ namespace TacSim.Tests
         public void TheStepOfTheQuest_GoesByThePocketAndNotByTheMeters()
         {
             OnSiteWithTwoRigs();
-            Stage.SetQuestMiningTarget("metal_ore", "metals");
+            Stage.SetQuestMiningTarget("metals");
             var frame = TacSimGroundFrames.Site("rest");
             frame.Rig()["cell"] = JsonNode.Parse("[16, 20]");
             var row = frame["site"]["readings"].AsArray().Single(one => one.Str("target") == "M165");

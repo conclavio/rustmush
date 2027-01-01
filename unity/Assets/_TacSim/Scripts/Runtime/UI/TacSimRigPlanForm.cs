@@ -41,7 +41,7 @@ namespace TacSim.UI
     internal sealed class TacSimRigPlanForm : ITacSimGroundCard
     {
         internal const string Name = "RigPlanForm", OreName = "RigPlanOre", BlockName = "RigPlanBlock_", FootName = "RigPlan_", FieldsKey = "fields";
-        private const float Side = 14f, HeadHigh = 30f, OreHigh = 38f, RowHigh = TacSimKitTable.Low, LeastRows = 4f * RowHigh, Gap = 8f, Edge = 1f;
+        private const float Side = 14f, HeadHigh = 30f, OreHigh = 38f, RowHigh = TacSimKitTable.Low, LeastRows = 3f * RowHigh, Gap = 8f, Edge = 1f;
         private const float BlockWide = 54f, BlockHigh = 26f, BlockGap = 5f, LabelHigh = 20f, FootEdge = 10f, UnderButtons = 6f;
         private const string Shut = "shut", Fields = "Sound it first, or take its block.", WhatABlockDoes = "sounds the block, then mines all that reads fair or better";
 
@@ -84,7 +84,7 @@ namespace TacSim.UI
             _under = TacSimKitChoices.Root(_root, "RigPlanUnder");
             _low = new TacSimPagePen(_under, font);
             TacSimKitButton Make(string id) => new TacSimKitButton(_under, FootName + id, font, ground.Acts, TacSimKitButton.Wide, ownLine: false, listens: false) { Fills = true };
-            (_file, _close) = (Make(TacSimRigPlan.FileId), Make(Shut));
+            (_file, _close) = (Make(TacSimGround.FilePlanId), Make(Shut));
             // Last, so that its list lies over the rows.
             _ore = new TacSimKitChooser(_root, OreName, font, ground.PickTab);
             TacSimKitWords.Switch(_root, false);
@@ -167,7 +167,7 @@ namespace TacSim.UI
         private void Toggle(string target)
         {
             _plan.Toggle(target);
-            _ground.Refusals.Turned(TacSimRigPlan.FileId);
+            _ground.Refusals.Turned(TacSimGround.FilePlanId);
             _ground.Touch();
         }
 
@@ -178,7 +178,7 @@ namespace TacSim.UI
             y = WriteBlocks(y, wide);
             if (_plan.IsFull) y += _low.Line(TacSimRigPlan.AtMost, TacSimKitLine.Tone.Reason, Side, y, wide) + Gap;
             y += _low.Text(TacSimRigPlan.WhatItDoes(_ground.Site?.IsTrial == true), Side, y, wide, ink: TacSimPalette.TextMuted) + Gap;
-            if (_ground.Refusals.Of(TacSimRigPlan.FileId) is { } refused) y += _low.Line(refused, TacSimKitLine.Tone.Refused, Side, y, wide) + Gap;
+            if (_ground.Refusals.Of(TacSimGround.FilePlanId) is { } refused) y += _low.Line(refused, TacSimKitLine.Tone.Refused, Side, y, wide) + Gap;
             float x = Side;
             foreach (var (button, act) in new[] { (_file, File), (_close, new TacSimAct { Id = Shut, Label = "Close", Local = () => _ground.Plans = false }) })
             {

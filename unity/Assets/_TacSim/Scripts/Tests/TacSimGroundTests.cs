@@ -11,7 +11,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The frame of the ground: where its parts stand, that it is never there together with the older screen, its acts, keys and the step of the quest.</summary>
+    /// <summary>The frame of the ground: where its parts stand, when it is there, its acts, keys and the step of the quest.</summary>
     public sealed partial class TacSimPortFeedTests
     {
         private TacSimGround NewGround => _coord.Hud.Ground;
@@ -30,10 +30,10 @@ namespace TacSim.Tests
         }
 
         /// <param name="all">Boxes in every place, for the tests of the frame. Without it the parts that are there stand in theirs.</param>
-        private void TheNewGround(JsonNode frame = null, double nowIc = 7_978, float width = 1600f, float height = 900f, bool all = true)
+        private void TheNewGround(JsonNode frame = null, double nowIc = 7_978, float width = 1600f, float height = 900f, bool all = false)
         {
             OnSiteWithTwoRigs(opens: false);
-            _standIns = GroundStandIn.Fill(_coord.Hud, all);
+            _standIns = all ? GroundStandIn.Fill(_coord.Hud) : null;
             _coord.Hud.HudSizeForTests = new Vector2(width, height);
             Trade.Rigs.Clock.Clear();
             Trade.Rigs.Clock.Read(nowIc, 0);
@@ -43,60 +43,41 @@ namespace TacSim.Tests
             _sent.Clear();
         }
 
-        private bool IsOldGroundThere => Ground.IsSurfaceActionBarActive;
+        // ---- When it stands ----------------------------------------------------------------------------------
 
-        // ---- Which of the two stands -------------------------------------------------------------------------
-
-        /// <summary>While one part is missing the older screen stands whole. In no frame do both stand, or none.</summary>
+        /// <summary>It stands for as long as the player looks at the ground, in each frame, and every older part that would say the same steps back meanwhile.</summary>
         [Test]
-        public void TheOlderScreenAndTheNewOne_AreNeverThereTogether()
+        public void TheGround_StandsWithTheView_AndTheOlderPartsStepBack()
         {
             OnSiteWithTwoRigs();
-            void Check(bool isNew, string when)
+            _standIns = GroundStandIn.Fill(_coord.Hud);
+            void Check(bool isThere, string when)
             {
                 Frame();
-                Assert.AreEqual((isNew, !isNew), (NewGround.IsShown, IsOldGroundThere), when);
-                Assert.AreEqual(isNew, _coord.Hud.TacticalOverview.StepsBack && _coord.Hud.TacticalBrackets.StepsBack && _coord.Hud.RigProgress.StepsBack, when);
-                Assert.AreEqual("Surface Rig", _coord.Hud.ActiveActionBarContext, when);
+                Assert.AreEqual(isThere, NewGround.IsShown, when);
+                Assert.AreEqual(isThere, _coord.Hud.TacticalOverview.StepsBack && _coord.Hud.TacticalBrackets.StepsBack && _coord.Hud.RigProgress.StepsBack, when);
+                Assert.AreEqual(isThere, _coord.Hud.ActiveActionBarContext == "Surface Rig", when);
+                Assert.IsTrue(_standIns.Values.All(part => isThere || !part.IsShown), when);
             }
-            Assert.AreEqual(12, System.Enum.GetValues(typeof(TacSimGroundPlace)).Length);
-            Check(false, "no part");
-            _standIns = GroundStandIn.Fill(_coord.Hud, all: true);
-            Check(true, "all parts");
+            Assert.AreEqual(System.Enum.GetValues(typeof(TacSimGroundPlace)).Length, _standIns.Count);
             for (int i = 0; i < 5; i++)
             {
                 Gets("site.map", TacSimGroundFrames.Site(i % 2 == 0 ? "run" : "rest"));
-                Assert.IsFalse(NewGround.IsShown && IsOldGroundThere);
                 Check(true, $"frame {i}");
             }
             _coord.ExecutePlayerCommand("ui:leave_ground");
-            Frame();
-            Assert.IsFalse(NewGround.IsShown || IsOldGroundThere);
-            Assert.IsFalse(_coord.Hud.TacticalOverview.StepsBack || _coord.Hud.RigProgress.StepsBack);
-            Assert.IsTrue(_standIns.Values.All(part => !part.IsShown));
-        }
-
-        [Test]
-        public void APartMissing_KeepsTheOlderScreen()
-        {
-            OnSiteWithTwoRigs();
-            GroundStandIn.Fill(_coord.Hud, all: true);
-            var parts = (Dictionary<TacSimGroundPlace, ITacSimGroundPart>)typeof(TacSimGround).GetField("_parts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(NewGround);
-            parts.Remove(TacSimGroundPlace.Hopper);
-            Assert.IsFalse(NewGround.Stands);
-            Frame();
-            Assert.IsTrue(IsOldGroundThere && !NewGround.IsShown);
+            Check(false, "after the way back");
         }
 
         [Test]
         public void TheCleanView_AndANewSignIn_TakeAllOfItAway()
         {
-            TheNewGround();
+            TheNewGround(all: true);
             _coord.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Cinematic, save: false);
             try
             {
                 Frame();
-                Assert.IsFalse(NewGround.IsShown || IsOldGroundThere, "nor does the older one come back");
+                Assert.IsFalse(NewGround.IsShown);
             }
             finally
             {
@@ -118,7 +99,7 @@ namespace TacSim.Tests
         [TestCase(1810f, 1018f)]
         public void ThePlaces_AreThoseOfTheFrame(float width, float height)
         {
-            TheNewGround(width: width, height: height);
+            TheNewGround(width: width, height: height, all: true);
             Assert.AreEqual(new Rect(24f, 99f, 420f, 110f), NewGround.PlaceOf(TacSimGround.CardBox));
             Assert.AreEqual(new Rect(24f, 217f, 420f, height - 326f - 217f), NewGround.PlaceOf(TacSimGround.MapBox), "down to the log");
             Assert.AreEqual(new Rect(width - 404f, 124f, 380f, height - 144f), NewGround.PlaceOf(TacSimGround.ColumnBox));
@@ -147,7 +128,7 @@ namespace TacSim.Tests
         [Test]
         public void TheColumn_TakesFromTheReadingsFirst()
         {
-            TheNewGround();
+            TheNewGround(all: true);
             GroundStandIn Part(TacSimGroundPlace where) => _standIns[where];
             void Draws() { NewGround.Touch(); Frame(); }
             float Foot() => Part(TacSimGroundPlace.Hopper).At.yMax;
@@ -176,18 +157,17 @@ namespace TacSim.Tests
         [Test]
         public void TheFormOfAPlan_StandsInPlaceOfReadingsAndHopper_AndEscClosesIt()
         {
-            TheNewGround();
+            TheNewGround(all: true);
             Assert.IsFalse(_standIns[TacSimGroundPlace.Plan].IsShown);
             NewGround.Plans = true;
             Frame();
             Assert.IsTrue(_standIns[TacSimGroundPlace.Plan].IsShown && _standIns[TacSimGroundPlace.Chips].IsShown && _standIns[TacSimGroundPlace.Card].IsShown);
             Assert.IsFalse(_standIns[TacSimGroundPlace.Readings].IsShown || _standIns[TacSimGroundPlace.Hopper].IsShown);
             Assert.AreEqual(756f, _standIns[TacSimGroundPlace.Plan].At.yMax, "it grows");
-            var card = (TacSimRigCard)NewGround.PartOf(TacSimGroundPlace.RigCard);
-            card.PressPosture();
-            StringAssert.StartsWith("WITH NOBODY AT THE CONTROLS", card.Shown);
+            var card = _standIns[TacSimGroundPlace.RigCard];
+            card.IsOpen = true;
             _coord.Hud.HandleEscape();
-            Assert.IsTrue(NewGround.Plans && card.Shown.Length == 0, "a list that is open comes first");
+            Assert.IsTrue(NewGround.Plans && !card.IsOpen, "a list that is open comes first");
             _coord.Hud.HandleEscape();
             Assert.IsFalse(NewGround.Plans);
             Frame();
@@ -220,7 +200,7 @@ namespace TacSim.Tests
         [Test]
         public void TheNumberKeys_GoToTheSlotsAlone()
         {
-            TheNewGround();
+            TheNewGround(all: true);
             for (int key = 0; key < 9; key++) Assert.AreEqual(key < 6, _coord.Hud.TriggerContextActionSlot(key), $"{key + 1}");
             CollectionAssert.AreEqual(Enumerable.Range(1, 9), _standIns[TacSimGroundPlace.Slots].Keys);
             CollectionAssert.IsEmpty(_sent, "7 is no flight and 8 no way to the bay any more");
@@ -463,7 +443,7 @@ namespace TacSim.Tests
         [Test]
         public void ThePosture_IsDrawnWhenItsAnswerComes()
         {
-            TheNewGround();
+            TheNewGround(all: true);
             var card = _standIns[TacSimGroundPlace.Card];
             (string, int) After(System.Action then)
             {

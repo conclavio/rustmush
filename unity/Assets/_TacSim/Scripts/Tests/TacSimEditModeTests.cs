@@ -999,7 +999,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void P0_Coordinator_SurfaceRoverRecovery_ExitsSurfaceMode_AndReturnToBaySendsOnce()
+        public void P0_Coordinator_SurfaceRoverRecovery_ExitsSurfaceMode_WhenTheServerSaysSo()
         {
             bool hadPreExistingEventSystem = UnityEngine.Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() != null;
             var rootGo = new UnityEngine.GameObject("TestCoordinatorRoot");
@@ -1155,7 +1155,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSimActiveStage.PlanetarySurface, coord.ActiveStage);
                 Assert.AreEqual(TacSim.Character.CameraRigMode.GroundVehicleChase, coord.CameraRig.Mode);
                 Assert.IsTrue(coord.Player.PhysicsSuspended, "Inactive walking avatar physics must be suspended while ship floor is disabled");
-                Assert.IsFalse(coord.Hud.IsWalkQuickActionsVisible, "PlanetarySurface hides QuickActionStrip beneath SurfaceRoverActions");
+                Assert.IsFalse(coord.Hud.IsWalkQuickActionsVisible, "PlanetarySurface hides QuickActionStrip, whose place the slots of the rig have");
 
                 // Simulate 80 seconds (1,600 frames) of `Player.SimulateStep(0.05f)` while ship floor is disabled:
                 // avatar must NOT fall 50 km below the ship!
@@ -1167,28 +1167,16 @@ namespace TacSim.Tests
                 // Even if transform were externally displaced while suspended, recovery must restore the saved deck pose and zero velocity:
                 coord.Player.transform.position = bayDeckPos + new UnityEngine.Vector3(0f, -50000f, 0f);
 
-                // 5. Click `RETURN TO BAY` button: must send `+tv/1 recover go` ONCE and NOT exit optimistically!
-                UnityEngine.UI.Button returnToBayBtn = null;
-                UnityEngine.UI.Button recoverRampBtn = null;
-                var buttons = coord.Hud.gameObject.GetComponentsInChildren<UnityEngine.UI.Button>(true);
-                for (int i = 0; i < buttons.Length; i++)
-                {
-                    if (buttons[i].gameObject.name == "Btn_RETURN TO BAY") returnToBayBtn = buttons[i];
-                    if (buttons[i].gameObject.name == "Btn_RECOVER RAMP") recoverRampBtn = buttons[i];
-                }
-                Assert.IsNotNull(returnToBayBtn, "Expected RETURN TO BAY button on surface HUD");
-                Assert.IsNotNull(recoverRampBtn, "Expected RECOVER RAMP button on surface HUD");
-
+                // 5. The order to come home goes out ONCE, and the view does NOT close before the server says that the rig is in.
                 dispatched.Clear();
-                returnToBayBtn.onClick.Invoke();
-                Assert.AreEqual(1, dispatched.Count, "RETURN TO BAY must send recovery once, not twice");
-                Assert.AreEqual("+tv/1 recover go", dispatched[0]);
+                coord.ExecutePlayerCommand("+tv/1 recover go");
+                CollectionAssert.AreEqual(new[] { "+tv/1 recover go" }, dispatched);
 
                 // Verify command echo uses literal `>` in Unity uGUI Text, never HTML entity `&gt;`:
                 coord.ExecutePlayerCommand("look");
                 StringAssert.Contains("> look", coord.Hud.CommsLog.Shown);
                 StringAssert.DoesNotContain("&gt;", coord.Hud.CommsLog.Shown);
-                Assert.IsTrue(coord.SurfaceStage.IsExcursionActive, "RETURN TO BAY must wait for server confirmation instead of exiting optimistically");
+                Assert.IsTrue(coord.SurfaceStage.IsExcursionActive, "it waits for the server instead of exiting optimistically");
                 Assert.AreEqual(TacSimActiveStage.PlanetarySurface, coord.ActiveStage);
 
                 // Intervening `site.map` while rover is still driving home keeps surface mode cleanly active
@@ -1210,15 +1198,10 @@ namespace TacSim.Tests
                 Assert.Less(UnityEngine.Quaternion.Angle(coord.Player.transform.rotation, bayDeckRot), 0.1f);
                 Assert.AreEqual(0f, coord.Player.VerticalVelocity, 0.001f);
 
-                // 7. Re-launch, click `RECOVER RAMP`, and verify `tv.status` (`state: "bay"`) AND `site_map_refused.json` also reconcile cleanly!
+                // 7. Re-launch, and verify that `tv.status` (`state: "bay"`) reconciles cleanly, and that `site_map_refused.json` changes nothing
                 onPanel.Invoke(coord, new object[] { "site.map", driveFrame });
                 Assert.IsTrue(coord.SurfaceStage.IsExcursionActive);
                 Assert.AreEqual(TacSimActiveStage.PlanetarySurface, coord.ActiveStage);
-
-                dispatched.Clear();
-                recoverRampBtn.onClick.Invoke();
-                Assert.AreEqual(1, dispatched.Count);
-                Assert.AreEqual("+tv/1 recover go", dispatched[0]);
 
                 var bayStatus = JsonNode.Parse(@"{""schema"":{""id"":""tv.status"",""shape"":""status"",""version"":1},""rig"":{""slot"":1,""state"":""bay""}}");
                 onPanel.Invoke(coord, new object[] { "tv.status", bayStatus });
@@ -1506,24 +1489,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(foundViewingStanchion, "Expected grounded ViewingStanchion posts in Berth Gallery");
                 Assert.IsTrue(foundDockingBoom, "Expected sleek DockingBoom on exterior cradles");
 
-                // 3. HUD narrow-aspect (`1100 x 756`) non-overlap check: CommsDrawer right edge < QuickActionStrip / Helm / Rover left edge
+                // 3. HUD narrow-aspect (`1100 x 756`) non-overlap check: CommsDrawer right edge < QuickActionStrip left edge
                 UnityEngine.RectTransform commsRt = null;
                 UnityEngine.RectTransform quickStripRt = null;
-                UnityEngine.RectTransform roverBarRt = null;
                 var hudRects = coord.Hud.GetComponentsInChildren<UnityEngine.RectTransform>(true);
                 for (int i = 0; i < hudRects.Length; i++)
                 {
                     if (hudRects[i].name == "CommsDrawer") commsRt = hudRects[i];
                     else if (hudRects[i].name == "QuickActionStrip") quickStripRt = hudRects[i];
-                    else if (hudRects[i].name == "SurfaceRoverActions") roverBarRt = hudRects[i];
                 }
                 Assert.IsNotNull(commsRt);
                 Assert.IsNotNull(quickStripRt);
-                Assert.IsNotNull(roverBarRt);
                 Assert.AreEqual(0f, quickStripRt.anchorMin.x, 0.001f);
                 Assert.AreEqual(1f, quickStripRt.anchorMax.x, 0.001f);
                 Assert.Less(commsRt.offsetMax.x, quickStripRt.offsetMin.x, "CommsDrawer must never overlap QuickActionStrip on narrow viewports");
-                Assert.Less(commsRt.offsetMax.x, roverBarRt.offsetMin.x, "CommsDrawer must never overlap SurfaceRoverActions on narrow viewports");
 
                 // 4. Checked-in `TacSim_Idle.anim` contains explicit upright leg/hip Humanoid muscles (`Lower Leg Stretch = 0.96`)
                 string idleAnimYaml = ReadUnityAssetText("Generated/TacSim_Idle.anim");
@@ -3102,7 +3081,7 @@ namespace TacSim.Tests
                     ""rig"": { ""slot"": 1, ""site"": ""occator_rim"", ""state"": ""held"", ""pose"": { ""x_cm"": 12500, ""y_cm"": 13500, ""heading_mdeg"": 90000 } }
                 }"));
                 Assert.IsTrue(surf.RigOnGround);
-                Assert.IsTrue(surf.IsRigHeld, "TvRec state=='held' must flag IsRigHeld");
+                Assert.AreEqual("held", surf.RigStateWord);
                 Assert.AreEqual(12, surf.AuthoritativeSiteCellX);
                 Assert.AreEqual(13, surf.AuthoritativeSiteCellY);
 
@@ -5148,19 +5127,17 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.CharacterSheet.IsOpen);
 
                 // 3. 3D Tactical Brackets & Schematics across Station, Space, Surface, and Arena stages
-                hud.TacticalBrackets.BindControllers(space, surface, arena);
+                hud.TacticalBrackets.BindControllers(space, arena);
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.StationWalk, cam);
                 Assert.AreEqual(0, hud.TacticalBrackets.ActiveBracketCount);
                 Assert.IsFalse(hud.TacticalBrackets.IsArenaArmorSchematicVisible);
-                Assert.IsFalse(hud.TacticalBrackets.IsSurfaceCompassVisible);
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, cam);
                 Assert.GreaterOrEqual(hud.TacticalBrackets.ActiveBracketCount, 1, "Orbital space stage must project contact/rock brackets");
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.PlanetarySurface, cam);
-                Assert.IsTrue(hud.TacticalBrackets.IsSurfaceCompassVisible, "Planetary surface stage must show rover compass strip");
-                StringAssert.Contains("HDG", hud.TacticalBrackets.SurfaceCompassSnapshot);
+                Assert.AreEqual(0, hud.TacticalBrackets.ActiveBracketCount, "the ground has marks of its own");
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, cam);
                 Assert.IsTrue(hud.TacticalBrackets.IsArenaArmorSchematicVisible, "Simulator arena stage must show 4-quadrant directional armor schematic");
@@ -6995,7 +6972,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 var emittedVerbs = new List<string>();
                 arena.OnLiveCockpitVerbRequested += emittedVerbs.Add;
@@ -7302,7 +7279,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
-                hud.Minimap.BindWorldSources(null, null, null, null, arena);
+                hud.Minimap.BindWorldSources(null, null, null, arena);
 
                 var emittedVerbs = new List<string>();
                 var combatLogs = new List<string>();
@@ -7438,7 +7415,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 var noticesSeen = new List<TacSim.Arena.ArenaCombatNotice>();
                 arena.OnArenaNoticeReceived += n =>
@@ -7538,7 +7515,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 var emitted = new List<string>();
                 arena.OnLiveCockpitVerbRequested += emitted.Add;
@@ -7649,8 +7626,8 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
                 hud.ReplayHud.BindArena(arena);
-                hud.Minimap.BindWorldSources(null, null, null, null, arena);
-                hud.TacticalOverview.BindControllers(null, null, arena);
+                hud.Minimap.BindWorldSources(null, null, null, arena);
+                hud.TacticalOverview.BindControllers(null, arena);
 
                 // 1. Arena Tactical Overview: non-overlap shifting, ODDS sorting, and secondary SCAN action
                 var scanned = new List<string>();
@@ -7927,7 +7904,7 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 130, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
@@ -8095,7 +8072,7 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
                 hud.Overlays.BindControllers(null, arena, null);
 
                 // 1. Camera rig [Q] optics zoom cycles 1x -> 2.5x -> 4x -> 1x in GroundVehicleChase and smoothly narrows FOV
@@ -8512,7 +8489,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.Overlays.BindControllers(null, arena, null);
-                hud.Minimap.BindWorldSources(null, null, null, null, arena);
+                hud.Minimap.BindWorldSources(null, null, null, arena);
 
                 // 1. Live frame with t_ms=165000 (02:45), active ECM pod ("on"), weapon range bands (360m max), and structured notices
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -8614,7 +8591,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.CharacterSheet.BindSources(null, null, null, arena);
-                hud.TacticalOverview.BindControllers(null, null, arena);
+                hud.TacticalOverview.BindControllers(null, arena);
 
                 // 1. Opening [C] Character Sheet during SimulatorArena auto-focuses GroundArena tab with full Combat Dossier
                 hud.CharacterSheet.SetPilotContext("Voss", "Proving Ground", "R1", TacSimActiveStage.SimulatorArena);
@@ -8873,7 +8850,7 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 // Place player at cell (100, 100) facing North (+Z), hostile B1 behind player at (100, 75),
                 // friendly R2 behind player at (95, 75), and the objective 40 m north, with the player alone inside its ring.
@@ -8955,7 +8932,7 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.ReplayHud.BindArena(arena);
-                hud.TacticalBrackets.BindControllers(null, null, arena);
+                hud.TacticalBrackets.BindControllers(null, arena);
 
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
@@ -9167,7 +9144,7 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.Minimap.BindWorldSources(null, null, null, null, arena);
+                hud.Minimap.BindWorldSources(null, null, null, arena);
 
                 // 1. Live Arena frame locked on B1 with a RED unit alone on the objective -> lock vector active & hold owner RED
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -13626,26 +13603,11 @@ namespace TacSim.Tests
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
                     ""you"": [1, 1]
                 }"));
-                surf.SetQuestMiningTarget("carbon_ore", "carbon");
+                surf.SetQuestMiningTarget("carbon");
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.TacticalOverview.BindControllers(null, surf, null);
-
-                // 1. Tactical Overview sorts farther quest carbon_ore pocket FIRST with Q-ORE badge
-                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
-                hud.TacticalOverview.SyncOverview(TacSimActiveStage.PlanetarySurface, forceImmediate: true);
-                Assert.AreEqual(2, hud.TacticalOverview.VisibleRowCount);
-                Assert.AreEqual(1, hud.TacticalOverview.QuestEntryCount);
-                Assert.AreEqual("6,6", hud.TacticalOverview.FirstRowId);
-                Assert.AreEqual("Q-ORE", hud.TacticalOverview.FirstRowBadge);
-
-                // 2. Primary (RICH) filter keeps standard-grade Q-ORE quest targets visible
-                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.Primary);
-                hud.TacticalOverview.SyncOverview(TacSimActiveStage.PlanetarySurface, forceImmediate: true);
-                Assert.AreEqual(1, hud.TacticalOverview.VisibleRowCount);
-                Assert.AreEqual("6,6", hud.TacticalOverview.FirstRowId);
-
+                hud.TacticalOverview.BindControllers(null, null);
                 // 3. Room Quest Banner shows TURN IN prioritized and appends (+1 more) when multiple quests are present
                 hud.QuestJournal.ApplyMarks("#15", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
                         { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""quest_key"": ""q.offer"", ""title"": ""Locker & Tanks"" },
@@ -13975,33 +13937,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("commons", hud.GroundChart.FirstListedSiteVenueSnapshot);
                 StringAssert.Contains("[!]", hud.GroundChart.FirstListedSiteLabelSnapshot);
                 StringAssert.Contains("Freeport Commons", hud.GroundChart.FirstListedSiteLabelSnapshot);
-
-                // 3. Surface telemetry bubbles matching carbon_ore site line ahead of newer non-matching lines
-                surface.EnterSurfaceMode();
-                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
-                    ""width"": 4,
-                    ""height"": 4,
-                    ""rows"": [""...."", ""...."", ""...."", ""....""],
-                    ""site"": {
-                        ""name"": ""Freeport Commons"",
-                        ""family"": ""volatiles"",
-                        ""lines"": [
-                            ""B 140m NE — rich carbon_ore pocket"",
-                            ""A 90m W — lean water_ice trace"",
-                            ""C 210m S — barren silicates"",
-                            ""D 300m E — lean water_ice trace""
-                        ],
-                        ""rigs"": [],
-                        ""readings"": [],
-                        ""others"": []
-                    }
-                }"));
-                hud.Overlays.RefreshSurfaceHud();
-                string surfTxt = hud.Overlays.SurfaceReadingsTextForTests;
-                int qIdx = surfTxt.IndexOf("[QUEST]</b></color> B 140m NE", System.StringComparison.Ordinal);
-                int otherIdx = surfTxt.IndexOf("• D 300m E", System.StringComparison.Ordinal);
-                Assert.Greater(qIdx, 0, "matching carbon_ore reading must surface with [QUEST] tag:\n" + surfTxt);
-                Assert.Greater(otherIdx, qIdx, "matching carbon_ore reading must sort ahead of non-matching lines:\n" + surfTxt);
             }
             finally
             {
@@ -17926,39 +17861,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("Stickney Yards", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("NEXT GUIDED (8/8)", hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("+ship/plan stickney", hud.CharacterSheet.ShipOrdersSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void TacticalMinimap_DisplaysStepBadgeRigRecoveryBeaconAndQuarryHoldStatus()
-        {
-            var rootGo = new UnityEngine.GameObject("TacticalMinimapStepAndRigRecoveryTest");
-            try
-            {
-                var surfGo = new UnityEngine.GameObject("Surface");
-                surfGo.transform.SetParent(rootGo.transform, false);
-                var surface = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
-
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                hud.Minimap.BindWorldSources(null, null, null, surface, null);
-
-                // Surface Quarry minimap header reflects coral [RECOVER RIG 7/8] -> emerald [ORE READY 7/8]
-                hud.Minimap.SetQuestStep("7/8", recoverRigFirst: true, oreHoldReady: false);
-                hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                StringAssert.Contains("[RECOVER RIG 7/8]", hud.Minimap.HeaderText);
-                Assert.Greater(hud.Minimap.HeaderColor.r, 0.90f, "Surface minimap header should tint coral on Recover Rig First");
-                Assert.Less(hud.Minimap.HeaderColor.g, 0.65f, "Surface minimap Recover Rig header should not be green/cyan");
-
-                hud.Minimap.SetQuestStep("7/8", recoverRigFirst: false, oreHoldReady: true);
-                hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                StringAssert.Contains("[ORE READY 7/8]", hud.Minimap.HeaderText);
-                Assert.Greater(hud.Minimap.HeaderColor.g, 0.85f, "Surface minimap header should tint emerald on Ore Hold Ready");
-                Assert.Less(hud.Minimap.HeaderColor.r, 0.60f, "Surface minimap Ore Hold Ready header should not be coral");
             }
             finally
             {
@@ -22911,12 +22813,17 @@ namespace TacSim.Tests
                 var surfGo = new UnityEngine.GameObject("SurfaceWave209");
                 surfGo.transform.SetParent(rootGo.transform, false);
                 var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                string Next(int way)
+                {
+                    surf.SetOreFamilyFilter(surf.NextOreFamily(way));
+                    return surf.ActiveOreFamily;
+                }
                 Assert.AreEqual("volatiles", surf.ActiveOreFamily);
-                Assert.AreEqual("metals", surf.CycleOreFamily(+1));
-                Assert.AreEqual("strategic", surf.CycleOreFamily(+1));
-                Assert.AreEqual("metals", surf.CycleOreFamily(-1));
-                Assert.AreEqual("volatiles", surf.CycleOreFamily(-1));
-                Assert.AreEqual("carbon", surf.CycleOreFamily(-1));
+                Assert.AreEqual("metals", Next(+1));
+                Assert.AreEqual("strategic", Next(+1));
+                Assert.AreEqual("metals", Next(-1));
+                Assert.AreEqual("volatiles", Next(-1));
+                Assert.AreEqual("carbon", Next(-1));
 
                 // 3. Space Flight orbital radar cycling supports both forward (+1) and reverse (-1)
                 var spaceGo = new UnityEngine.GameObject("SpaceWave209");
@@ -23804,7 +23711,7 @@ namespace TacSim.Tests
                 arena.BuildArenaTerrain(null, null);
 
                 hud.Overlays.BindControllers(null, arena, space);
-                hud.TacticalOverview.BindControllers(space, null, arena);
+                hud.TacticalOverview.BindControllers(space, arena);
 
                 // 1. Space Combat: prograde alignment, closing speed + burn G-load in [T] Overview, and critical alerts
                 hud.Overlays.SetHelmSeatedVisible(true);
@@ -24515,7 +24422,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("RELOADING 1.8s", hud.Overlays.ArenaFireButtonLabelSnapshot);
 
                 // Wave CA: Space Radar Minimap PDC ring/intrusion alert, derelict blips & lock line + Ground incoming impact helper
-                hud.Minimap.BindWorldSources(null, null, space, null, arena);
+                hud.Minimap.BindWorldSources(null, null, space, arena);
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_ca"",
                     ""contacts"": [
@@ -24680,7 +24587,7 @@ namespace TacSim.Tests
                         { ""id"": ""t9"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }
                     ]
                 }"));
-                hud.TacticalBrackets.BindControllers(space, null, arena);
+                hud.TacticalBrackets.BindControllers(space, arena);
                 hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
                 try
                 {
@@ -24817,7 +24724,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_cl"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
                     ]
                 }"));
-                hud.Minimap.BindWorldSources(null, null, space, null, arena);
+                hud.Minimap.BindWorldSources(null, null, space, arena);
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 2f, rightCornerOccupied: false, forceRedraw: true);
                 Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasSpinalCone, "Orbital radar must draw spinal boresight cone");
                 Assert.IsTrue(hud.Minimap.LastSpaceMinimapSpinalOnBore, "Locked target at bearing 0° with yaw 2° must light spinal cone on-bore");
@@ -24984,7 +24891,7 @@ namespace TacSim.Tests
                         { ""id"": ""high_cr"", ""label"": ""Highliner"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 8 }
                     ]
                 }"));
-                hud.TacticalOverview.BindControllers(space, null, arena);
+                hud.TacticalOverview.BindControllers(space, arena);
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("▲8.0k", hud.TacticalOverview.FirstRowDistanceText);
                 hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
@@ -36679,34 +36586,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable);
                 Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable);
                 Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable);
-
-                // 5. Surface Rover HUD return-port button disables on wrecked ship hull and re-enables when healthy
-                surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""charge_pct"": 100 }"));
-                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": """",
-                    ""ship"": {
-                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""commons"",
-                        ""stowage"": {
-                            ""cargo_kg"": 4000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 10, ""stores_limit_days"": 120,
-                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 4 }]
-                        }
-                    }
-                }"));
-                overlays.RefreshSurfaceHud();
-                Assert.IsTrue(overlays.IsSurfaceReturnPortButtonVisible);
-                Assert.IsFalse(overlays.IsSurfaceReturnPortInteractable, "Wrecked ship hull must disable Surface Return Port CTA");
-                Assert.AreEqual("HULL WRECKED", overlays.SurfaceReturnPortButtonLabel);
-                Assert.IsFalse(overlays.TriggerSurfaceReturnPortForTests());
-
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 88, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard""
-                }"));
-                overlays.RefreshSurfaceHud();
-                Assert.IsTrue(overlays.IsSurfaceReturnPortInteractable);
-                Assert.IsTrue(overlays.TriggerSurfaceReturnPortForTests());
             }
             finally
             {
@@ -37876,7 +37755,7 @@ namespace TacSim.Tests
                 var brackets = coord.Hud.TacticalBrackets;
                 var space = coord.SpaceStage;
                 var arena = coord.ArenaStage;
-                brackets.BindControllers(space, null, arena);
+                brackets.BindControllers(space, arena);
                 brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 50f);
 
                 // 1. Space stage: live hull shows Quest Destination banner & locked strike-band [AFT]; wrecked hull hides both
@@ -40471,34 +40350,6 @@ namespace TacSim.Tests
                 sent.Clear();
                 overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tac/lock raider_2" }, sent);
-
-                // 5. B-05: Surface slot-7 hotkey respects Return Port button's disabled state (wrecked ship hull)
-                overlays.SetHelmSeatedVisible(false);
-                var surfTrade = new TacSimTradeAndShipState();
-                surfTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000, ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#77"", ""docked"": false, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000, ""cargo_l"": 10000, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10 }]
-                        }
-                    }
-                }"));
-                overlays.BindTradeState(surfTrade);
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 50, ""disabled"": true, ""hull_status"": ""disabled"" }"));
-                surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{
-                    ""site"": ""ceres_ridge_7"", ""state"": ""parked"",
-                    ""hopper_t"": 0, ""hopper_cap_t"": 20, ""battery_pct"": 80
-                }"));
-                overlays.RefreshSurfaceHud();
-                Assert.IsTrue(overlays.IsSurfaceReturnPortButtonVisible, "Return Port button must appear when ore is stowed in ship hold");
-                Assert.IsFalse(overlays.IsSurfaceReturnPortInteractable, "Wrecked ship hull must disable Return Port button");
-                sent.Clear();
-                Assert.IsFalse(overlays.TriggerSurfaceActionSlot(6), "B-05: Slot-7 hotkey must not send +ship/plan while button is disabled");
-                Assert.AreEqual(0, sent.Count);
             }
             finally
             {
@@ -40719,7 +40570,7 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""designator"": ""ALLY-1"", ""relation"": ""friendly"", ""friendly"": true, ""party"": ""R"", ""cell"": [5, 5], ""range_m"": 10 }]
                 }"));
                 var minimap = rootGo.AddComponent<TacSim.UI.TacSimTacticalMinimap>();
-                minimap.BindWorldSources(null, null, null, null, arena);
+                minimap.BindWorldSources(null, null, null, arena);
                 minimap.BuildMinimap(rootGo.transform, null);
                 minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 bool cellClicked = false;

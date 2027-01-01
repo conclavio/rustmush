@@ -10,7 +10,6 @@ namespace TacSim.UI
             Ground.Put(TacSimGroundPlace.Header, header);
             Ground.Put(TacSimGroundPlace.RigCard, new TacSimRigCard(Ground, Ground.Into(TacSimGroundPlace.RigCard), _uiFont));
             Ground.Put(TacSimGroundPlace.Map, new TacSimGroundMapCard(this, Ground.Into(TacSimGroundPlace.Map), _uiFont));
-            ShowPlaceOnGround(true);
         }
     }
 }

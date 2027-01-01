@@ -21,7 +21,6 @@ namespace TacSim.UI
         private const float QuestionLine = 26f, Diamond = 10f, OverButtons = 10f, Between = 10f, UnderButtons = 6f, OverWait = 4f;
 
         private readonly TacSimGround _ground;
-        private readonly Action<bool> _covers;
         private readonly RectTransform _root, _box, _view, _lines;
         private readonly TacSimPagePen _pen, _title, _find;
         private readonly TacSimKitTag _heat;
@@ -31,9 +30,9 @@ namespace TacSim.UI
         private float _high;
 
         /// <param name="covers">The card has come and covers the rig in the view, or it has gone.</param>
-        internal TacSimDrillCard(TacSimGround ground, Font font, Action<bool> covers)
+        internal TacSimDrillCard(TacSimGround ground, Font font)
         {
-            (_ground, _covers) = (ground, covers);
+            _ground = ground;
             _root = TacSimLogPanel.Framed(ground.Into(TacSimGroundPlace.Drill), Name, 6f, TacSimPalette.PanelFill, TacSimPalette.ControlBorder);
             _pen = new TacSimPagePen(_root, font);
             _heat = new TacSimKitTag(_root, font);
@@ -168,7 +167,6 @@ namespace TacSim.UI
         {
             if (_root.gameObject.activeSelf == on) return;
             TacSimKitWords.Switch(_root, on);
-            _covers(on);
         }
 
         public void Follow() { }

@@ -7,7 +7,7 @@ using TacSim.World;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pictures of the card of a rig and of its plan. Boxes stand in for the parts of the screen that are not there yet.</summary>
+    /// <summary>The pictures of the card of a rig and of its plan.</summary>
     internal static partial class ScreenPictures
     {
         private static ScreenPicture[] GroundCardPictures() => new[]
@@ -28,18 +28,18 @@ namespace TacSim.Tests
             {
                 rig["cell"] = JsonNode.Parse("[22, 26]");
                 rig["ores"] = JsonNode.Null;
-            }),
+            }, site: site => (site["readings"][0]["m"], site["readings"][0]["dir"]) = (JsonNode.FromLong(60), JsonNode.FromString("SW"))),
             new ScreenPicture { Id = "rig-cold", Room = "underWay", At = "PlanetarySurface", Words = "is still being mapped", Before = stage =>
             {
-                CardPad(stage);
+                OnThePad()(stage);
                 stage.OnSite(Cold(), Cold());
-            }, Go = Ways(CardAlone, stage =>
+            }, Go = Ways(stage =>
             {
                 stage.Push("tv.status", JsonNode.Parse(@"{""rig"":{""slot"":1,""state"":""out"",""site"":""ahuna_port"",""doing"":null,""run"":null,""plan"":null}}"));
                 stage.Server.Client.PumpMainThread();
                 stage.Game.ExecutePlayerCommand("ui:show_rig");
                 stage.Push("site.map", Cold());
-                CardFrame(stage);
+                Follow(stage);
             }) },
             Card("rig-bay", "rest", "Ready to launch", picked: 2),
             Card("rig-full", "rest", "The hopper is full", change: rig => rig["hopper_kg"] = JsonNode.FromLong(12_000)),
@@ -80,34 +80,11 @@ namespace TacSim.Tests
             }),
         };
 
-        /// <summary>The ship stands on the pad at Ahuna Flank with two rigs, and the player is in its bay. The step of the quest is to mine carbon.</summary>
-        private static void CardPad(ScreenStage stage)
-        {
-            var ship = stage.Parts["rooms"]["underWay"]["ambient"]["tacsim"];
-            (ship["room"], ship["port"]) = (JsonNode.FromString("bay"), JsonNode.FromString("ahuna_port"));
-            ship["docked"] = ship["settled_pad"] = JsonNode.FromBool(true);
-            ship["rigs"] = JsonNode.Parse(@"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""bay"" }]");
-            stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, 2) }, null, QuestFrames.TourUpTo(4));
-        }
-
         private static JsonNode Cold() => JsonNode.Parse(@"{""schema"":{""id"":""site.map"",""shape"":""grid"",""version"":1},""title"":""Ahuna Flank's ground is still being mapped; try again in a moment."",""width"":0,""height"":0,""rows"":[],""legend"":[],""units"":[],""window"":0,""you"":null}");
-
-        /// <summary>The parts of the other lanes are boxes with their names. The join takes this out.</summary>
-        private static void CardAlone(ScreenStage stage) => GroundStandIn.Fill(stage.Hud);
-
-        /// <summary>What the engine does in each frame.</summary>
-        private static void CardFrame(ScreenStage stage)
-        {
-            stage.Server.Client.PumpMainThread();
-            ScreenStage.AMoment();
-            stage.Game.SyncMmorpgHudFramesForTests();
-            stage.Hud.LayOutChat();
-            stage.Hud.FollowGround();
-        }
 
         private static ScreenPicture Card(string id, string frame, string words, long nowIc = 7_970, Action<JsonNode> change = null, int picked = 1, Action<JsonNode> site = null, Action<ScreenStage> then = null) => new ScreenPicture
         {
-            Id = id, Room = "underWay", At = "PlanetarySurface", Words = words, Before = CardPad, Go = Ways(CardAlone, stage =>
+            Id = id, Room = "underWay", At = "PlanetarySurface", Words = words, Before = OnThePad(), Go = Ways(stage =>
             {
                 var map = ScreenStage.Fixture("site/ground_site.json")[frame];
                 map["site"]["clock"] = JsonNode.Parse($@"{{ ""now_ic"": {nowIc}, ""rate"": 24 }}");
@@ -117,15 +94,19 @@ namespace TacSim.Tests
                 {
                     map["site"]["addressed"] = JsonNode.FromLong(picked);
                     map["you"] = JsonNode.Null;
+                    // The map of a rig in the bay is that around the ramp, and the distances are from there.
+                    map["site"]["marks"]["hull"] = JsonNode.Parse("[14, 18]");
+                    foreach (var row in map["site"]["readings"].AsArray()) row["m"] = JsonNode.FromLong(row.Int("m") + 40);
+                    map["site"]["readings"][0]["dir"] = JsonNode.FromString("S");
                 }
                 // The same again when the client asks anew.
                 stage.OnSite(map, ScreenStage.Fixture("site/ground_site.json")["whole"]);
                 if (picked != 1) stage.Hud.SurfaceStage.SelectRigSlot(picked);
                 stage.Push("site.map", map);
-                CardFrame(stage);
+                Follow(stage);
                 if (then == null) return;
                 then(stage);
-                CardFrame(stage);
+                Follow(stage);
             }),
         };
 
@@ -167,19 +148,19 @@ namespace TacSim.Tests
         private static void Ticks(ScreenStage stage, params string[] targets)
         {
             stage.Hud.Ground.Acts.Press(stage.Hud.Ground.PlanForm);
-            CardFrame(stage);
+            Follow(stage);
             var form = (TacSimRigPlanForm)stage.Hud.Ground.PartOf(TacSimGroundPlace.Plan);
             foreach (string target in targets)
             {
                 (form.BlockOf(target) ?? form.Table.OpenOf(target)).onClick.Invoke();
-                CardFrame(stage);
+                Follow(stage);
             }
         }
 
         private static void OpensMore(ScreenStage stage)
         {
             stage.PressNamed(TacSimRigStateCard.ActName + TacSimGroundState.MoreAct);
-            CardFrame(stage);
+            Follow(stage);
         }
     }
 }

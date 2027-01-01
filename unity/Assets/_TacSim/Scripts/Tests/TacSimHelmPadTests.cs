@@ -140,7 +140,7 @@ namespace TacSim.Tests
 
         private static void ReadsTheGround(HelmBerthRig rig, string map)
         {
-            rig.Game.SurfaceStage.SetQuestMiningTarget("carbon_ore", "carbon");
+            rig.Game.SurfaceStage.SetQuestMiningTarget("carbon");
             string rows = string.Join(",", map.Split(',').Select(reading => reading.Split(' ')).Select(word => $@"{{""target"":""{word[0]}"",""grade"":""{word[1]}"",""grade_low"":""{word[1]}"",""family"":""carbon"",""m"":{word[2]},""cell"":[100,100]}}"));
             rig.Game.SurfaceStage.TakeQuestReadings(JsonNode.Parse($@"{{""you"":null,""site"":{{""view"":""drive"",""addressed"":1,""family_word"":""carbon"",""readings"":[{rows}]}}}}"));
             rig.Draw();

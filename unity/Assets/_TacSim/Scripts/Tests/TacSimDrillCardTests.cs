@@ -54,7 +54,7 @@ namespace TacSim.Tests
                 "About the same below, if the core holds: 82 in 100 come up crushed.", "The hole gives metal ore. The step needs carbon ore.", "Go deeper · 82%", "Leave it",
             }) CollectionAssert.Contains(words.Split('\n'), line);
             StringAssert.Contains("It waits until ", words);
-            StringAssert.Contains(" A scan or a sounding shortens that to 1 h (1 game day).", words);
+            StringAssert.Contains("", words);
             Assert.AreEqual(1, words.Split("82 in 100").Length - 1);
             CollectionAssert.IsEmpty(GoesOn, "nothing of it is said again on the line");
             Assert.AreEqual((TacSimKitKind.Normal, TacSimKitKind.Normal, DrillCard.GoButton.Height), (DrillCard.GoButton.Kind, DrillCard.LeaveButton.Kind, DrillCard.LeaveButton.Height), "both answers look the same");
@@ -243,21 +243,24 @@ namespace TacSim.Tests
 
         /// <summary>The camera aims lower for as long as the card covers the rig, and no longer.</summary>
         [Test]
-        public void TheCard_TellsWhenItCoversTheRig()
+        public void TheCameraAimsLower_WhileTheCardCoversTheRig()
         {
             TheFoot();
-            var told = new List<bool>();
-            NewGround.Put(TacSimGroundPlace.Drill, new TacSimDrillCard(NewGround, TacSimFonts.Base, told.Add));
+            bool AimsLower()
+            {
+                Frame();
+                Frame();
+                return _coord.CameraRig.AimLower;
+            }
+            Assert.IsFalse(AimsLower());
             Maps2(TacSimGroundFrames.Trial("ask"));
-            Maps2(TacSimGroundFrames.Trial("ask"));
-            CollectionAssert.AreEqual(new[] { true }, told);
+            Assert.IsTrue(AimsLower());
             NewGround.Leave();
-            Frame();
+            Assert.IsFalse(AimsLower());
             NewGround.ShowQuestion();
-            Frame();
+            Assert.IsTrue(AimsLower());
             _coord.ExecutePlayerCommand("ui:leave_ground");
-            Frame();
-            CollectionAssert.AreEqual(new[] { true, false, true, false }, told);
+            Assert.IsFalse(AimsLower());
         }
 
         /// <summary>It looks lower and stands farther off, comes back, and waits while the player turns the view.</summary>

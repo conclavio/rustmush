@@ -35,9 +35,6 @@ namespace TacSim.World
         /// <summary>Null of a reading that says a grade.</summary>
         public static TacSimEcho Read(JsonNode reading) => reading["hint"].IsObject ? new TacSimEcho(reading["hint"]) : null;
 
-        /// <summary>To drive to first. A hole that is drilled comes after every echo that is not.</summary>
-        public int Rank => IsDrilled ? 0 : IsOdd ? 3 : IsStrong ? 2 : 1;
-
         /// <summary>The strength first: `strong metallic, deep · drilled to 5 t`, `faint heavy`, `odd, no match`. A middle depth is not worth a word.</summary>
         internal string Words
         {
@@ -48,18 +45,6 @@ namespace TacSim.World
                 return $"{heard}{deep}{(DrilledT > 0 ? $" · drilled to {DrilledT} t" : string.Empty)}";
             }
         }
-
-        public string Word => IsOdd ? "Odd" : IsStrong ? "Strong" : "Faint";
-
-        /// <summary>By the kind of ground. One that matches no ore has a color of its own.</summary>
-        public Color Color => IsOdd ? new Color(0.94f, 0.48f, 0.96f) : Group switch
-        {
-            "metallic" => new Color(0.98f, 0.66f, 0.34f),
-            "heavy" => new Color(1f, 0.42f, 0.36f),
-            "briny" => new Color(0.42f, 0.86f, 1f),
-            "dark" => new Color(0.66f, 0.62f, 0.78f),
-            _ => new Color(0.32f, 0.85f, 1f),
-        };
     }
 
     /// <summary>One good in the hopper of a rig. Its name comes with it, because this build need not know the good.</summary>
@@ -67,8 +52,8 @@ namespace TacSim.World
     {
         public readonly string Good;
         public readonly int Quantity;
-        /// <summary>As `3 cases cobalt bloom`.</summary>
-        public readonly string Words;
+        /// <summary>`3 cases` and `cobalt bloom`. Both stand in the row, so they need no good that this build knows.</summary>
+        internal readonly string Amount, Label;
         /// <summary>In credits, all of it.</summary>
         public readonly long Worth;
         /// <summary>The best mineral of its kind of ground, as the server marks it.</summary>
@@ -85,21 +70,12 @@ namespace TacSim.World
             IsFind = row.Bool("is_find");
             string unit = row.Str("unit", string.Empty);
             string counted = unit is "" or "each" ? string.Empty : unit == "t" || Quantity == 1 ? $" {unit}" : unit == "box" ? " boxes" : $" {unit}s";
-            Words = $"{Quantity}{counted} {row.Str("label", Good)}";
+            (Amount, Label) = ($"{Quantity}{counted}", row.Str("label", Good));
         }
 
         /// <summary>The most valuable first, as the server sends them. Null when it does not say what is in the hopper.</summary>
         internal static IReadOnlyList<TacSimHopperRow> Read(JsonNode contents) =>
             contents.IsArray ? contents.AsArray().Select(row => new TacSimHopperRow(row)).ToList() : null;
-
-        private const int Most = 4;
-
-        /// <summary>For one line of text: the best four, and how many kinds more there are.</summary>
-        public static string Line(IReadOnlyList<TacSimHopperRow> rows)
-        {
-            string best = string.Join(" · ", rows.Take(Most).Select(row => row.Worth > 0 ? $"{row.Words} {row.Worth}cr" : row.Words));
-            return rows.Count > Most ? $"{best} · and {rows.Count - Most} more" : best;
-        }
     }
 
     /// <summary>What the drill says after a core: go deeper here, or leave.</summary>

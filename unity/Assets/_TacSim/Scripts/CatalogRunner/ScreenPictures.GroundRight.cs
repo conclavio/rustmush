@@ -6,7 +6,7 @@ using TacSim.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pictures of the right column of the ground: quest, chips, readings and hopper. Boxes stand in for the parts of the screen that are not there yet.</summary>
+    /// <summary>The pictures of the right column of the ground: quest, chips, readings and hopper.</summary>
     internal static partial class ScreenPictures
     {
         private const string RightTwo = @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""out"" }]";
@@ -16,6 +16,8 @@ namespace TacSim.Tests
             // The drill of the first rig asks, and the second one drives.
             Right("trial-two-rigs", "asks: hole N241", 2, RightTwo, TrialWithTwo, 9_984),
             Right("rig-four", "full, waits", 2, @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""out"" }, { ""slot"": 3, ""state"": ""bay"" }, { ""slot"": 4, ""state"": ""parked"" }]", FourRigs, 7_978),
+            // All that the column can have at once: the step as a button, four rigs, two ores, an ended plan and more than five goods.
+            Right("rig-column", "Plan 1 ended: hold full", 2, @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""out"" }, { ""slot"": 3, ""state"": ""bay"" }, { ""slot"": 4, ""state"": ""parked"" }]", FourRigsAtRest, 7_978),
             Right("rig-none-read", "You have no readings of metals in view.", 1, null, NothingRead, 7_978),
             // The step is about carbon, and the tab shows metals.
             Right("rig-step-row", "Drive to M169", 2, null, () => ScreenStage.Fixture("site/ground_site.json")["rest"], 7_978, then: stage =>
@@ -24,7 +26,7 @@ namespace TacSim.Tests
                 var whole = ScreenStage.Fixture("site/ground_site.json")["whole"];
                 stage.Server.FramesBy["site.map"] = query => query.Str("view") == "site" ? whole : query.Str("family") == "carbon" ? CarbonRead() : null;
                 stage.Push("site.map", CarbonRead());
-                RightFollows(stage);
+                Follow(stage);
                 stage.Push("site.map", ScreenStage.Fixture("site/ground_site.json")["rest"]);
             }),
             Right("rig-step-slot", "READINGS, NEAREST FIRST · 2", 2, null, CarbonRead, 7_978),
@@ -42,38 +44,31 @@ namespace TacSim.Tests
                 ship["rigs"] = JsonNode.Parse(rigs ?? @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""bay"" }]");
                 var quest = QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Mining, recorded);
                 quest["checkpoints"].AsArray()[2]["progress"] = JsonNode.Parse(@"{ ""have"": 0, ""need"": 1, ""pending"": 0, ""left"": 1 }");
-                // No other ground before this one: the step of the quest goes by what was read there.
-                stage.OnSite(map(), ScreenStage.Fixture("site/ground_site.json")["whole"]);
+                // The same ground before it, with nothing read there yet: the step of the quest goes by the readings.
+                var before = map();
+                before["site"]["readings"] = JsonNode.NewArray();
+                before["site"]["no_readings"] = JsonNode.Null;
+                foreach (var rig in before["site"]["rigs"].AsArray()) rig["plan"] = JsonNode.Null;
+                stage.OnSite(before, ScreenStage.Fixture("site/ground_site.json")["whole"]);
                 stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { quest }, null, QuestFrames.TourUpTo(4));
             },
             Go = Ways(stage =>
             {
-                // The join takes this out.
-                GroundStandIn.Fill(stage.Hud);
                 var frame = map();
                 frame["site"]["clock"] = JsonNode.Parse($@"{{ ""now_ic"": {nowIc}, ""rate"": 24 }}");
                 // The same again when the client asks anew.
                 stage.OnSite(frame, ScreenStage.Fixture("site/ground_site.json")["whole"]);
-                RightFollows(stage);
+                Follow(stage);
                 int slot = frame["site"].Int("addressed");
                 if (slot != stage.Hud.Ground.Slot) stage.Hud.Ground.Acts.Press(stage.Hud.Ground.Pick(slot));
                 stage.Hud.SurfaceStage.SetOreFamilyFilter(frame["site"].Str("family_word"));
                 stage.Push("site.map", frame);
-                RightFollows(stage);
+                Follow(stage);
                 if (then == null) return;
                 then(stage);
-                RightFollows(stage);
+                Follow(stage);
             }),
         };
-
-        private static void RightFollows(ScreenStage stage)
-        {
-            stage.Server.Client.PumpMainThread();
-            ScreenStage.AMoment();
-            stage.Game.SyncMmorpgHudFramesForTests();
-            stage.Hud.LayOutChat();
-            stage.Hud.FollowGround();
-        }
 
         private static JsonNode RigAt(JsonNode like, int slot, string cell, string doing = "null")
         {
@@ -118,6 +113,16 @@ namespace TacSim.Tests
             for (int i = 0; i < 7; i++)
                 rows.Add(JsonNode.Parse($@"{{ ""target"": ""M{180 + i}"", ""cell"": [{34 + 4 * i}, 22], ""m"": {160 + 40 * i}, ""dir"": ""E"", ""family"": ""metals"", ""grade"": ""{(i % 2 == 0 ? "lean" : "fair")}"", ""grade_low"": ""lean"", ""text"": ""M{180 + i} {(i % 2 == 0 ? "lean" : "fair")} metals""{(i < 2 ? @", ""worked_out"": true" : string.Empty)} }}"));
             (site["presence_line"], site["other_rigs"]) = (JsonNode.FromString("Presence: N 200-500 m."), JsonNode.FromString("1 other rig in sight."));
+            return frame;
+        }
+
+        private static JsonNode FourRigsAtRest()
+        {
+            var frame = FourRigs();
+            var first = frame["site"]["rigs"][0];
+            (first["doing"], first["run"], first["ores"]) = (JsonNode.Null, JsonNode.Null, JsonNode.Parse(@"[""metals"",""carbon""]"));
+            first["home_ic"] = JsonNode.FromLong(7_978 + 86_400);
+            Over(first, "hold full");
             return frame;
         }
 

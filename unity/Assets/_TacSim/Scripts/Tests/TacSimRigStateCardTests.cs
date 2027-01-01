@@ -166,7 +166,6 @@ namespace TacSim.Tests
         public void BeforeTheFirstMap_TheCardSaysWhatItWaitsFor()
         {
             OnSiteWithTwoRigs(opens: false);
-            _standIns = GroundStandIn.Fill(_coord.Hud);
             Status(1, "out");
             _coord.ExecutePlayerCommand("ui:show_rig");
             Frame();

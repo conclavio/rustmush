@@ -22,8 +22,6 @@ namespace TacSim.UI
     /// Pooled 3D Screen-Space Tactical HUD Brackets &amp; Diegetic Combat Schematics:
     /// - Orbital Space (`ShipHelmSeated`): interactive click-to-lock/approach corner brackets projected over
     ///   3D ships &amp; ore asteroids with IFF colors, distance km, `[LOCKED]` reticle, and off-screen edge clamping.
-    /// - Planetary Surface (`PlanetarySurface`): projected 3D waypoint &amp; ore vein rings + bottom-center
-    ///   rover heading/speed/drill compass strip.
     /// - OOC Simulator Arena (`SimulatorArena`): projected 3D tank/mech target brackets (`[HIT XX%]` + click-to-lock)
     ///   and a live 4-quadrant MechWarrior/Tank directional armor + heat schematic at bottom-center.
     /// Zero per-frame GameObject allocations.
@@ -127,11 +125,6 @@ namespace TacSim.UI
         private Image _opticsRangefinderBg;
         private readonly List<Image> _opticsFrameStrokes = new List<Image>(16);
 
-        // Surface Rover Compass & Drill Strip (bottom-center above SurfaceRoverActions)
-        private GameObject _surfaceCompassWidget;
-        private Text _surfaceCompassText;
-        private Image _surfaceDrillIndicator;
-
         // Space Center Flight Reticle (subtle center pip when seated at helm)
         private GameObject _spaceReticleWidget;
         private readonly Image[] _spaceReticlePips = new Image[4];
@@ -162,7 +155,6 @@ namespace TacSim.UI
         private Button _dockBrakeBtn;
 
         private SpaceFlightController _space;
-        private SurfaceMiningController _surface;
         private OocArenaController _arena;
 
         public int ActiveBracketCount { get; private set; }
@@ -177,15 +169,12 @@ namespace TacSim.UI
         public bool ArenaCompassObjectivePipVisible => _compassObjectivePip != null && _compassObjectivePip.gameObject.activeSelf;
         public bool ArenaCompassWaypointPipVisible => _compassWaypointPip != null && _compassWaypointPip.gameObject.activeSelf;
         public bool ArenaCompassOrderBugVisible => _compassOrderBugPip != null && _compassOrderBugPip.gameObject.activeSelf;
-        public bool IsSurfaceCompassVisible => _surfaceCompassWidget != null && _surfaceCompassWidget.activeSelf;
         public bool IsSpaceQuestBannerVisible => _spaceQuestBannerWidget != null && _spaceQuestBannerWidget.activeSelf;
         public bool HasThemedHudSchematics =>
             _spaceQuestBannerWidget != null &&
-            _surfaceCompassWidget != null &&
             _arenaArmorWidget != null &&
             _arenaCompassWidget != null &&
             _spaceQuestBannerWidget.GetComponent<Image>()?.sprite != null &&
-            _surfaceCompassWidget.GetComponent<Image>()?.sprite != null &&
             _arenaArmorWidget.GetComponent<Image>()?.sprite != null &&
             _arenaCompassWidget.GetComponent<Image>()?.sprite != null;
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
@@ -252,7 +241,6 @@ namespace TacSim.UI
             OnDockBrakeClicked?.Invoke();
             return true;
         }
-        public string SurfaceCompassSnapshot => _surfaceCompassText != null ? _surfaceCompassText.text : string.Empty;
         public string ArenaArmorSummarySnapshot => _arenaDriveStrip != null ? _arenaDriveStrip.text : string.Empty;
         public string ArenaGunnerySnapshot => _arenaGunneryStrip != null ? _arenaGunneryStrip.text : string.Empty;
         public string ArenaArmorPlatesSnapshot =>
@@ -264,7 +252,6 @@ namespace TacSim.UI
         public bool ArenaObjectiveBracketActive { get; private set; }
         public bool ArenaDriveWaypointBracketActive { get; private set; }
         public int OffscreenThreatBracketCount { get; private set; }
-        public int QuestOreBracketCount { get; private set; }
         public string GetActiveBracketTagSnapshot(int index) =>
             (index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].TagLabel != null)
                 ? (_pool[index].TagLabel.text ?? string.Empty)
@@ -459,17 +446,15 @@ namespace TacSim.UI
 
             BuildSpaceCenterReticle(_layerRect);
             BuildDockingAlignmentReticle(_layerRect);
-            BuildSurfaceCompassStrip(_layerRect);
             BuildArenaArmorSchematic(_layerRect);
             BuildArenaCompassTape(_layerRect);
             BuildArenaCombatFeedbackWidgets(_layerRect);
             BuildArenaGunnerOpticsReticle(_layerRect);
         }
 
-        public void BindControllers(SpaceFlightController space, SurfaceMiningController surface, OocArenaController arena)
+        public void BindControllers(SpaceFlightController space, OocArenaController arena)
         {
             _space = space;
-            _surface = surface;
             _arena = arena;
         }
 
@@ -483,7 +468,6 @@ namespace TacSim.UI
             _spaceQuestPortLabel = string.Empty;
             if (_spaceQuestBannerText != null) _spaceQuestBannerText.text = string.Empty;
             if (_dockingReticleWidget != null) _dockingReticleWidget.SetActive(false);
-            if (_surfaceCompassWidget != null) _surfaceCompassWidget.SetActive(false);
             if (_arenaArmorWidget != null) _arenaArmorWidget.SetActive(false);
             if (_arenaCompassWidget != null) _arenaCompassWidget.SetActive(false);
             if (_arenaHitmarkerRoot != null) _arenaHitmarkerRoot.SetActive(false);
@@ -606,7 +590,6 @@ namespace TacSim.UI
             if (_spaceReticleStatusText != null) _spaceReticleStatusText.text = string.Empty;
                 if (_spaceQuestBannerWidget != null) _spaceQuestBannerWidget.SetActive(false);
                 if (_dockingReticleWidget != null) _dockingReticleWidget.SetActive(false);
-                if (_surfaceCompassWidget != null) _surfaceCompassWidget.SetActive(false);
                 if (_arenaArmorWidget != null) _arenaArmorWidget.SetActive(false);
                 if (_arenaCompassWidget != null) _arenaCompassWidget.SetActive(false);
                 if (_arenaCritBannerRoot != null) _arenaCritBannerRoot.SetActive(false);
@@ -631,8 +614,6 @@ namespace TacSim.UI
                 _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive && !spaceHullWrecked && !string.IsNullOrEmpty(_spaceQuestPortId));
             if (_dockingReticleWidget != null)
                 _dockingReticleWidget.SetActive(dockingActive);
-            if (_surfaceCompassWidget != null)
-                _surfaceCompassWidget.SetActive(stage == TacSimActiveStage.PlanetarySurface);
             if (_arenaArmorWidget != null)
                 _arenaArmorWidget.SetActive(liveArena);
             if (_arenaCompassWidget != null)
@@ -653,9 +634,6 @@ namespace TacSim.UI
             {
                 case TacSimActiveStage.ShipHelmSeated:
                     SyncSpaceBrackets(cam, sw, sh, canvasSize);
-                    break;
-                case TacSimActiveStage.PlanetarySurface:
-                    SyncSurfaceBracketsAndCompass(cam, sw, sh, canvasSize);
                     break;
                 case TacSimActiveStage.SimulatorArena:
                     if (spectatorArena)
@@ -1066,85 +1044,6 @@ namespace TacSim.UI
                 if (_spaceReticlePips[i] != null)
                     _spaceReticlePips[i].color = pipCol;
             }
-        }
-
-        private void SyncSurfaceBracketsAndCompass(Camera cam, float sw, float sh, Vector2 canvasSize)
-        {
-            QuestOreBracketCount = 0;
-            if (_surface == null)
-            {
-                HideAllBrackets();
-                return;
-            }
-
-            if (_surfaceCompassText != null)
-            {
-                float hdg = (_surface.RoverHeadingDeg % 360f + 360f) % 360f;
-                string drillStr = _surface.IsDrillingActive ? "DRILLING" : "DRILL READY";
-                string questTag = !string.IsNullOrEmpty(_surface.QuestTargetOreSlug)
-                    ? $"  |  QUEST: {_surface.QuestTargetOreSlug.Replace('_', ' ').ToUpperInvariant()}"
-                    : string.Empty;
-                _surfaceCompassText.text =
-                    $"HDG {hdg:000}°  |  {_surface.RoverSpeedKph:0} kph  |  CELL ({_surface.AuthoritativeSiteCellX},{_surface.AuthoritativeSiteCellY})  |  {drillStr}{questTag}";
-            }
-            if (_surfaceDrillIndicator != null)
-            {
-                _surfaceDrillIndicator.color = _surface.IsDrillingActive
-                    ? new Color(1.0f, 0.72f, 0.18f, 1f)
-                    : new Color(0.22f, 0.80f, 0.56f, 0.9f);
-            }
-
-            if (cam == null && ScreenProjectionOverrideForTests == null)
-            {
-                HideAllBrackets();
-                return;
-            }
-
-            int used = 0;
-            if (_surface.TryGetActiveWaypointWorldPos(out Vector3 wpPos, out string wpLabel) && used < MaxBrackets)
-            {
-                Vector3 sp = ProjectToScreen(cam, wpPos);
-                ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 52f, out Vector2 pos, out _, out bool clamped);
-                float distM = _surface.RoverTransform != null ? Vector3.Distance(_surface.RoverTransform.position, wpPos) : 0f;
-                ConfigureBracket(
-                    _pool[used],
-                    pos,
-                    58f,
-                    new Color(0.32f, 0.96f, 1.0f, 0.95f),
-                    clamped ? $"» {wpLabel}" : wpLabel,
-                    $"{distM:0} m",
-                    string.Empty,
-                    isRock: false,
-                    isArena: false,
-                    interactive: false);
-                used++;
-            }
-
-            var beacons = _surface.OreBeacons;
-            for (int i = 0; i < beacons.Count && used < MaxBrackets; i++)
-            {
-                var bc = beacons[i];
-                Vector3 sp = ProjectToScreen(cam, bc.WorldPos);
-                if (sp.z < 0f && !bc.IsQuestTarget) continue; // Keep off-screen non-quest ore beacons clean
-                ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 48f, out Vector2 pos, out _, out bool clamped);
-                if (clamped && !bc.IsQuestTarget) continue;
-                float distM = _surface.RoverTransform != null ? Vector3.Distance(_surface.RoverTransform.position, bc.WorldPos) : 0f;
-                if (bc.IsQuestTarget)
-                {
-                    QuestOreBracketCount++;
-                    Color qCol = new Color(1.0f, 0.88f, 0.24f, 0.98f);
-                    string qTag = clamped ? "» [QUEST] ORE" : "[QUEST] ORE";
-                    ConfigureBracket(_pool[used], pos, 56f, qCol, qTag, $"{distM:0} m", string.Empty, false, false, interactive: false);
-                }
-                else
-                {
-                    Color col = bc.Echo?.Color ?? (bc.IsRich ? new Color(0.24f, 1.0f, 0.58f, 0.94f) : new Color(0.95f, 0.78f, 0.28f, 0.88f));
-                    ConfigureBracket(_pool[used], pos, 46f, col, bc.Echo != null ? $"{bc.Echo.Word} ECHO".ToUpperInvariant() : bc.IsRich ? "RICH ORE" : "ORE VEIN", $"{distM:0} m", string.Empty, false, false, interactive: false);
-                }
-                used++;
-            }
-
-            HideUnusedBracketsFrom(used);
         }
 
         private void SyncArenaBracketsAndArmor(Camera cam, float sw, float sh, Vector2 canvasSize, int opticsZoomLevel = 0, bool cupolaView = false)
@@ -1936,27 +1835,6 @@ namespace TacSim.UI
                     : (assistOn
                         ? new Color(0.14f, 0.46f, 0.28f, 0.94f)
                         : new Color(0.18f, 0.28f, 0.38f, 0.94f));
-        }
-
-        private void BuildSurfaceCompassStrip(Transform parent)
-        {
-            _surfaceCompassWidget = CreatePanel(
-                parent,
-                "SurfaceRoverCompassStrip",
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(-188f, 72f),
-                new Vector2(242f, 102f),
-                new Color(0.03f, 0.07f, 0.11f, 0.90f));
-            TacSimUiTheme.ApplyPanelChrome(_surfaceCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.07f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
-
-            var dotGo = CreatePanel(_surfaceCompassWidget.transform, "DrillLed", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(10f, -5f), new Vector2(20f, 5f), new Color(0.24f, 0.84f, 0.58f, 1f));
-            _surfaceDrillIndicator = dotGo.GetComponent<Image>();
-
-            _surfaceCompassText = CreateText(_surfaceCompassWidget.transform, "HDG 180°  |  0 kph  |  CELL (128,124)  |  DRILL READY", 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.95f, 1f));
-            SetRect(_surfaceCompassText.rectTransform, Vector2.zero, Vector2.one, new Vector2(26f, 0f), new Vector2(-10f, 0f));
-
-            _surfaceCompassWidget.SetActive(false);
         }
 
         private void BuildArenaArmorSchematic(Transform parent)

@@ -68,7 +68,6 @@ namespace TacSim.Tests
         {
             OnSiteWithTwoRigs(opens: false);
             Status(1, "out");
-            _standIns = GroundStandIn.Fill(_coord.Hud);
             _coord.ExecutePlayerCommand("ui:show_rig");
             Frame();
             Assert.IsTrue(NewGround.IsShown);

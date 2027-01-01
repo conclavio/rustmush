@@ -153,7 +153,7 @@ namespace TacSim.UI
             TacSimKitWords.Stand(_title.rectTransform, Pad, 0f, sizes - Pad - 6f, TacSimGroundMap.HeadHeight);
             _sizes.Show(new[]
             {
-                new TacSimKitChoice(Near, near == null ? "around the rig" : Side(near.Shown.width)),
+                new TacSimKitChoice(Near, near == null ? "near" : Side(near.Shown.width)),
                 new TacSimKitChoice(Whole, "whole site"),
             }, Ground.ShowsWhole ? Whole : Near);
             _sizes.LayOut(sizes, 2f, SizesWidth, TacSimKitSegments.Low);

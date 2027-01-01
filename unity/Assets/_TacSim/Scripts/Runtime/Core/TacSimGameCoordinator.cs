@@ -262,13 +262,13 @@ namespace TacSim.Core
             if (Hud.ReplayHud != null)
                 Hud.ReplayHud.BindArena(ArenaStage);
             if (Hud.Minimap != null)
-                Hud.Minimap.BindWorldSources(StationWorld, ShipInterior, SpaceStage, SurfaceStage, ArenaStage);
+                Hud.Minimap.BindWorldSources(StationWorld, ShipInterior, SpaceStage, ArenaStage);
             if (Hud.CharacterSheet != null)
                 Hud.CharacterSheet.BindSources(TradeState, SpaceStage, SurfaceStage, ArenaStage);
             if (Hud.TacticalBrackets != null)
-                Hud.TacticalBrackets.BindControllers(SpaceStage, SurfaceStage, ArenaStage);
+                Hud.TacticalBrackets.BindControllers(SpaceStage, ArenaStage);
             if (Hud.TacticalOverview != null)
-                Hud.TacticalOverview.BindControllers(SpaceStage, SurfaceStage, ArenaStage);
+                Hud.TacticalOverview.BindControllers(SpaceStage, ArenaStage);
             if (Hud.DisplayOptions != null)
             {
                 Hud.DisplayOptions.BindSubsystems(Audio, CameraRig);
@@ -619,7 +619,6 @@ namespace TacSim.Core
                     if (isRock) TryOrderSpaceRockApproach(safeId);
                     else GivePanelCommand($"+tac/lock {safeId}");
                 };
-                Hud.Minimap.OnSurfaceCellClicked += (sx, sy) => DriveRigTo(sx, sy);
                 Hud.Minimap.OnArenaMinimapContactClicked += desig =>
                 {
                     if (ArenaStage != null && MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
@@ -644,9 +643,6 @@ namespace TacSim.Core
             if (Hud.Overlays != null)
             {
                 Hud.Overlays.OnCommandRequested += cmd => GivePanelCommand(cmd);
-                Hud.Overlays.OnExitSurfaceExcursionRequested += ExitPlanetarySurfaceStage;
-                Hud.Overlays.OnOpenGroundChartRequested += () => Hud.GroundChart?.SetOpen(true);
-                Hud.Overlays.OnClaimsRequested += Hud.OpenClaims;
                 Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.Overlays.OnSimReceiptCopied += _ => Hud?.FloatingCallouts?.ShowCallout("SIM RECEIPT COPIED TO CLIPBOARD", new Color(0.45f, 0.94f, 1f, 1f), 1.6f);
@@ -895,12 +891,6 @@ namespace TacSim.Core
                 {
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     GivePanelCommand($"+tac/hail {safeId}");
-                };
-                Hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (sx, sy) =>
-                {
-                    if (!DriveRigTo(sx, sy)) return;
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout($"ROVER DRIVE -> ({sx},{sy})", new Color(0.32f, 0.96f, 1f, 1f), 1.5f);
                 };
                 Hud.TacticalOverview.OnArenaContactLockClicked += desig =>
                 {
@@ -1465,8 +1455,8 @@ namespace TacSim.Core
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
             {
-                SurfaceStage.CycleOreFamily(dir);
-                Hud?.Overlays?.RefreshSurfaceHud();
+                // As a press on its tab: the map with the readings of that ore is asked for.
+                GivePanelCommand($"surface:family:{SurfaceStage.NextOreFamily(dir)}");
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
             {
@@ -1563,12 +1553,12 @@ namespace TacSim.Core
                 if (Hud?.QuestJournal != null &&
                     Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var miningStatus))
                 {
-                    SurfaceStage.SetQuestMiningTarget(miningStatus.TargetOreSlug, miningStatus.RecommendedFamily);
+                    SurfaceStage.SetQuestMiningTarget(miningStatus.RecommendedFamily);
                     if (SurfaceStage.QuestReadings() == null) AskQuestReadings();
                 }
                 else
                 {
-                    SurfaceStage.SetQuestMiningTarget(string.Empty, string.Empty);
+                    SurfaceStage.SetQuestMiningTarget(string.Empty);
                 }
             }
         }
@@ -1744,26 +1734,6 @@ namespace TacSim.Core
                 case TacSimActiveStage.ShipHelmSeated:
                 {
                     SyncHelmFrames();
-                    break;
-                }
-                case TacSimActiveStage.PlanetarySurface:
-                {
-                    int? batt = SurfaceStage != null ? SurfaceStage.ChargePct : null;
-                    int hop = SurfaceStage != null ? SurfaceStage.HopperLoadedTonnes : 0;
-                    int hopCap = SurfaceStage != null ? Mathf.Max(1, SurfaceStage.HopperCapacityTonnes) : 6;
-                    Hud.UnitFrames.UpdatePlayerFrame(
-                        "SURF",
-                        new Color(0.48f, 0.34f, 0.14f, 0.96f),
-                        $"ROVER RIG {SurfaceStage?.AddressedRigSlot ?? 1}",
-                        SurfaceStage?.ActiveSiteTitle ?? "Planetary Surface",
-                        (batt ?? 0) / 100f,
-                        $"BATTERY {batt?.ToString() ?? "?"}%",
-                        batt == null ? new Color(0.5f, 0.56f, 0.62f, 0.95f) : batt > 30 ? new Color(0.24f, 0.78f, 0.44f, 0.95f) : new Color(0.92f, 0.32f, 0.22f, 0.95f),
-                        hop / (float)hopCap,
-                        $"HOPPER {hop}/{hopCap} t",
-                        new Color(0.24f, 0.74f, 0.92f, 0.95f),
-                        $"CELL ({SurfaceStage?.AuthoritativeSiteCellX ?? 0}, {SurfaceStage?.AuthoritativeSiteCellY ?? 0})");
-                    Hud.UnitFrames.ClearTarget();
                     break;
                 }
                 case TacSimActiveStage.SimulatorArena:
@@ -3047,7 +3017,7 @@ namespace TacSim.Core
             }
             if (cmd.StartsWith("surface:", StringComparison.OrdinalIgnoreCase))
             {
-                if (Audio != null && (cmd == "surface:scan" || cmd == "surface:sound"))
+                if (Audio != null && cmd == "surface:scan")
                     Audio.PlayRadarScanPing();
                 string rigCmd = ResolveSurfaceCommand(cmd, SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
                 // Never forward the panel's own words to the server: it knows none of them.
