@@ -4821,21 +4821,6 @@ mod tests {
             1,
             "a stranded rig's day has run"
         );
-        // A rig whose pilot is asked rests until the tick asks again, or until it has acted since.
-        let ordinal = out_idle(1, launched).ordinal;
-        for (of, until, picked) in [
-            (ordinal, now + 1, 0),
-            (ordinal, now, 1),
-            (ordinal + 1, now + 1, 1),
-        ] {
-            let mut asked = SurfaceTickState::default();
-            asked.asked.insert(ObjId(1), (of, until));
-            assert_eq!(
-                pick(vec![out_idle(1, launched)], &asked, &idle).len(),
-                picked,
-                "asked at act {of} until {until}"
-            );
-        }
         let mut idle_resting = SurfaceTickState {
             fires: 100,
             ..SurfaceTickState::default()
@@ -4851,6 +4836,32 @@ mod tests {
                 .all(|c| !c.3),
             "a live plan is never idle"
         );
+    }
+
+    /// **A rig whose pilot is asked rests** until the tick asks again, or until it has acted since. Its
+    /// own test: in the one above, its records tipped the stack frame over the lint's limit.
+    #[test]
+    fn a_rig_whose_pilot_is_asked_rests() {
+        let now = 100_000;
+        let launched = now - crate::surface::plan::IDLE_PARK_IC_SECS;
+        let idle = PlanReads {
+            lessee: &lessee_7,
+            shown: &nothing_shown,
+            helm: &helm_8,
+        };
+        let ordinal = out_idle(1, launched).ordinal;
+        for (of, until, picked) in [
+            (ordinal, now + 1, 0),
+            (ordinal, now, 1),
+            (ordinal + 1, now + 1, 1),
+        ] {
+            let mut state = SurfaceTickState::default();
+            state.asked.insert(ObjId(1), (of, until));
+            let rigs = vec![out_idle(1, launched)];
+            let (found, _) = candidates(rigs, now, |_| (0, 0), |_| None, |_| None, &state, &idle);
+            assert_eq!(found.len(), picked, "asked at act {of} until {until}");
+            assert!(found.iter().all(|c| c.idle), "picked to drive home");
+        }
     }
 
     /// **A plan untold is a candidate even inside the step's back-off** (doc 20 cut SM.11). Its
