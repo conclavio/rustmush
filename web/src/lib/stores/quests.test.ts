@@ -695,7 +695,7 @@ describe("QuestsStore", () => {
     // What the server says of the passage goes before what the client could count (53a B-574).
     const hold = { propellantKg: 42_000, provisionsCrewDays: 10, cargoLines: [] };
     const short = departureCheck(dest, null, hold, passageOf("stickney", { burn_t: 59, crew_days: 10 }, 42, 10));
-    expect(short).toMatchObject({ tag: "[FUEL SHORT]", supplies: "Fuel 42/59 t (17 t short) · Provisions 10/10 d", stocked: false });
+    expect(short).toMatchObject({ tag: "[FUEL SHORT]", supplies: "Fuel 42/60 t (18 t short) · Provisions 10/10 d", stocked: false });
   });
 
   it("detects when a cross-port buy+deliver quest requires local Exchange procurement before boarding", () => {

@@ -3801,8 +3801,8 @@ async fn top_up(rig: &mut Rig, who: ObjId, minor: i64) {
     assert!(!out.contains("denied"), "{out}");
 }
 
-/// From the chandlery: reaction mass and provisions bought until the planner's burn
-/// and crew-days for `dest` are aboard (IC10's loop).
+/// From the chandlery: reaction mass and provisions bought until the planner's burn, the 1 t for
+/// maneuvers and the crew-days for `dest` are aboard (IC10's loop).
 async fn bunker(rig: &mut Rig, who: ObjId, dest: &str, fuel: ListingId, food: ListingId) {
     for _ in 0..6 {
         let plan = run(rig, who, &format!("+ship/plan {dest}")).await;
@@ -3812,7 +3812,7 @@ async fn bunker(rig: &mut Rig, who: ObjId, dest: &str, fuel: ListingId, food: Li
             return;
         }
         if tank <= burn {
-            let _ = buy(rig, who, fuel, burn - tank).await;
+            let _ = buy(rig, who, fuel, burn + 1 - tank).await;
         }
         if locker < days {
             let _ = buy(rig, who, food, days - locker).await;

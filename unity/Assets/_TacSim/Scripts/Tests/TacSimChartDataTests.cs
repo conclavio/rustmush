@@ -95,7 +95,7 @@ namespace TacSim.Tests
             Assert.AreEqual(("1.6 game hours", "1 game minute", "3 game minutes", "1.0 game days"), (TacSimChartWords.Game(5_610), TacSimChartWords.Game(60), TacSimChartWords.Game(170), TacSimChartWords.Game(86_400)));
             var window = Recorded().FindWindowForPort("Stickney Yards");
             Assert.AreEqual("in 11 d 6 h (270 game days)", TacSimChartWords.OnDay(window.Fastest.OffsetDays));
-            Assert.AreEqual("today", TacSimChartWords.OnDay(Recorded().FindWindowForPort("Rheasilvia Commons").Worst.OffsetDays));
+            Assert.AreEqual("today", TacSimChartWords.OnDay(window.Worst.OffsetDays));
             Assert.AreEqual("in 1 h 00 min (1 game day)", TacSimChartWords.OnDay(1));
         }
 

@@ -159,7 +159,7 @@ namespace TacSim.UI
             run.Seconds = passage.Seconds;
             run.CostMinor = passage.BurnT * fuel + passage.SoloDays * stores;
             // What nobody has said is not missing.
-            run.LacksMinor = (trade.KnowsTank ? Math.Max(0, passage.BurnT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, passage.SoloDays - trade.StoresCrewDays) * stores : 0L);
+            run.LacksMinor = (trade.KnowsTank ? Math.Max(0, passage.BurnT + trade.ChartManeuverT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, passage.SoloDays - trade.StoresCrewDays) * stores : 0L);
             return passage;
         }
 

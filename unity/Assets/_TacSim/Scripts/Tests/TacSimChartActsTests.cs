@@ -241,7 +241,7 @@ namespace TacSim.Tests
             var card = Map.Places.Card.Frame;
             var slowest = card.Root.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "SLOWEST").rectTransform;
             Assert.LessOrEqual(-slowest.offsetMin.y, card.MiddleRoom);
-            StringAssert.Contains("\nSlowest 5 h 21 min · 56 t in 1 h 00 min (1 game day)\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
+            StringAssert.Contains("\nSlowest today\nFuel and provisions for the arrival picked under Departure: 8 h after leaving.\n", Card);
         }
 
         [Test]
@@ -321,6 +321,14 @@ namespace TacSim.Tests
             Assert.AreEqual("Confirm", Says(TacSimChartActs.DepartId), "the first press holds");
             ChartRig.Press(Map, TacSimChartActs.DepartId);
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, _sent);
+        }
+
+        [TestCase(1, " Takes 31 of 60 t of fuel and 6 of 60 crew-days. 1 t of fuel stays aboard for maneuvers.")]
+        [TestCase(0, " Takes 31 of 60 t of fuel and 6 of 60 crew-days.")]
+        public void TheFlightSaysWhatStaysAboardForManeuvers_AndNothingOfItFromAPad(int kept, string says)
+        {
+            var passage = new TacSimPassage { IcSecs = 266_400, BurnT = 31, TankT = 60, CrewDays = 6, StoresDays = 60, ManeuverT = kept };
+            StringAssert.EndsWith(says, TacSimChartActs.Flight(passage));
         }
 
         [Test]
@@ -452,7 +460,7 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitState.Unknown, Map.ButtonOf(TacSimChartActs.DepartureId).State);
             // The order can be filed all the same: the server answers it.
             Assert.IsTrue(Map.IsDepartButtonInteractable);
-            StringAssert.Contains("\nFuel 60 of 50 t\n", Card, "the chart has the flight at the load now");
+            StringAssert.Contains("\nFuel 60 of 51 t\n", Card, "the chart has the flight at the load now");
         }
 
         [Test]

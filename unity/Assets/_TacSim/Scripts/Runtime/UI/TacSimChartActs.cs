@@ -116,14 +116,15 @@ namespace TacSim.UI
             };
         }
 
-        /// <summary>`3 h 05 min (3.1 game days), there about 14:05 (21:05 UTC) today. Takes 31 of 60 t of fuel and 6 of 60 crew-days. Duty about 20 cr.`</summary>
+        /// <summary>`3 h 05 min (3.1 game days), there about 14:05 (21:05 UTC) today. Takes 31 of 60 t of fuel and 6 of 60 crew-days. 1 t of fuel stays aboard for maneuvers. Duty about 20 cr.`</summary>
         internal static string Flight(TacSimPassage passage)
         {
             if (!(passage?.IcSecs is { } secs)) return string.Empty;
             var takes = new List<string>(2);
             if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
             if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days");
-            return Joined(There(TacSimChartWords.Flight(secs), passage), takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, Duty(passage));
+            return Joined(There(TacSimChartWords.Flight(secs), passage), takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null,
+                passage.BurnT.HasValue && passage.TankT.HasValue && passage.ManeuverT > 0 ? $"{passage.ManeuverT} t of fuel stays aboard for maneuvers." : null, Duty(passage));
         }
 
         /// <summary>`1 min, there about 14:05 (21:05 UTC) today.` Of a passage with a time.</summary>

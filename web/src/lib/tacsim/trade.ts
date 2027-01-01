@@ -369,6 +369,8 @@ export interface PassageHere {
 export interface PassagesInView {
   port: string;
   to: Readonly<Record<string, PassageHere>>;
+  /** The fuel that a departure from that port keeps aboard for maneuvers, beside the burn. */
+  maneuverT?: number;
 }
 
 export interface MarketBulletinSnapshot {

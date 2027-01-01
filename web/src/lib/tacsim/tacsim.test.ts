@@ -4396,7 +4396,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_name: "Drift Kestrel",
         docked: true,
         port: "ceres",
-        stowage: { cargo_kg: 0, cargo_limit_kg: 100_000, tank_kg: 1_000, tank_limit_kg: 80_000, stores_days: 1, stores_limit_days: 120, items: [] },
+        stowage: { cargo_kg: 0, cargo_limit_kg: 100_000, tank_kg: 2_000, tank_limit_kg: 80_000, stores_days: 1, stores_limit_days: 120, items: [] },
       },
     });
 
@@ -4421,7 +4421,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByRole("button", { name: /Fire Beam/i })).toBeTruthy();
 
-    // 2. Direct vendor NPC modal offers atomic 1-click buy (+market/buy #42=69 go max=276000) & Open Shop
+    // 2. Direct vendor NPC modal offers atomic 1-click buy (+market/buy #42=68 go max=272000) & Open Shop
     app.tacsim.openNpcModal({
       id: "npc.rosalind",
       name: "Rosalind Qureshi-Mbeki",
@@ -4429,12 +4429,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     await vi.dynamicImportSettled();
-    const directBuyBtn = screen.getByRole("button", { name: /Top Up \+69 reaction mass \(2760\.00cr\)/i });
+    const directBuyBtn = screen.getByRole("button", { name: /Top Up \+68 reaction mass \(2720\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
     await fireEvent.click(directBuyBtn);
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=69 go max=276000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=68 go max=272000"))).toBe(true);
     app.tacsim.closeModal();
 
     // 3. Departure flips automatically to 3D Orbital Departure & Cruise View with live real countdown
@@ -4559,7 +4559,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 56t and stores (3d) < 6d
     const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(preflightPill.textContent).toContain("Fuel 12/57 t (45 t short)");
+    expect(preflightPill.textContent).toContain("Fuel 12/58 t (46 t short)");
     expect(preflightPill.textContent).toContain("Provisions 3/6 d (3 d short)");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
     expect(sent).toContain("+ship/leave");
@@ -4880,17 +4880,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
-    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 57t for Stickney with a full hold -> +37t)
+    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 57t for Stickney with a full hold -> +38t)
     app.tacsim.openModal("trade");
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
-    expect(banner.textContent).toContain("Top Up +37t Fuel");
+    expect(banner.textContent).toContain("Top Up +38t Fuel");
     for (const press of [1, 2]) {
-      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+37t Fuel/i }));
-      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=37"))).toBe(press === 2);
+      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+38t Fuel/i }));
+      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=38"))).toBe(press === 2);
     }
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=37 go max=148000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=38 go max=152000"))).toBe(true);
 
     // 3. Full 80/80t tank suppresses impossible buy button and shows Fuel tank full
     app.tacsim.observePortTrade({
@@ -5592,7 +5592,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(document.querySelectorAll(".dest-card").length).toBeGreaterThan(2);
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflight.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(preflight.textContent).toContain("Fuel 20/57 t (37 t short)");
+    expect(preflight.textContent).toContain("Fuel 20/58 t (38 t short)");
     expect(preflight.textContent).toContain("Provisions 3/6 d (3 d short)");
 
     // She is short, so the server would refuse her, and the button says why
@@ -5781,7 +5781,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
     expect(profitBanner.textContent).toContain("18 Metals → Stickney Yards");
     expect(profitBanner.textContent).toContain("Est. +1440cr over cost, before fuel");
-    expect(profitBanner.textContent).toContain("reserving 1480cr for fuel/stores");
+    expect(profitBanner.textContent).toContain("reserving 1520cr for fuel/stores");
 
     const loadBtn = screen.getByRole("button", { name: /Load 18 Metals \(3600\.00cr\)/i });
     await fireEvent.click(loadBtn);
@@ -6301,14 +6301,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(plan).not.toBeNull();
     expect(plan?.destLabel).toBe("Stickney Yards");
     expect(plan?.canBuyAll).toBe(true);
-    expect(plan?.totalCostMinor).toBe(163_000);
-    expect(plan?.totalCostText).toBe("1630.00cr");
+    expect(plan?.totalCostMinor).toBe(167_000);
+    expect(plan?.totalCostText).toBe("1670.00cr");
     expect(plan?.items.map((it) => [it.slug, it.ask.listingId, it.haveQty, it.needQty, it.qty])).toEqual([
-      ["propellant", 42, 10, 50, 40],
+      ["propellant", 42, 10, 51, 41],
       ["provisions", 44, 2, 5, 3],
     ]);
 
-    // Tight liquid credits (1610cr < 1630cr) hides Top Up All while keeping individual buttons
+    // Tight liquid credits (1610cr < 1670cr) hides Top Up All while keeping individual buttons
     const tightPlan = computeRouteSupplyTopUps(toStickney(10, 2), asks, goodsById, shortStowage, 161_000);
     expect(tightPlan?.canBuyAll).toBe(false);
     expect(tightPlan?.items).toHaveLength(2);
@@ -6400,20 +6400,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const banner = screen.getByRole("status", { name: "route supply top-up" });
     expect(banner.textContent).toContain("[ROUTE TOP-UP]");
     expect(banner.textContent).toContain("Stickney Yards:");
-    expect(banner.textContent).toContain("Fuel 10/50t (+40t)");
+    expect(banner.textContent).toContain("Fuel 10/51t (+41t)");
     expect(banner.textContent).toContain("Stores 2/5d (+3d)");
 
     const beforeCount = socket.sent.length;
-    const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1670\.00cr\)/i });
     const run = vi.spyOn(app.tacsim.batch, "start").mockImplementation((commands, send) => (send(commands[0]!), true));
     await fireEvent.click(buyAllBtn);
     await fireEvent.click(buyAllBtn);
     await tick();
     // The fuel goes first, and the stores wait for it in the same run.
     const afterSent = socket.sent.slice(beforeCount);
-    expect(afterSent.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(afterSent.some((raw) => raw.includes("+market/buy #42=41 go max=164000"))).toBe(true);
     expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
-    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000"]);
+    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=41 go max=164000", "+market/buy #44=3 go max=3000"]);
     run.mockRestore();
 
     // 3. Step 2 Refit suppresses [ROUTE TOP-UP] cleanly
@@ -6561,8 +6561,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       creditsMinor: 560_000,
     });
     expect(fuelBoost.routeBoosted).toBe(true);
-    expect(fuelBoost.qty).toBe(40);
-    expect(fuelBoost.buttonLabel).toBe("Top Up +40 Reaction Mass · Route-Ready (1600.00cr)");
+    expect(fuelBoost.qty).toBe(41);
+    expect(fuelBoost.buttonLabel).toBe("Top Up +41 Reaction Mass · Route-Ready (1640.00cr)");
 
     const fuelSafeCargo = computeVendorQuickBuyPlan({
       ask: asks[2]!,
@@ -6575,9 +6575,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stowage: stowageLowFuel,
       creditsMinor: 560_000,
     });
-    expect(fuelSafeCargo.qty).toBe(20);
-    expect(fuelSafeCargo.reservedFuelMinor).toBe(160_000);
-    expect(fuelSafeCargo.buttonLabel).toBe("Buy 20 Metals · fuel reserved (4000.00cr)");
+    expect(fuelSafeCargo.qty).toBe(19);
+    expect(fuelSafeCargo.reservedFuelMinor).toBe(164_000);
+    expect(fuelSafeCargo.buttonLabel).toBe("Buy 19 Metals · fuel reserved (3800.00cr)");
 
     // Purchases add up, so the five that are aboard already shorten the purchase of twelve.
     const ofTwelve = {
@@ -6697,13 +6697,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // The next purchase waits for the board after this one, so every question is answered at once here.
     vi.spyOn(app.portFeeds, "view").mockReturnValue({ state: "data", data: {}, frame: {}, old: false, trouble: null });
     const rosalindBefore = socket.sent.length;
-    const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
+    const rosalindBtn = screen.getByRole("button", { name: /Top Up \+41 Reaction Mass · Route-Ready \(1640\.00cr\)/i });
     await fireEvent.click(rosalindBtn);
     await fireEvent.click(rosalindBtn);
     await tick();
-    expect(socket.sent.slice(rosalindBefore).some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(socket.sent.slice(rosalindBefore).some((raw) => raw.includes("+market/buy #42=41 go max=164000"))).toBe(true);
 
-    // Clear quest -> Margit reserves 1600cr for fuel and offers Buy 20 Metals · fuel reserved (4000.00cr)
+    // Clear quest -> Margit reserves 1640cr for fuel and offers Buy 19 Metals · fuel reserved (3800.00cr)
     app.quests.applyFrame({ schema: 1, active: [], available: [], completed: [] });
     app.tacsim.openNpcModal({
       id: "npc.margit",
@@ -6714,11 +6714,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const margitBefore = socket.sent.length;
-    const margitBtn = screen.getByRole("button", { name: /Buy 20 Metals · fuel reserved \(4000\.00cr\)/i });
+    const margitBtn = screen.getByRole("button", { name: /Buy 19 Metals · fuel reserved \(3800\.00cr\)/i });
     await fireEvent.click(margitBtn);
     await fireEvent.click(margitBtn);
     await tick();
-    expect(socket.sent.slice(margitBefore).some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
+    expect(socket.sent.slice(margitBefore).some((raw) => raw.includes("+market/buy #201=19 go max=380000"))).toBe(true);
 
     // Stickney arrival -> Jonas skips unfunded bid #500 and sells to funded bid #501
     app.tacsim.observePortTrade({
@@ -6873,7 +6873,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const emptyReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
     expect(emptyReadyPill.textContent).toContain(
-      "[READY TO LEAVE] Fuel 55/50 t · Provisions 10/5 d",
+      "[READY TO LEAVE] Fuel 55/51 t · Provisions 10/5 d",
     );
     expect(emptyReadyPill.classList.contains("ready")).toBe(false);
     expect(emptyReadyPill.textContent).toContain("4.1 IC days, ~4h 08m real");
@@ -7229,15 +7229,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
-    const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1670\.00cr\)/i });
     const run = vi.spyOn(app.tacsim.batch, "start").mockImplementation((commands, send) => (send(commands[0]!), true));
     await fireEvent.click(topUpAllBtn);
     await fireEvent.click(topUpAllBtn);
     await tick();
     const after = socket.sent.slice(before);
-    expect(after.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(after.some((raw) => raw.includes("+market/buy #42=41 go max=164000"))).toBe(true);
     expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
-    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000"]);
+    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=41 go max=164000", "+market/buy #44=3 go max=3000"]);
     run.mockRestore();
 
     // 3. Once fueled & stocked, warn-undock clears and label returns to Clear & Undock
@@ -7348,7 +7348,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const strip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
     expect(strip.classList.contains("warn")).toBe(true);
     expect(strip.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(strip.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(strip.textContent).toContain("Fuel 10/51 t (41 t short)");
     expect(strip.textContent).toContain("Provisions 2/5 d (3 d short)");
 
     await fireEvent.click(screen.getByRole("button", { name: /Open Exchange \(Top Up\)/i }));
@@ -7392,7 +7392,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(readyStrip.querySelector('[data-tone="ready"]')).toBeNull();
     expect(readyStrip.classList.contains("ready")).toBe(false);
     expect(readyStrip.textContent).toContain("[READY TO LEAVE]");
-    expect(readyStrip.textContent).toContain("Fuel 55/50 t");
+    expect(readyStrip.textContent).toContain("Fuel 55/51 t");
     expect(readyStrip.textContent).toContain("Provisions 10/5 d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
     expect(readyStrip.textContent).toContain("Cargo ~10400cr");
@@ -7521,7 +7521,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
 
-    const refuelBridgeBtn = screen.getByRole("button", { name: "Step Ashore (Refuel +40t)" });
+    const refuelBridgeBtn = screen.getByRole("button", { name: "Step Ashore (Refuel +41t)" });
     expect(refuelBridgeBtn.getAttribute("data-tone")).toBe("warn");
     await fireEvent.click(refuelBridgeBtn);
     expect(cmds).toContain("+ship/leave");
@@ -7626,7 +7626,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const cueLow = screen.getByLabelText("minimap corridor status cue");
     expect(cueLow.classList.contains("warn")).toBe(true);
-    expect(cueLow.textContent).toContain("Low Fuel +40t → Exchange");
+    expect(cueLow.textContent).toContain("Low Fuel +41t → Exchange");
     await fireEvent.click(cueLow);
     await tick();
     expect(app.tacsim.activeModal).toBe("trade");
@@ -7882,7 +7882,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/top");
     const resupplyIdx = app.paletteEntries.findIndex((e) => e.questAction?.key === "corridor.resupply_exchange");
     expect(resupplyIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[resupplyIdx]?.label).toContain("Top Up Supplies (+40 t fuel) at Exchange");
+    expect(app.paletteEntries[resupplyIdx]?.label).toContain("Top Up Supplies (+41 t fuel) at Exchange");
     expect(app.paletteEntries[resupplyIdx]?.detail).toContain("~4h 08m real");
     app.paletteSelected = resupplyIdx;
     app.palettePick(true);
@@ -7917,7 +7917,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sailEntry).toBeDefined();
     expect(sailEntry?.label).toContain("Sail → Stickney Yards (4.1 IC days, ~4h 08m real)");
     expect(sailEntry?.questTone).not.toBe("ready");
-    expect(sailEntry?.detail).toContain("[READY TO LEAVE] Fuel 55/50 t");
+    expect(sailEntry?.detail).toContain("[READY TO LEAVE] Fuel 55/51 t");
     expect(sailEntry?.detail).toContain("Cargo ~10400cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 

@@ -113,8 +113,8 @@ namespace TacSim.UI
                 (tank, fuel, fuelShort, stores, days, daysShort) = (passage.TankT, passage.TankNeededT, passage.TankShortT, passage.StoresDays, passage.StoresNeededDays, passage.StoresShortDays);
             else if (!place.IsSite && _state.HasOwnLoad && !_stand.IsAway && place.Route.Loaded is { } loaded)
             {
-                // The chart has the way out alone, which is all of it to a port and never to a site.
-                (fuel, days) = ((int)Math.Ceiling(loaded.BurnTonnes), (int)Math.Ceiling(loaded.CrewDays));
+                // The chart has the way out alone, which with the fuel for maneuvers is all of it to a port and never to a site.
+                (fuel, days) = ((int)Math.Ceiling(loaded.BurnTonnes) + Sky.Vantage.ManeuverT, (int)Math.Ceiling(loaded.CrewDays));
                 (fuelShort, daysShort) = (fuel - tank, days - stores);
             }
             else return false;

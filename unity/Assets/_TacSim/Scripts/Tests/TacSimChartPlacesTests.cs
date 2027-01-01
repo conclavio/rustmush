@@ -336,7 +336,7 @@ namespace TacSim.Tests
             PassageFeed.Need("stickney", 50, 5, 356_451);
             Show(Own(), "stickney");
             StringAssert.StartsWith(string.Join("\n", "Shipyard on Phobos, Mars", "Stickney Yards", "3.70 AU · signal 1 min 17 s one way (30 min 46 s of game time)", "Fuel 60 of 50 t", "Provisions 40 of 5 crew-days Hold 0/100 t",
-                "Launch window, with a full hold", "Now 5 h 21 min · 57 t", "Fastest 3 h 16 min · 36 t in 11 d 6 h (270 game days)", "Slowest 5 h 21 min · 56 t in 1 h 00 min (1 game day)", "Trade there"), Card);
+                "Launch window, with a full hold", "Now 5 h 21 min · 57 t", "Fastest 3 h 16 min · 36 t in 11 d 6 h (270 game days)", "Slowest today", "Trade there"), Card);
             var about = Map.CurrentFrame.FindPlace("stickney").About;
             StringAssert.Contains($"\n{about.About}\n{about.Why}\n", Card);
         }
@@ -354,7 +354,7 @@ namespace TacSim.Tests
             };
             _trade.ApplyPortTradeFeed(Frame(Ship(hold: EmptyHold.Replace(@"""tank_kg"":60000", @"""tank_kg"":5000"))));
             Show(Own(), "stickney");
-            StringAssert.Contains("\nFuel 5 of 50 t · 45 t short\nProvisions 40 of 5 crew-days Hold 0/100 t\n", Card);
+            StringAssert.Contains("\nFuel 5 of 51 t · 46 t short\nProvisions 40 of 5 crew-days Hold 0/100 t\n", Card);
             Map.Pick(pick => pick.PickPort("rheasilvia"));
             StringAssert.DoesNotContain("Fuel", Card);
             StringAssert.DoesNotContain("Provisions", Card);

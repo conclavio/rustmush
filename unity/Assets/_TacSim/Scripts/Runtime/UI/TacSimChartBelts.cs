@@ -284,7 +284,7 @@ namespace TacSim.UI
         {
             if (!(passage?.IcSecs is { } secs)) return null;
             string says = TacSimChartActs.There(secs >= GameDay ? passage.OwnTime : TacSimPassage.OwnSpan(secs), passage);
-            if (passage.BurnT is { } burn && passage.TankT is { } tank) says += $" Takes {burn} of {tank} t of fuel{(passage.TankLeftT is { } left ? $", and {TacSimChartWords.TonnesAre(left)} left on arrival" : string.Empty)}.";
+            if (passage.BurnT is { } burn && passage.TankT is { } tank) says += $" Takes {burn} of {tank} t of fuel{(passage.TankLeftT is { } left ? $", and {TacSimChartWords.TonnesAre(left)} left on arrival" : string.Empty)}.{(passage.ManeuverT > 0 ? $" {passage.ManeuverT} t of fuel stays aboard for maneuvers." : string.Empty)}";
             string duty = TacSimChartActs.Duty(passage);
             return duty.Length > 0 ? $"{says} {duty}" : says;
         }

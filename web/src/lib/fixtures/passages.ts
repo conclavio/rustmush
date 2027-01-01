@@ -49,7 +49,7 @@ export function passageFrame(to: string | undefined, need: Need | string, tank: 
   const ports = PORT_IDS.filter((id) => id !== from && clears.includes(id));
   const refused = !to ? null : to === from ? "She lies there already." : typeof need === "string" ? need : null;
   const it = typeof need === "string" ? HOP : need;
-  const [tankShort, storesShort] = [Math.max(0, it.burn_t - tank), Math.max(0, it.crew_days - stores)];
+  const [tankShort, storesShort] = [Math.max(0, it.burn_t + 1 - tank), Math.max(0, it.crew_days - stores)];
   const blocked = tankShort > 0 ? "The tank is short." : storesShort > 0 ? "The locker is short." : null;
   return {
     from: { venue: from }, refused_text: refused, ask_again_utc: null,
@@ -60,7 +60,7 @@ export function passageFrame(to: string | undefined, need: Need | string, tank: 
     passage: !to || refused !== null ? null : {
       to: { venue: to, port_name: portRef(to)?.name ?? to },
       burn_t: it.burn_t, crew_days: it.crew_days, total_ic_secs: it.total_ic_secs ?? 86_400,
-      tank_t: tank, tank_needed_t: it.burn_t, tank_short_t: tankShort,
+      maneuver_t: 1, tank_t: tank, tank_needed_t: it.burn_t + 1, tank_short_t: tankShort,
       stores_crew_days: stores, stores_needed_crew_days: it.crew_days, stores_short_crew_days: storesShort,
       throttle_that_fits: null, duty_estimate_text: null, plan_blocked_text: null,
       can_depart: blocked === null, depart_blocked_text: blocked,
