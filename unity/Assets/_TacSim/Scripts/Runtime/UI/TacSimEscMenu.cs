@@ -158,7 +158,7 @@ namespace TacSim.UI
         /// <summary>What becomes of the player's unit or ship when they go now. Empty where nothing goes on without them.</summary>
         internal string FateOfShip =>
             _hud.Overlays != null && _hud.Overlays.IsArenaLiveCombatActive ? "Your unit goes to its mind; BOARD takes it back." :
-            _hud.IsShipOnHerWay ? "A ship under way flies on by herself." : string.Empty;
+            _hud.IsShipOnHerWay ? "A ship under way flies on by itself." : string.Empty;
 
         private void PressToLeave(Row row)
         {

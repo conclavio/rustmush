@@ -29,7 +29,7 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 // The ship is under way, and another one of the player has orders too.
-                Id = "esc-orders-armed", Room = "underWay", Before = OnTheFirstLeg, At = "menu", Words = "A ship under way flies on by herself. 3 orders are not filed, 2 of them for the Passenger Moth, and will be lost.",
+                Id = "esc-orders-armed", Room = "underWay", Before = OnTheFirstLeg, At = "menu", Words = "A ship under way flies on by itself. 3 orders are not filed, 2 of them for the Passenger Moth, and will be lost.",
                 Go = Ways(stage =>
                 {
                     var draft = stage.Hud.PlanDraft;

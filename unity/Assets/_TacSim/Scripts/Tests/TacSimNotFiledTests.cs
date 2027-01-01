@@ -167,7 +167,7 @@ namespace TacSim.Tests
             With("main-under-way", stage =>
             {
                 Adds(stage, 1);
-                Assert.AreEqual("Press again: closes the game. A ship under way flies on by herself. 1 order is not filed and will be lost.", Deed(stage, "Menu_Quit"));
+                Assert.AreEqual("Press again: closes the game. A ship under way flies on by itself. 1 order is not filed and will be lost.", Deed(stage, "Menu_Quit"));
             });
             With("cockpit-seat", stage =>
             {
