@@ -4436,6 +4436,19 @@ pub(crate) struct PortAutopilot {
     pub total_s: i64,
 }
 
+/// Whether the lane that `hull` left her last port on is known and has no interdicted leg.
+fn left_on_a_free_lane(w: &World, hull: ObjId) -> bool {
+    let Some(store) = w.module_state::<crate::store::TacsimStore>() else {
+        return false;
+    };
+    let crate::port::voyage::VoyageState::Present(voyage) = store.voyage_state(hull) else {
+        return false;
+    };
+    let lane = voyage.departed.as_ref().and_then(|left| left.lane.as_ref());
+    lane.and_then(|lane| store.route_in_world(w, lane))
+        .is_some_and(|route| !route.legs().iter().any(|leg| leg.is_interdicted()))
+}
+
 /// The first interdicted leg that `hull` owes on her way to `dest_venue`, when she has cleared no
 /// interdiction since she left a port (`SF.R25`, doc 35d §2 #1): that of the lane she left on, or, when no
 /// free lane goes from that port to `dest_venue`, that of a guarded one that does. So a trip on the direct
@@ -4746,7 +4759,8 @@ pub(crate) fn engage_port_autopilot(
 
     // Preserve any uncrossed interdicted leg: the one on the journey the hull decoupled from
     // (`35b` §5 #13), else the one the lane lays between the port she left and this one
-    // (`SF.R25`, doc 35d §2 #1).
+    // (`SF.R25`, doc 35d §2 #1). A trip that left on a free lane carries none on from a flight to
+    // somewhere else: only the way that it takes now says whether it owes one (doc 55 repair R2).
     let carried_leg = existing_journey
         .as_ref()
         .and_then(|j| {
@@ -4755,7 +4769,8 @@ pub(crate) fn engage_port_autopilot(
                 .get(usize::try_from(j.cursor()).unwrap_or(0))
                 .copied()
         })
-        .filter(|leg| leg.is_interdicted() && leg.to() != dest_host);
+        .filter(|leg| leg.is_interdicted() && leg.to() != dest_host)
+        .filter(|_| !left_on_a_free_lane(ctx.w, hull));
     let owed_leg =
         carried_leg.or_else(|| owed_interdicted_leg(ctx.w, hull, &dest_def.venue, dest_host));
     let (route_legs, leg_times) = if let Some(first_leg) = owed_leg {

@@ -140,6 +140,27 @@ fn only_a_trip_that_left_for_kirkwood_owes_its_stop() {
     assert!(picket_status(&rig.tw, hull).is_some(), "customs stop her");
 }
 
+/// **R2: a flight to somewhere else on the way changes nothing**. The way to Deimos owes the stop on either
+/// lane. Back to Stickney she owes it only if she left for Kirkwood.
+#[test]
+fn a_change_of_mind_on_the_way_brings_no_stop_along() {
+    for (line, owes) in [
+        ("+ship/undock stickney", false),
+        ("+ship/undock stickney via=kirkwood", true),
+    ] {
+        let (mut rig, pilot, row) = aboard_with_load(3_600, 80, 60);
+        let hull = ObjId(row.hull);
+        let filed = away(&mut rig, pilot, hull, line);
+        let _ = to_ic(&mut rig, filed.plan.depart_ic + 6 * 3_600);
+        leave_the_route(&mut rig, pilot);
+        let _ = go_on_to(&mut rig, pilot, "deimos");
+        assert!(owes_the_stop(&rig, hull), "{line}: to Deimos");
+        leave_the_route(&mut rig, pilot);
+        let _ = go_on_to(&mut rig, pilot, "stickney");
+        assert_eq!(owes_the_stop(&rig, hull), owes, "{line}: to Stickney");
+    }
+}
+
 /// The crew-days that flights until `end_ic` take, for one captain who left at `from_ic`.
 fn days_until(from_ic: i64, end_ic: i64) -> u64 {
     u64::try_from(end_ic - from_ic)
@@ -191,6 +212,37 @@ fn an_empty_locker_does_not_hold_a_trip_that_is_paid() {
     let said = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
     assert!(said.contains("Insufficient provisions"), "{said}");
     assert!(!said.contains("already paid"), "{said}");
+}
+
+/// **R3: stores whose debit never lands are not paid.** The flight is cut, the locker is as it was, and the next
+/// flight takes all of its days.
+#[test]
+fn a_debit_that_never_lands_pays_for_no_days() {
+    let (mut rig, pilot, row) = aboard_with_load(24, 80, 60);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let filed = away(&mut rig, pilot, hull, "+ship/undock stickney arrive=+8h");
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 4 * DAY);
+    leave_the_route(&mut rig, pilot);
+    // What she paid at the departure is lived on.
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 9 * DAY);
+    let aboard = pool(&mut rig.tw, hold, "provisions");
+    let said = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
+    assert!(said.contains("Autopilot engaged for"), "{said}");
+    let _lost = drain_space_and_industry(&mut rig.tw);
+    let was_cut = (0..60).any(|_| {
+        let (heard, _lost) = one_second(&mut rig, pilot);
+        heard.contains(tacsim::space::PASSAGE_CUT_UNPAID)
+    });
+    assert!(was_cut, "the flight is given up");
+    assert_eq!(pool(&mut rig.tw, hold, "provisions"), aboard);
+    let said = go_on_to(&mut rig, pilot, "stickney");
+    assert!(!said.contains("were paid before"), "{said}");
+    let plan = voyage(&rig.tw, hull).and_then(|v| v.departed?.plan);
+    let days = plan.expect("her plan").crew_days;
+    assert!(days > 0);
+    let taken = aboard - pool(&mut rig.tw, hold, "provisions");
+    assert_eq!(taken, u64::from(days));
 }
 
 /// **R3: leaving and rejoining again and again gives no stores for nothing**, and takes no day twice.
