@@ -32,6 +32,11 @@ namespace TacSim.UI
         private const float DiamondSize = 10f, LeadGap = 6f;
         internal const string DiamondName = "QuestMark";
 
+        /// <summary>A slot: its air at the sides, and where its two rows stand.</summary>
+        private const float SlotPad = 9f, SlotTop = 7f, SlotSecond = 31f, SlotSecondLine = 18f;
+        private readonly bool _isSlot;
+        private readonly Text _second;
+
         private readonly TacSimKitDesk _desk;
         private readonly float _height;
         private readonly float _pad;
@@ -57,14 +62,16 @@ namespace TacSim.UI
         /// <param name="name">The name of the button in the scene. It never begins with `Btn_`: those make their letters smaller.</param>
         /// <param name="ownLine">The deed or the reason stands under the button. Without it the caller shows <see cref="Line"/> where it wants.</param>
         /// <param name="half">It shares its row with others of the same width: its words are smaller, stand nearer to its ends and in its middle.</param>
+        /// <param name="isSlot">It has two rows: the key with the name, and <see cref="Second"/> under both. It takes its whole width, and nothing in it stands in the middle.</param>
         /// <param name="listens">It draws itself when the desk says that something changed. Without it the owner draws it with <see cref="Show(TacSimAct, float)"/>.</param>
-        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true)
+        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true, bool isSlot = false)
         {
             _desk = desk;
+            _isSlot = isSlot;
             _height = height;
             bool small = height <= InCard, smallest = height <= InTable;
-            _pad = half || smallest ? HalfPad : small ? 10f : 14f;
-            Fills = half || height == Wide;
+            _pad = isSlot ? SlotPad : half || smallest ? HalfPad : small ? 10f : 14f;
+            Fills = half || height == Wide || isSlot;
 
             Root = TacSimBarParts.Box(parent, $"{name}_Box");
             Root.anchorMin = Root.anchorMax = Root.pivot = Vector2.up;
@@ -83,7 +90,12 @@ namespace TacSim.UI
             Button.onClick.AddListener(Press);
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
-            _label = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : small || half ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            _label = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : small || half || isSlot ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            if (isSlot)
+            {
+                _second = TacSimBarParts.Word(box, font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
+                TacSimFonts.Wear(_second, TacSimFace.Number);
+            }
             _rule = TacSimBarParts.Box(box, "PriceRule").gameObject.AddComponent<Image>();
             _rule.raycastTarget = false;
             _price = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.Text);
@@ -128,6 +140,10 @@ namespace TacSim.UI
                 Paint();
             }
         }
+
+        /// <summary>Under the name of a slot, in every state. Set it before <see cref="Show(TacSimAct)"/>.</summary>
+        internal string Second { get; set; } = string.Empty;
+        internal float SecondWidth => _second == null || _second.text.Length == 0 ? 0f : Mathf.Ceil(_second.preferredWidth);
 
         /// <summary>Draws the ring of the keyboard around it.</summary>
         public bool Focused
@@ -279,6 +295,7 @@ namespace TacSim.UI
             float left = State != TacSimKitState.Armed ? 0f : _posed?.timeLeft ?? _desk.TimeLeft;
             _chrome.Wear(skin, dashed, left, TacSimKitLook.Bar(skin), _focused);
             _label.color = words;
+            if (_second != null) _second.color = State == TacSimKitState.Rest ? TacSimPalette.TextMuted : words;
             if (_shape != null) _shape.color = words;
             bool isLive = State == TacSimKitState.Rest || State == TacSimKitState.Armed;
             _cap?.Dim(!isLive || _act.IsKeyOff);
@@ -293,7 +310,7 @@ namespace TacSim.UI
         /// <summary>What the key and the diamond of this act take before its name.</summary>
         private float LeadOf(TacSimAct act)
         {
-            float lead = act.IsOfQuest ? DiamondSize + LeadGap : 0f;
+            float lead = act.IsOfQuest && !_isSlot ? DiamondSize + LeadGap : 0f;
             if (string.IsNullOrEmpty(act.Cap)) return lead;
             if (_cap == null) _cap = new TacSimKitCap(Button.transform, _label.font, act.Cap);
             else _cap.Say(act.Cap);
@@ -308,7 +325,7 @@ namespace TacSim.UI
             if (_diamond != null) TacSimKitWords.Switch(_diamond, isOfQuest);
             if (hasCap)
             {
-                TacSimKitWords.Stand(_cap.Root, x, (_height - TacSimKitCap.Size) / 2f, _cap.Width, TacSimKitCap.Size);
+                TacSimKitWords.Stand(_cap.Root, x, _isSlot ? SlotTop : (_height - TacSimKitCap.Size) / 2f, _cap.Width, TacSimKitCap.Size);
                 x += _cap.Width + LeadGap;
             }
             if (!isOfQuest) return;
@@ -318,7 +335,9 @@ namespace TacSim.UI
                 _diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
                 _diamond.raycastTarget = false;
             }
-            TacSimKitWords.Stand(_diamond.rectTransform, x, (_height - DiamondSize) / 2f, DiamondSize, DiamondSize);
+            // A slot has no room for it before its name, and no slot may move for it: it stands on the upper edge, near the right end.
+            if (_isSlot) TacSimKitWords.Stand(_diamond.rectTransform, _width - SlotPad - DiamondSize, -DiamondSize / 2f, DiamondSize, DiamondSize);
+            else TacSimKitWords.Stand(_diamond.rectTransform, x, (_height - DiamondSize) / 2f, DiamondSize, DiamondSize);
         }
 
         private float Lay()
@@ -341,7 +360,7 @@ namespace TacSim.UI
             Says = priced ? $"{name} {price}" : name;
             float width = Fills ? room : Mathf.Min(PreferredWidth, room);
             float forName = width - 2f * _pad - after - lead;
-            bool isInMiddle = Fills && !priced;
+            bool isInMiddle = Fills && !priced && !_isSlot;
             // The key stays where it stands beside the name at rest, also when another word comes.
             float from = _pad + (isInMiddle && lead > 0f ? Mathf.Floor(Mathf.Max(0f, forName - WidthOf(_act.Label ?? string.Empty)) / 2f) : 0f);
             _label.text = TacSimKitWords.Cut(name, _pad + forName - from, WidthOf);
@@ -349,7 +368,17 @@ namespace TacSim.UI
 
             TacSimKitWords.Stand((RectTransform)Button.transform, 0f, 0f, width, _height);
             LayLead(from);
-            TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(from + lead, 0f), new Vector2(_pad + lead + forName, 0f));
+            if (_isSlot)
+            {
+                _second.text = TacSimKitWords.Cut(Second, width - 2f * _pad, words =>
+                {
+                    _second.text = words;
+                    return Mathf.Ceil(_second.preferredWidth);
+                });
+                TacSimKitWords.Stand(_label.rectTransform, from + lead, SlotTop, forName, TacSimKitCap.Size);
+                TacSimKitWords.Stand(_second.rectTransform, _pad, SlotSecond, width - 2f * _pad, SlotSecondLine);
+            }
+            else TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(from + lead, 0f), new Vector2(_pad + lead + forName, 0f));
             if (priced)
             {
                 float at = width - _pad - figure;

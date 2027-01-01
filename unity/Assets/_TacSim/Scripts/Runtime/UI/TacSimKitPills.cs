@@ -10,8 +10,10 @@ namespace TacSim.UI
     {
         /// <summary><see cref="Aside"/> is said behind the words, such as how many there are. <see cref="WhyOff"/>, or null, takes the choice away and stands in its place.</summary>
         internal readonly string Id, Words, Aside, WhyOff;
+        /// <summary>The quest goes on here: a small amber diamond stands behind the words, picked or not.</summary>
+        internal readonly bool IsOfQuest;
 
-        internal TacSimKitChoice(string id, string words, string aside = null, string whyOff = null) => (Id, Words, Aside, WhyOff) = (id, words, aside, whyOff);
+        internal TacSimKitChoice(string id, string words, string aside = null, string whyOff = null, bool isOfQuest = false) => (Id, Words, Aside, WhyOff, IsOfQuest) = (id, words, aside, whyOff, isOfQuest);
 
         internal string Behind => string.IsNullOrEmpty(WhyOff) ? Aside : WhyOff;
         /// <summary>All of it on one line.</summary>
@@ -33,6 +35,9 @@ namespace TacSim.UI
         private readonly Dictionary<string, TacSimLogButton> _buttons = new Dictionary<string, TacSimLogButton>();
         private readonly List<TacSimLogButton> _shown = new List<TacSimLogButton>();
         private bool _wordsAlone;
+        internal const string DiamondName = "ChoiceQuest";
+        internal const float Diamond = 7f, DiamondGap = 6f;
+        private readonly Dictionary<TacSimLogButton, Image> _diamonds = new Dictionary<TacSimLogButton, Image>();
 
         internal TacSimKitChoices(RectTransform root, string name, Font font, TacSimLogButton.Look look, float radius, Action<string> pick) =>
             (_root, _name, _font, _look, _radius, _pick) = (root, name, font, look, radius, pick);
@@ -55,10 +60,38 @@ namespace TacSim.UI
                 if (button.Off != off) button.Off = off;
                 if (button.IsOn != (choice.Id == on)) button.IsOn = choice.Id == on;
                 TacSimKitWords.Switch(button.Root, true);
+                Mark(button, choice.IsOfQuest, choice.Id == on);
                 _shown.Add(button);
             }
             foreach (var button in _buttons.Values)
                 if (!_shown.Contains(button)) TacSimKitWords.Switch(button.Root, false);
+        }
+
+        /// <summary>On the light fill of a picked segment amber would hardly be seen, so the diamond is dark there.</summary>
+        private void Mark(TacSimLogButton button, bool isOfQuest, bool isOn)
+        {
+            if (!_diamonds.TryGetValue(button, out var diamond))
+            {
+                if (!isOfQuest) return;
+                diamond = TacSimBarParts.Box(button.Root, DiamondName).gameObject.AddComponent<Image>();
+                diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
+                diamond.raycastTarget = false;
+                _diamonds.Add(button, diamond);
+            }
+            TacSimKitWords.Switch(diamond, isOfQuest);
+            diamond.color = isOn && _look == TacSimLogButton.Look.Segment ? TacSimPalette.OnLight : TacSimPalette.Amber;
+        }
+
+        private float LeadOf(TacSimLogButton button) => _diamonds.TryGetValue(button, out var diamond) && diamond.gameObject.activeSelf ? DiamondGap + Diamond : 0f;
+
+        /// <summary>The words and the diamond stand in the middle together.</summary>
+        private void LayDiamond(TacSimLogButton button, float wide, float height)
+        {
+            float lead = LeadOf(button);
+            var word = button.Word.rectTransform;
+            if (word.offsetMax.x != -lead) word.offsetMax = new Vector2(-lead, 0f);
+            if (lead <= 0f) return;
+            TacSimKitWords.Stand(_diamonds[button].rectTransform, Mathf.Round((wide - lead + button.WordWidth) / 2f + DiamondGap), (height - Diamond) / 2f, Diamond, Diamond);
         }
 
         /// <summary>Puts them one behind the other.</summary>
@@ -68,8 +101,9 @@ namespace TacSim.UI
             float x = inset;
             foreach (var button in _shown)
             {
-                float wide = button.WordWidth + 2f * pad;
+                float wide = button.WordWidth + LeadOf(button) + 2f * pad;
                 TacSimPanelColumn.Stand(button.Root, x, inset, wide, height);
+                LayDiamond(button, wide, height);
                 x += wide + gap;
             }
             return _shown.Count == 0 ? inset : x - gap;
@@ -87,6 +121,7 @@ namespace TacSim.UI
                 // The edges on whole units, or a part would have a soft side.
                 float from = Mathf.Round(i * (wide + gap)), to = Mathf.Round(i * (wide + gap) + wide);
                 TacSimPanelColumn.Stand(button.Root, inset + from, inset, to - from, height);
+                LayDiamond(button, to - from, height);
             }
         }
 
