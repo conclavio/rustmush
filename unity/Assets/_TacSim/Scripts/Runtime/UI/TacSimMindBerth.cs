@@ -54,7 +54,7 @@ namespace TacSim.UI
             if (mind.IsNull) return One($"Whether a mind is aboard the {ship} is not told to you.");
             if (TacSimBayDesk.Is(mind, "record_unreadable", true)) return One($"The record of the mind aboard the {ship} cannot be read.", true);
             string name = TacSimBayDesk.Said(mind, "name"), license = TacSimBayDesk.Said(mind, "license_id"), state = TacSimBayDesk.Said(mind, "state");
-            string none = $"No mind is sealed aboard the {ship}. If you lose your link, the house default takes her home.";
+            string none = $"No mind is sealed aboard the {ship}. If you lose your link, the house default has her helm.";
             var lines = state switch
             {
                 "none" => One(none),

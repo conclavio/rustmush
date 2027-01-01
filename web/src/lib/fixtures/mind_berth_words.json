@@ -9,7 +9,7 @@
    "organization": "",
    "words": [
     "== Mind aboard the Passenger Moth (#449)",
-    "No mind is sealed aboard the Passenger Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Passenger Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Passenger Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Passenger Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",
@@ -76,7 +76,7 @@
    "organization": "",
    "words": [
     "== Mind aboard the Salt Moth (#3)",
-    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",
@@ -127,7 +127,7 @@
    "organization": "house_kestrel",
    "words": [
     "== Mind aboard the Salt Moth (#3)",
-    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",
@@ -178,7 +178,7 @@
    "organization": "",
    "words": [
     "== Mind aboard the Salt Moth (#3)",
-    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",
@@ -229,7 +229,7 @@
    "organization": "two words",
    "words": [
     "== Mind aboard the Salt Moth (#3)",
-    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",
@@ -384,7 +384,7 @@
    "words": [
     "== Mind aboard the Salt Moth (#3)",
     "The Registry did not admit the last mind you asked to seal aboard the Salt Moth.",
-    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default has her helm.",
     "Unsealing closes the claim.",
     "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
     "The number of a license names the mind to seal.",

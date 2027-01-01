@@ -542,8 +542,27 @@ pub struct DroneSortieState {
 }
 
 /// Idle timeout (`7` IC days = `604,800` IC seconds) after which an inactive cluster mining
-/// session with no active laser, drones, or approach maneuver expires into free flight (`SF.R23`).
+/// session with no active laser, drones, or approach maneuver expires into free flight (`SF.R23`). It does
+/// not while nobody of her crew has a link, and begins anew when somebody is back.
 pub const CLUSTER_SESSION_IDLE_TIMEOUT_IC_SECS: i64 = 7 * 86_400;
+
+/// **The idle time of `hull`'s visit to a belt begins anew** now that `player`, of her crew, is linked, unless
+/// another of them was linked already: then she was never left alone (doc 55 repair R4).
+pub(super) fn begin_visit_anew(ctx: &mut Ctx<'_>, hull: ObjId, player: ObjId) {
+    let crew = super::commands::helm_crew_aboard(ctx.w, hull);
+    let others = |who: &ObjId| *who != player && ctx.w.has_live_conns(*who);
+    if !crew.contains(&player) || crew.iter().any(others) {
+        return;
+    }
+    let now_ic = ctx.w.world_ic_now().at;
+    if let Some(session) = ctx
+        .w
+        .module_state_mut::<super::tick::SpaceBubbleBook>()
+        .and_then(|book| book.cluster_sessions.get_mut(&hull))
+    {
+        session.last_activity_ic_s = now_ic;
+    }
+}
 
 /// Active orbital cluster session for a carrier hull (`+helm/autopilot <cluster_id>`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2091,8 +2110,10 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
         } else {
             now.at
         };
+        // Doc 55 repair R4: a ship whose crew is gone waits, so her visit does not close.
         if !had_mining_activity
             && now.at.saturating_sub(last_act) >= CLUSTER_SESSION_IDLE_TIMEOUT_IC_SECS
+            && super::tick::has_live_crew(ctx.w, hull)
         {
             let anchor_body = resolved_cluster.anchor_body.clone();
             let (pos_km, vel_mps) = if let Some(store) =
@@ -2139,6 +2160,7 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
                 last_ic_s: now.at,
                 cluster_arrival_ic_s: None,
                 prepaid_unflown_t: 0,
+                is_at_body: false,
             };
             super::tick::set_free_flight(ctx.w, hull, Some(record));
             super::commands::push_space_panels(ctx, hull);

@@ -305,7 +305,8 @@ The mind flies her only while her crew has no link. If you lose yours, then
 after five minutes it has her helm and her sensors in place of the house
 default, and it is held to the same limits: it never fires, it burns only to
 heave to for a ship that stops her, and outside an encounter it may take her
-to port or hold her where she is. It may lock a contact, which the house
+to port or hold her where she is, but not from a mining belt or a body, where
+she waits (below). It may lock a contact, which the house
 default may not. Come back and the helm is yours at once.
 
 If her core is changed, or she is no longer yours to fly it on, the mind
@@ -324,17 +325,26 @@ Set it from aboard her before you leave her: no relay carries an order to a
 ship. It is refused from an OOC room. `+ship` shows it when it is not RETURN.
 
 - **RETURN**, the default. Five minutes after her last crew link drops (at once
-  if you QUIT away from port) a mind makes for the port she filed for. In an
+  if you QUIT away from port) a mind makes for the port she filed for, if she is
+  adrift in free flight. On her way to a mining belt or a body, or at one, she
+  waits there instead (below). In an
   encounter she heaves to for a ship that stops her, and she returns fire on a
   ship that has fired on her and on no other. Answering does not end her
   return: she is on her way again when the encounter lets her go.
-- **HOLD**. She stays. Adrift or at a cluster she holds where she is and makes
+- **HOLD**. She stays. Adrift she holds where she is and makes
   for no port. In an encounter she heaves to, submits to customs and returns
   fire as on RETURN.
 - **GUARD**. As HOLD, and she also returns fire on a ship that has fired on
   another ship of yours in the same encounter. A ship with nothing to fire
   flies GUARD as HOLD; one whose drive is destroyed flies it as RETURN. The
   word you set is kept.
+
+Under every posture a ship that is flying to a mining belt or to a body such as
+Europa flies on when her crew is gone, and waits there; one that is there already
+stays. She is held in place and burns nothing, for as long as it takes, and no mind
+takes her away. When one of her crew is back, all is as it was: an idle visit to a
+belt ends after 7 game days (7 real hours), counted from then, and at a body she
+drifts again.
 
 Under every posture she never fires first, never fires on a ship that is only
 marked hostile, and never fires on the customs or picket ship she has hove to

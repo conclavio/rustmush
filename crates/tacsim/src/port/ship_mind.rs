@@ -70,7 +70,7 @@ pub const MIND_SWITCH: &str = "mind";
 pub const MIND_USAGE: &str = "Usage: +ship/mind | +ship/mind filed:<license> [org=<organization>] [go] | +ship/mind off [go]";
 /// No mind aboard: `{name}`.
 pub const MIND_NONE: &str =
-    "No mind is sealed aboard the {name}. If you lose your link, the house default takes her home.";
+    "No mind is sealed aboard the {name}. If you lose your link, the house default has her helm.";
 /// A claim on its way: `{name}`, `{licence}`.
 pub const MIND_ADMITTING: &str =
     "The Registry is admitting license {licence}'s claim on the {name}.";

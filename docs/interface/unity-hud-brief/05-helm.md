@@ -150,7 +150,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - A hostile is locked and the mounts are ready.
 - Contacts, but no lock.
 - A seat that may not steer (recorded): the steering block is off with "Your bridge station (tactical) does not control the movement channel."
-- Everybody aboard lost the link: the drive is cut for five minutes, then a backup mind has the helm. It may submit to customs and pay the fine. The player comes back to a changed ship.
+- Everybody aboard lost the link: the drive is cut for five minutes, then a backup mind has the helm. On her way to a belt or a body, or at one, she waits there instead. It may submit to customs and pay the fine. The player comes back to a changed ship.
 - Damage and a patch in hand. Too hot. Magazine empty.
 - An interdictor hails: slow down under 10 m/s and she stands down, once. Fire on her afterwards and she is hostile for good.
 - The other ship is disabled: approach, then dock by hand.

@@ -3572,6 +3572,7 @@ fn free_flight_from_corridor(
         last_ic_s: now.at,
         cluster_arrival_ic_s: None,
         prepaid_unflown_t,
+        is_at_body: false,
     };
     Ok(LeftCorridor {
         flight,
@@ -3989,6 +3990,7 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
         last_ic_s: plan.depart_ic,
         cluster_arrival_ic_s: Some(arrival_ic),
         prepaid_unflown_t: plan.burn_t,
+        is_at_body: false,
     };
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.end_cluster_session(hull);
@@ -4188,6 +4190,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
             prepaid_unflown_t: 0,
+            is_at_body: false,
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
@@ -4359,6 +4362,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
             prepaid_unflown_t: 0,
+            is_at_body: false,
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
@@ -9029,6 +9033,7 @@ mod thrust_permille_tests {
                 last_ic_s: 0,
                 cluster_arrival_ic_s: None,
                 prepaid_unflown_t: 0,
+                is_at_body: false,
             },
         );
 

@@ -1009,6 +1009,10 @@ pub struct SpaceFreeFlightRecord {
     /// Prepaid reaction mass (tonnes) for the unflown portion of the corridor passage the hull decoupled from (`SF.R11`, `D-35-6`).
     #[serde(default)]
     pub prepaid_unflown_t: u64,
+    /// Whether an autopilot brought her to the body `target_place` and she has not burned since (doc 55
+    /// repair R4). With nobody of her crew linked she is held there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_at_body: bool,
 }
 
 impl SpaceFreeFlightRecord {
@@ -1037,6 +1041,23 @@ impl SpaceFreeFlightRecord {
             | FreeFlightGuidanceMode::Intercept
             | FreeFlightGuidanceMode::MatchVelocity => None,
         }
+    }
+
+    /// Advance her by `dt_ic_s` IC seconds beside the body that she is at, which went from the first place of
+    /// `body_km` to the second and now has the velocity `body_vel_mps`.
+    fn keep_station(
+        &mut self,
+        dt_ic_s: i64,
+        body_km: Option<([i64; 3], [i64; 3])>,
+        body_vel_mps: Option<[i64; 3]>,
+    ) {
+        if let Some((from, to)) = body_km {
+            for (at, (from, to)) in self.pos_km.iter_mut().zip(from.into_iter().zip(to)) {
+                *at = at.saturating_add(to.saturating_sub(from));
+            }
+        }
+        self.vel_mps = body_vel_mps.unwrap_or(self.vel_mps);
+        self.last_ic_s = self.last_ic_s.saturating_add(dt_ic_s);
     }
 
     /// The prepaid reaction mass (tonnes) still unflown at `now_ic_s` (`SF.R25`, doc 35d §2 #5).
@@ -3269,6 +3290,7 @@ impl mush_core::EventHook for SpacePresenceHook {
     /// A passage that fell due while the server was down ended at boot, where no hook runs.
     fn reattached(&self, ctx: &mut Ctx<'_>, player: ObjId) {
         if let Some(hull) = super::commands::hull_aboard_for_actor(ctx.w, player) {
+            super::mining::begin_visit_anew(ctx, hull, player);
             super::commands::push_space_panels(ctx, hull);
         }
     }
@@ -3287,6 +3309,13 @@ fn any_other_live_crew_aboard(w: &World, hull: ObjId, excluding: ObjId) -> bool 
     super::commands::helm_crew_aboard(w, hull)
         .into_iter()
         .any(|c| c != excluding && w.is_connected(c) && w.has_live_conns(c))
+}
+
+/// Whether anybody of `hull`'s helm crew has a live link.
+pub(super) fn has_live_crew(w: &World, hull: ObjId) -> bool {
+    super::commands::helm_crew_aboard(w, hull)
+        .into_iter()
+        .any(|c| w.is_connected(c) && w.has_live_conns(c))
 }
 
 /// Whether any of `hull`'s helm crew but `excluding` is inside their own linkdead grace: the
@@ -3424,11 +3453,14 @@ fn begin_linkdead_for_hull(ctx: &mut Ctx<'_>, hull: ObjId, announce_grace: bool)
         }
     }
     if affected && announce_grace {
-        let port_label = queued_return_port.as_deref().unwrap_or("nearest port");
-        let line = format!(
-            "[SPACE] Bridge crew linkdead; main drive cut to ballistic drift, point-defense held AUTO. In {}s the backup mind takes the helm, bound for {}.",
-            SPACE_LINKDEAD_GRACE_WALL_S, port_label
-        );
+        let line = if let Some(stays) = super::backup::stays_line(ctx.w, hull) {
+            format!("[SPACE] Bridge crew linkdead; point-defense held AUTO. {stays}")
+        } else {
+            let port_label = queued_return_port.as_deref().unwrap_or("nearest port");
+            format!(
+                "[SPACE] Bridge crew linkdead; main drive cut to ballistic drift, point-defense held AUTO. In {SPACE_LINKDEAD_GRACE_WALL_S}s the backup mind takes the helm, bound for {port_label}."
+            )
+        };
         crate::port::voyage::narrate_hull(ctx, hull, &line);
     }
 }
@@ -3479,7 +3511,10 @@ fn expire_linkdead_grace_for_hull(ctx: &mut Ctx<'_>, hull: ObjId) {
             ff.thrust_mmps2 = [0, 0, 0];
             ff.burn_remaining_ic_s = None;
             ff.held_throttle = None;
-            ff.guidance = FreeFlightGuidanceMode::Retrograde;
+            // The autopilot flies on, and at a body she keeps her place (doc 55 repair R4).
+            if ff.cluster_arrival_ic_s.is_none() && !ff.is_at_body {
+                ff.guidance = FreeFlightGuidanceMode::Retrograde;
+            }
         }
         // Q-53-15: the mind has the helm, so her crew's guidance order is over with it.
         if let Some(active) = book.active_for_hull_mut(hull) {
@@ -3504,6 +3539,7 @@ fn handle_crew_revived_or_connected(ctx: &mut Ctx<'_>, player: ObjId) {
         super::commands::push_space_panels(ctx, hull);
         return;
     }
+    super::mining::begin_visit_anew(ctx, hull, player);
     let mut restored = false;
     // Doc 44 Q-44-37, unit MW.11: a think the backup mind has out for her is discarded with
     // the seat. Outside a bubble it is her own batch; inside one it is one answer of the
@@ -5395,6 +5431,18 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             )
         })
         .collect();
+    // Doc 55 repair R4: a ship at a body whose crew is gone keeps her place beside it, without fuel.
+    let held_at_body: std::collections::BTreeSet<ObjId> = hulls
+        .iter()
+        .map(|&(hull, _)| hull)
+        .filter(|&hull| {
+            ctx.w
+                .module_state::<SpaceBubbleBook>()
+                .and_then(|book| book.free_flight_for_hull(hull))
+                .is_some_and(|flight| flight.is_at_body)
+                && !has_live_crew(ctx.w, hull)
+        })
+        .collect();
     let mut arrived_bodies: Vec<(ObjId, String)> = Vec::new();
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         for (hull, _) in &hulls {
@@ -5405,7 +5453,9 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 let dt_ic_s = now.at.saturating_sub(rec.last_ic_s);
                 let prev_ic = rec.last_ic_s;
                 let was_co_located = prev_tpos.is_some_and(|p| rec.pos_km == p);
-                if dt_ic_s > 0 {
+                if dt_ic_s > 0 && held_at_body.contains(hull) {
+                    rec.keep_station(dt_ic_s, prev_tpos.zip(tpos), tvel);
+                } else if dt_ic_s > 0 {
                     rec.step_ic_s(dt_ic_s, tvel);
                     if let (Some(arr_ic), Some(pos)) = (rec.cluster_arrival_ic_s, tpos)
                         && now.at < arr_ic
@@ -5440,6 +5490,7 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                         rec.vel_mps = vel;
                     }
                     rec.cluster_arrival_ic_s = None;
+                    rec.is_at_body = true;
                     arrived_bodies.push((*hull, rec.target_place.as_str().to_owned()));
                 }
             }
@@ -7370,6 +7421,7 @@ pub(super) mod interdictor_tests {
                 last_ic_s: 0,
                 cluster_arrival_ic_s: None,
                 prepaid_unflown_t: 0,
+                is_at_body: false,
             };
             assert_eq!(ff.guided_nose(), nose, "{guidance:?}");
         }
@@ -7395,6 +7447,7 @@ pub(super) mod interdictor_tests {
             last_ic_s: 1_000,
             cluster_arrival_ic_s: None,
             prepaid_unflown_t: 10,
+            is_at_body: false,
         };
         ff.step_ic_s(60, None);
         assert_eq!(
@@ -7777,6 +7830,7 @@ pub(super) mod interdictor_tests {
                     last_ic_s: 100,
                     cluster_arrival_ic_s: Some(500),
                     prepaid_unflown_t: 10,
+                    is_at_body: false,
                 },
             );
         }
