@@ -37,60 +37,25 @@ namespace TacSim.UI
             _quickStripSlots = slotsRow.transform;
         }
 
-        /// <summary>The acts of the older helm, for whoever sits there.</summary>
-        private void AddHelmButtons(bool questWantsSailing, bool questWantsMining, bool needsRigRecoveryNow, bool oreHoldReadyNow, bool originRestockBlockedNow,
-            DockedStepAshoreReason stepAshoreReasonNow, bool onPadNow, bool atPortNow, bool sailBlockedNow, bool dockingActiveNow, int interiorSellCrNow)
+        /// <summary>The acts of the older helm, for whoever sits there: in an encounter, in a belt, in free flight, and while the ship docks by hand.</summary>
+        private void AddHelmButtons(bool questWantsSailing, bool oreHoldReadyNow, bool sailBlockedNow, bool dockingActiveNow)
         {
             SetQuestDeskRoom(string.Empty);
             if (_interactBanner != null)
                 _interactBanner.SetActive(false);
             SyncHelmBarMode();
-            bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
-            bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
-            bool isUnderWay = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            if (onPadNow)
-            {
-                AddPadHelmButtons(questWantsMining, sailBlockedNow);
-                return;
-            }
             AddQuickBtn("Stand up", () => OnStandFromHelmRequested?.Invoke());
-            if (needsRigRecoveryNow)
-                AddQuickBtn($"Recover rig {TacSimRecoverRig.Slot ?? 1}", TacSimRecoverRig.Command, tone: TacSimQuickTone.Recover, rigOrder: TacSimRecoverRig.Command);
-            else if (originRestockBlockedNow)
-                AddQuickBtn("Ashore: restock", "+ship/leave", isQuest: true, tone: TacSimQuickTone.Warn);
-            else if (hasStepAshoreNow)
-                AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-            else if (atPortNow)
-                AddQuickBtn(interiorSellCrNow > 0 ? SellAshore(interiorSellCrNow) : "Step ashore",
-                    "+ship/leave", tone: interiorSellCrNow > 0 ? TacSimQuickTone.Ready : TacSimQuickTone.Plain);
-            if (!isUnderWay)
-            {
-                AddQuickBtn("Sailing plan", "ui:open_sailing", sailQ, oreHoldReadyNow ? TacSimQuickTone.Ready : TacSimQuickTone.Plain);
-                if (!sailBlockedNow)
-                    AddQuickBtn("Depart / undock", "action:undock_selected", isQuest: sailQ, tone: TacSimQuickTone.Ready);
-            }
-            else
+            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
             {
                 AddQuickBtn("Solar map", "ui:open_map");
                 AddQuickBtn("Sailing plan", "ui:open_sailing");
                 if (!sailBlockedNow)
                     AddQuickBtn("Sim bay", "ui:goto_engineering");
             }
+            else
+                AddQuickBtn("Sailing plan", "ui:open_sailing", questWantsSailing, oreHoldReadyNow ? TacSimQuickTone.Ready : TacSimQuickTone.Plain);
             if (!dockingActiveNow)
                 AddQuickBtn("Orbital view", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
-            AddQuickBtn("Bridge holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
-        }
-
-        /// <summary>At the helm on a landing pad. The work is in the vehicle bay, and there is nothing to depart for before it is done.</summary>
-        private void AddPadHelmButtons(bool questWantsMining, bool sailBlocked)
-        {
-            bool goesHome = QuestJournal != null && QuestJournal.TryGetPadAct(out var act) && act.AtHelm;
-            if (goesHome) AddPadActButton(onBridge: true);
-            AddBayWalkButton("Go to vehicle bay", questWantsMining && !goesHome);
-            if (!goesHome) AddPadActButton(onBridge: true);
-            AddQuickBtn("Stand up", () => OnStandFromHelmRequested?.Invoke());
-            AddQuickBtn("Sailing plan", "ui:open_sailing", goesHome);
-            if (!sailBlocked) AddQuickBtn("Depart / undock", "action:undock_selected", goesHome, TacSimQuickTone.Ready);
             AddQuickBtn("Bridge holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
         }
 

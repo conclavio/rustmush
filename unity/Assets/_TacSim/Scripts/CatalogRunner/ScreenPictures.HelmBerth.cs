@@ -16,16 +16,16 @@ namespace TacSim.Tests
             OnThePadHelm("helm-pad-works", "cycle 2 of 4", Mines(2), Rigs(@"{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}"), RigRow(2, null, 71, 0), stage =>
                 stage.Push("tv.status", RecordedPortServer.RigProgressStatus(1, "out", @"{""kind"":""mine"",""started_ic"":291700,""due_ic"":294600,""k"":2,""cycles"":4,""ore"":""carbon ore""}", hull: 200))),
             OnThePadHelm("helm-pad-recover", "hopper 12 of 12 t.", Mines(3), Rigs(@"{""slot"":1,""state"":""out""}"), RigRow(1, "[130,126]", 71, 12_000)),
-            OnThePadHelm("helm-pad-home", "needs 1 t.", Mines(3), Rigs(@"{""slot"":1,""state"":""bay""}"), RigRow(1, null, 71, 0), null, null, OneAct("helm:FlyHome"), Draws),
+            OnThePadHelm("helm-pad-home", "needs 1 t.", Mines(3), Rigs(@"{""slot"":1,""state"":""bay""}"), RigRow(1, null, 71, 0), null, null, OneAct("helm:FlyHome")),
             OnThePadHelm("helm-pad-rig-out", "the locker holds 0.", null, Rigs(@"{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}"), RigRow(1, "[146,178]", null, 4_000), stage => stage.Hud.PickTripTo("ceres"),
-                "Rig 1 is out on Ahuna Flank; the Salt Moth lifts only with every rig in her bay: +tv/1 recover brings it in.\nThe passage to Ceres Freeport needs 1 crew-day of stores; the locker holds 0. Nothing was burned.", Draws, Draws),
+                "Rig 1 is out on Ahuna Flank; the Salt Moth lifts only with every rig in her bay: +tv/1 recover brings it in.\nThe passage to Ceres Freeport needs 1 crew-day of stores; the locker holds 0. Nothing was burned."),
             OnThePadHelm("helm-pad-no-rig", TacSimHelmDepart.NoDestination, Mines(0), Rigs(string.Empty), null),
 
             AtTheBerthHelm("helm-berth", "10 h 00 min (10.0 game days)", stage =>
             {
                 Voyage(stage, "+10h", 80, 120);
                 WithoutAPlan(stage);
-            }, Picks("stickney", "+10h"), Draws),
+            }, Picks("stickney", "+10h")),
             AtTheBerthHelm("helm-berth-armed", "Press again to send", stage => Voyage(stage, "+10h", 80, 120), Picks("stickney", "+10h"), stage =>
             {
                 Draws(stage);
@@ -41,7 +41,7 @@ namespace TacSim.Tests
                         foreach (var arrival in row["arrivals"].AsArray()) arrival["fits"] = JsonNode.FromBool(arrival.Str("arrive") == "+6h");
                     });
                 WithoutAPlan(stage);
-            }, Picks("stickney", null), OneOffer),
+            }, OneOffer, Picks("stickney", null)),
             AtTheBerthHelm("helm-berth-none", TacSimHelmDepart.NoDestination, stage =>
             {
                 Voyage(stage, null, 80, 120);
@@ -52,8 +52,8 @@ namespace TacSim.Tests
             {
                 Voyage(stage, "+10h", 80, 120);
                 Hulls(stage, Commanded(Plan("running", 4, 4, Filed(1, "depart for Stickney Yards now", Leaves("stickney", "now")), Filed(2, "sell metal concentrate, all", @"""kind"":""sell"",""good"":""metals"",""qty"":""all""", "stickney"))));
-            }, Draws),
-            AtTheBerthHelm("helm-berth-quest", "Buy 17 t of reaction mass.", stage =>
+            }),
+            AtTheBerthHelm("helm-berth-quest", "Depart for Stickney Yards", stage =>
             {
                 Voyage(stage, null, 19, 0, "The passage to Stickney Yards takes 36 t; the tank holds 19 t. Buy 17 t of reaction mass. Nothing was burned.");
                 MetalsOf(stage, 1);

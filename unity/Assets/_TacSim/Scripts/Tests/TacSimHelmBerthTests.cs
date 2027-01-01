@@ -207,6 +207,18 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitState.Off, rig.Act(Undock).State);
         });
 
+        /// <summary>The older helm had the word on its button too.</summary>
+        [Test]
+        public void AWreckAtItsBerth_HasTheWordOnTheButton_AndGoesNowhere() => With(rig =>
+        {
+            Picks(rig);
+            rig.Game.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{""mode"":""docked"",""bridge"":{""seat"":""command"",""assigned"":true},""hull_pct"":0}"));
+            rig.Draw();
+            Assert.AreEqual((TacSimHelmBoard.Berth, rig.Hud.ShipStop, TacSimKitState.Off), (rig.Hud.HelmState.Board, rig.Act(Undock).Label, rig.Act(Undock).State), rig.Says);
+            StringAssert.Contains("wrecked", rig.Hud.ShipStop);
+            CollectionAssert.IsEmpty(rig.Sent);
+        });
+
         [Test]
         public void ALandingSiteWithoutARig_SaysSoBeforeTheFlight() => With(rig =>
         {
@@ -259,9 +271,11 @@ namespace TacSim.Tests
 
         private static JsonNode Sells() => QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1);
 
+        private static string Lot(string good, int tonnes) => $@"{{""good"":""{good}"",""label"":""Metal concentrate"",""unit"":""t"",""qty"":{tonnes},""movable_qty"":{tonnes},""unit_mass_kg"":1000}}";
+
         private static void Aboard(HelmBerthRig rig, string good, int tonnes)
         {
-            (rig.Cargo, rig.Items) = (tonnes, $@"{{""good"":""{good}"",""label"":""Metal concentrate"",""unit"":""t"",""qty"":{tonnes},""movable_qty"":{tonnes},""unit_mass_kg"":1000}}");
+            (rig.Cargo, rig.Items) = (tonnes, Lot(good, tonnes));
             rig.Sit();
         }
 
@@ -292,8 +306,18 @@ namespace TacSim.Tests
             Aboard(rig, "metals", 60);
             rig.Quests(Sells());
             Picks(rig, "luna");
-            Assert.AreEqual(0, rig.QuestMarks);
+            Assert.AreEqual((0, 0, true), (rig.InThePanel, rig.InTheBar, rig.OnTheCard), "the card of the quest keeps its flight then");
             Assert.IsNull(TacSimHelmBerth.QuestFlight(rig.Hud));
+        });
+
+        [Test]
+        public void TheFlightOfTheQuest_StandsInThePanelAfterAnArrivalToo_AndNotOnTheCardAsWell() => With(rig =>
+        {
+            (rig.Cargo, rig.Items) = (60, Lot("metals", 60));
+            rig.Arrives();
+            rig.Quests(Sells());
+            Assert.AreEqual((TacSimHelmBoard.Arrived, "stickney"), (rig.Hud.HelmState.Board, TacSimHelmBerth.QuestFlight(rig.Hud)));
+            Assert.AreEqual((1, 0, false), (rig.InThePanel, rig.InTheBar, rig.OnTheCard), rig.Says);
         });
 
         // ---- After an arrival ------------------------------------------------------------------------------------------------

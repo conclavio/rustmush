@@ -11,6 +11,7 @@ namespace TacSim.UI
             var berth = new TacSimHelmBerth(this, _uiFont);
             Helm.Put(TacSimHelmBoard.Berth, berth);
             Helm.Put(TacSimHelmBoard.Arrived, berth);
+            HelmAshore = () => QuestAshore != null;
         }
 
         /// <summary>What the quest wants ashore at this berth, or null. Then `Step ashore` in the bar has the diamond.</summary>

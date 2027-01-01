@@ -9,8 +9,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// A page for boards whose own one is not there yet, so that the frame around the helm can be tested and looked at. All of it is a sample, and no
-    /// player ever sees it.
+    /// A page that a test fills itself, in place of those of the boards, to try the frame around the helm. No player ever sees it.
     /// </summary>
     internal sealed class HelmStandIn : ITacSimHelmPage
     {

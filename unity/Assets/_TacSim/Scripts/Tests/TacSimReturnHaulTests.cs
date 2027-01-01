@@ -128,18 +128,6 @@ namespace TacSim.Tests
 
         // ---- At the port of sale ----
 
-        [Test]
-        public void DockedInTheHelmsSeat_TheWayOutIsOnTheBar()
-        {
-            Trade.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
-            ShipAt("", 0, ToStickney, "under_way");
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsFalse(Bar.Exists(label => label.IndexOf("ashore", System.StringComparison.OrdinalIgnoreCase) >= 0), string.Join("|", Bar));
-            // No quest asks for it.
-            ShipAt("stickney", 0);
-            Assert.IsTrue(Bar.Contains("Step ashore"), string.Join("|", Bar));
-        }
-
         [TestCase(76)]
         [TestCase(20)]
         public void WhereTheGoodsAreSold_TheQuestLeadsOutOfTheShipToTheStepsOwnRoom(int aboard)
@@ -153,8 +141,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Journal.TryGetMinimapObjective(out string room, out _, out _));
             Assert.AreEqual("room.p07_receiving", room);
             Assert.AreEqual("room.p07_receiving", Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsTrue(Bar.Contains("[Q] Step ashore"), string.Join("|", Bar));
+            Assert.IsNotNull(TacSimHelmAshore.Of(Hud), "then the panel at the helm says it, and `Step ashore` has the diamond");
         }
 
         [Test]

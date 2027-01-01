@@ -40,11 +40,6 @@ namespace TacSim.World
             _doubtSince = doubtSince;
         }
 
-        /// <summary>The same with the older helm, for a board that has no page.</summary>
-        internal TacSimHelmState AsOld() => new TacSimHelmState(TacSimHelmBoard.Old, IsWreck, HasStation);
-
-        private TacSimHelmState(TacSimHelmBoard board, bool isWreck, bool hasStation) => (Board, IsWreck, HasStation, _doubtSince) = (board, isWreck, hasStation, null);
-
         /// <summary>Where a feed has the ship.</summary>
         private enum Place { NotSaid, Berth, Passage, Nowhere, FreeFlight }
 

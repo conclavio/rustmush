@@ -355,11 +355,6 @@ namespace TacSim.Tests
                 };
 
                 // 1. Healthy docked baseline
-                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.IsTrue(hasQuickLabel("Ashore"));
-                Assert.IsTrue(hasQuickLabel("Depart / Undock"));
-                Assert.IsTrue(hasQuickLabel("Orbital View"));
-
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
                 Assert.IsTrue(hasQuickLabel("Ashore"));
                 Assert.IsTrue(hasQuickLabel("Preview Route"));
@@ -371,11 +366,10 @@ namespace TacSim.Tests
                 hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
                 Assert.IsTrue(hasQuickLabel("Sim Bay"));
 
-                // 2. Hull wrecked suppresses Step Ashore, Cycle Ashore, Depart / Undock, Preview Route, Eng Sim Bay, and Combat Sim Bay
+                // 2. Hull wrecked suppresses Step Ashore, Cycle Ashore, Preview Route, Eng Sim Bay, and Combat Sim Bay
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 Assert.IsFalse(hasQuickLabel("Ashore"));
-                Assert.IsFalse(hasQuickLabel("Depart / Undock"));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
                 Assert.IsFalse(hasQuickLabel("Ashore"));
@@ -389,7 +383,7 @@ namespace TacSim.Tests
                 hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
                 Assert.IsFalse(hasQuickLabel("Sim Bay"));
 
-                // 3. Active 6-DOF docking suppresses Step Ashore, Cycle Ashore, Depart / Undock, Orbital View, Preview Route, Eng Sim Bay, and Combat Sim Bay
+                // 3. Active 6-DOF docking suppresses Step Ashore, Cycle Ashore, Orbital View, Preview Route, Eng Sim Bay, and Combat Sim Bay
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
                 space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kt.1"", ""target_label"": ""Ceres Bay 2"",
@@ -397,7 +391,6 @@ namespace TacSim.Tests
                 }"));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 Assert.IsFalse(hasQuickLabel("Ashore"));
-                Assert.IsFalse(hasQuickLabel("Depart / Undock"));
                 Assert.IsFalse(hasQuickLabel("Orbital View"));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);

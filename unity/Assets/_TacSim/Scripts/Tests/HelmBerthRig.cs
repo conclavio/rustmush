@@ -94,6 +94,7 @@ namespace TacSim.Tests
         internal void Draw()
         {
             Hud.FollowHelm();
+            Hud.ShowHelm();
             Hud.Helm.Draw();
             Moment();
         }
@@ -148,8 +149,11 @@ namespace TacSim.Tests
 
         internal RectTransform Panel => Hud.Helm.Into;
 
-        /// <summary>How many things of the panel are amber or have the diamond of the quest, and with them `Step ashore` in the bar.</summary>
-        internal int QuestMarks => Panel.GetComponentsInChildren<RectTransform>().Count(one => one.name == TacSimKitButton.DiamondName && one.gameObject.activeInHierarchy) + (Hud.QuestAshore != null ? 1 : 0);
+        /// <summary>How many acts are amber or have the diamond of the quest: in the panel, in the bar and on the card of the quest.</summary>
+        internal int QuestMarks => InThePanel + InTheBar + (OnTheCard ? 1 : 0);
+        internal int InThePanel => Panel.GetComponentsInChildren<RectTransform>().Count(one => one.name == TacSimKitButton.DiamondName && one.gameObject.activeInHierarchy);
+        internal int InTheBar => Hud.QuickSlots.Count(slot => slot.IsQuest);
+        internal bool OnTheCard => Hud.QuestJournal.ShownCard?.Main is { Kind: TacSimKitKind.Quest or TacSimKitKind.Way };
 
         /// <summary>No words of the client here take the ship for a person, and none says what is best.</summary>
         internal void KeepsTheRules(params string[] ofTheServer)

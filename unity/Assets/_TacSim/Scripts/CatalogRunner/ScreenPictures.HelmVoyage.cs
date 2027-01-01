@@ -56,11 +56,6 @@ namespace TacSim.Tests
 
         private const string LetGo = @",{""order"":""+helm/tow release"",""can_give"":true}";
 
-        private static ScreenPicture AtTheHelm(string id, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
-        {
-            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = words, Before = before, Go = Ways(Press("Take helm")).Concat(then).ToArray(),
-        };
-
         /// <summary>What the server tells of a ship in this mode, without an encounter.</summary>
         internal static JsonNode Cockpit(string mode, long mps, int thrust, string more = @",""tow"":null,""clamp"":null", string orders = @",{""order"":""+helm/decouple"",""can_give"":true},{""order"":""+helm/dock"",""can_give"":true}") => JsonNode.Parse($@"{{""callsign"":""Salt Moth"",""mode"":""{mode}"",
             ""bridge"":{{""seat"":""command"",""assigned"":false,""guidance"":null,""can_intercept"":false,""intercept_blocked_text"":null,""can_match"":false,""match_blocked_text"":null,""autopilot"":null}},

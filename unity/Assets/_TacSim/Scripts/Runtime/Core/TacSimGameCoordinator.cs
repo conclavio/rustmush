@@ -3311,12 +3311,6 @@ namespace TacSim.Core
                 PlotShipWayfinderRoute(cmd == "action:goto_bay" ? "bay" : "bridge", autoWalk: true);
                 return;
             }
-            if (cmd == "action:undock_selected")
-            {
-                // Nobody picked a port, or the hour that was typed for it cannot be read: nothing departs, and the player sees it on the sailing desk.
-                ExecutePlayerCommand(Hud?.UndockLine ?? "ui:open_sailing");
-                return;
-            }
             if (cmd == "action:start_docking")
             {
                 // When underway in space, prefer the active space site or the player's selected

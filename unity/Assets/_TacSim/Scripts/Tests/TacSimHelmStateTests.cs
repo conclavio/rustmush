@@ -181,14 +181,5 @@ namespace TacSim.Tests
             Flies("passage");
             Assert.AreEqual(TacSimHelmBoard.Voyage, Now(state, 10.2f).Board);
         }
-
-        [Test]
-        public void WithoutAPage_TheOlderHelmStands_AndTheRestHolds()
-        {
-            Lies("elsewhere");
-            Flies("adrift");
-            var old = Now().AsOld();
-            Assert.AreEqual((TacSimHelmBoard.Old, false, true), (old.Board, old.IsQuiet, old.IsWreck));
-        }
     }
 }

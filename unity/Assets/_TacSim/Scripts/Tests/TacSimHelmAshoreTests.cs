@@ -101,7 +101,7 @@ namespace TacSim.Tests
             Assert.IsNull(rig.Hud.QuestAshore);
         }
 
-        /// <summary>Every quest of the packs at each of its steps, at both ports and on a pad, with an empty ship and a full one: at most one thing is amber.</summary>
+        /// <summary>Every quest of the packs at each of its steps, at both ports and on a pad, with an empty ship and a full one: at most one act is amber, over panel, bar and the card of the quest.</summary>
         [Test]
         public void OneThingAtMostIsAmber_ForEveryQuestAtEveryStep()
         {
@@ -128,6 +128,8 @@ namespace TacSim.Tests
                                     rig.Quests(QuestFrames.InHand(pack, entry, recorded, ready));
                                     seen++;
                                     if (rig.QuestMarks > 1) wrong.Add($"{port} {entry} {recorded}+{ready}: {rig.QuestMarks}\n{rig.Says}");
+                                    if (rig.InTheBar != (rig.Hud.QuestAshore != null ? 1 : 0)) wrong.Add($"{port} {entry} {recorded}+{ready}: the bar has {rig.InTheBar}");
+                                    if (rig.Hud.QuestJournal.NextFlight != null && rig.Hud.QuestAshore == null && rig.QuestMarks == 0) wrong.Add($"{port} {entry} {recorded}+{ready}: nobody has the flight of the quest\n{rig.Says}");
                                     if (rig.Hud.QuestAshore != null) ashore++;
                                     if (TacSimHelmBerth.QuestFlight(rig.Hud) != null) flights++;
                                     if (berth == "settled" && rig.QuestMarks == 1) steps++;

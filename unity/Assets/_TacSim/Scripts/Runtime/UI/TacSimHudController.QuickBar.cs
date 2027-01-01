@@ -612,7 +612,7 @@ namespace TacSim.UI
             }
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
-            string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
+            string arrivalNow = atPortNow && !isSeatedAtHelm ? _boundTradeState.RecentArrivalPort : string.Empty;
             // A walk is ahead of the server: what can be done in the room is known once the server has the player there.
             bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
             bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
@@ -716,7 +716,7 @@ namespace TacSim.UI
 
             if (isSeatedAtHelm)
             {
-                AddHelmButtons(questWantsSailing, questWantsMining, needsRigRecoveryNow, oreHoldReadyNow, originRestockBlockedNow, stepAshoreReasonNow, onPadNow, atPortNow, sailBlockedNow, dockingActiveNow, interiorSellCrNow);
+                AddHelmButtons(!needsRigRecoveryNow && (questWantsSailing || questWantsMining || oreHoldReadyNow), oreHoldReadyNow, sailBlockedNow, dockingActiveNow);
                 return;
             }
 

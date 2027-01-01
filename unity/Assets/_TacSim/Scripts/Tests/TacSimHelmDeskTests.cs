@@ -57,7 +57,11 @@ namespace TacSim.Tests
 
         // ---- One helm at a time --------------------------------------------------------------------------------------
 
-        /// <summary>Each board has a page of its own in turn, and the others show the older helm.</summary>
+        /// <summary>No board of the quiet helm is without its page, or nothing at all would stand there.</summary>
+        [Test]
+        public void EachBoardOfTheQuietHelmHasAPage() =>
+            CollectionAssert.IsEmpty(HelmStandIn.Quiet.Where(board => Hud.Helm.PageOf(board) == null));
+
         [Test]
         public void EachBoardHasOneHelm_AlsoAfterMoreFramesOfTheCockpit()
         {
@@ -74,13 +78,6 @@ namespace TacSim.Tests
             {
                 Time.unscaledTime += 10f;
                 set();
-                if (Hud.Helm.PageOf(board) == null)
-                {
-                    Assert.AreEqual((TacSimHelmBoard.Old, false), (Hud.HelmState.Board, IsThere(TacSimHelmDesk.PanelName)), $"{board} has no page yet");
-                    StringAssert.Contains("HelmFlightDeckBar OrbitalMiningAndTacBar", OldOnes);
-                }
-
-                HelmStandIn.On(Hud, board);
                 for (int frame = 0; frame < 3; frame++)
                 {
                     set();

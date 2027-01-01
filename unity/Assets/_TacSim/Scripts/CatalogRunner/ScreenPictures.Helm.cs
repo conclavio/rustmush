@@ -38,22 +38,13 @@ namespace TacSim.Tests
         /// <summary>The player takes the seat of a ship that nobody hunts.</summary>
         private static ScreenPicture AtTheHelm(string id, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
         {
-            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = words, Before = before, Go = Ways(PutsSamplePages, Press("Take helm")).Concat(then).ToArray(),
+            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = words, Before = before, Go = Ways(Press("Take helm")).Concat(then).ToArray(),
         };
 
         private static ScreenPicture At(string place, ScreenPicture picture)
         {
             picture.At = place;
             return picture;
-        }
-
-        /// <summary>A board without a page of its own shows a sample, so that the frame can be looked at.</summary>
-        private static void PutsSamplePages(ScreenStage stage)
-        {
-            var bare = HelmStandIn.Quiet.Where(board => stage.Hud.Helm.PageOf(board) == null).ToArray();
-            if (bare.Length == 0) return;
-            var page = HelmStandIn.On(stage.Hud, bare);
-            page.Title = "The panel of this board";
         }
 
         private static void OpensOps(ScreenStage stage) => stage.Press(TacSimHelmBar.LastWord);

@@ -47,9 +47,7 @@ namespace TacSim.Tests
         {
             Flies("passage");
             var hud = _game.Hud;
-            var inSight = hud.GetComponentsInChildren<UnityEngine.UI.Button>(false).Where(one => one.transform.parent != null && one.transform.parent.name == "QuickActionSlots").ToList();
-            Assert.GreaterOrEqual(inSight.Count, 4);
-            StringAssert.Contains("Sailing plan", inSight[2].GetComponentInChildren<UnityEngine.UI.Text>().text);
+            Assert.AreEqual("Sailing plan", hud.QuickSlots[2].Word);
             Assert.IsTrue(hud.TriggerContextActionSlot(2));
             CollectionAssert.AreEqual(new[] { "ui:open_sailing" }, _sent);
         }

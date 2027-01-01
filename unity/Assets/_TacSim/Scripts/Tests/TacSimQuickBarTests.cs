@@ -6,6 +6,7 @@ using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -152,7 +153,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void OnFootTheBarStands_AndAtTheHelmTheStripWithTheSameWords()
+        public void OnFootAndAtTheHelm_TheSameBarStands()
         {
             With("main-bridge", stage =>
             {
@@ -161,13 +162,10 @@ namespace TacSim.Tests
                 Assert.AreEqual(64f, stage.Hud.QuickBarTop, 0.01f);
                 stage.Press("Take helm");
                 stage.Pass(ScreenStage.SettleMs);
-                Assert.IsFalse(OnScreen(stage, TacSimQuickBar.Name));
-                Assert.IsTrue(OnScreen(stage, "QuickActionStrip"));
-                Assert.AreEqual(88f, stage.Hud.QuickBarTop, 0.01f);
-                CollectionAssert.Contains(stage.Hud.QuickSlots.Select(slot => slot.Word), "Stand up");
-                Assert.IsTrue(stage.Hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual((true, false, TacSimHelmBoard.Berth), (OnScreen(stage, TacSimQuickBar.Name), OnScreen(stage, "QuickActionStrip"), stage.Hud.HelmState.Board));
+                Assert.IsTrue(stage.Hud.TriggerQuickActionSlot(stage.Hud.QuickSlots.ToList().FindIndex(slot => slot.Word == "Stand up")));
                 stage.Pass(ScreenStage.SettleMs);
-                Assert.IsTrue(OnScreen(stage, TacSimQuickBar.Name), "she stands up again");
+                Assert.AreEqual((true, TacSimHelmBoard.None), (OnScreen(stage, TacSimQuickBar.Name), stage.Hud.HelmState.Board), "the player stands up again");
             });
             With("main-log", stage => Assert.IsFalse(OnScreen(stage, "QuickActionStrip")));
         }

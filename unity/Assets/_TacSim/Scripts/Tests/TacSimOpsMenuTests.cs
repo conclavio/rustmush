@@ -238,6 +238,7 @@ namespace TacSim.Tests
         {
             using var stage = new ScreenStage(ScreenPictures.All.First(one => one.Id == "helm-ops-drift"));
             stage.Hud.BindWsClient(stage.Server.Client);
+            stage.Pass(ScreenStage.SettleMs);
             foreach (var way in ScreenPictures.All.First(one => one.Id == "helm-ops-drift").Go)
             {
                 way(stage);

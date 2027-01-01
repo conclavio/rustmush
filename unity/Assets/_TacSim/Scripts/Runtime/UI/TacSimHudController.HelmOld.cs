@@ -28,16 +28,8 @@ namespace TacSim.UI
         private Image _helmTransitProgressFillImg;
         private Image _helmTransitFlipMarkerImg;
         private Text _helmTransitFlipLabel;
-        private Button _helmPlanPrimaryBtn;
-        private Text _helmPlanPrimaryLbl;
-        private Button _helmDepartPrimaryBtn;
-        private Text _helmDepartPrimaryLbl;
-        private Button _helmStepAshoreArrivalBtn;
-        private Button _helmArrivalManifestBtn;
         private Button _helmTransitSimBtn;
         private Button _helmTransitMarketBtn;
-        private Button _helmResupplyAshoreBtn;
-        private Text _helmResupplyAshoreLbl;
         private Button _helmCameraToggleBtn;
         private Text _helmCameraToggleLbl;
         private Button _helmOpsToggleBtn;
@@ -68,24 +60,11 @@ namespace TacSim.UI
         public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public string HelmCameraToggleLabelSnapshot => _helmCameraToggleLbl != null ? _helmCameraToggleLbl.text : string.Empty;
-        public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
-        public bool IsHelmDepartPrimaryInteractable => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf && _helmDepartPrimaryBtn.interactable;
-        public string HelmDepartPrimaryLabelSnapshot => _helmDepartPrimaryLbl != null ? _helmDepartPrimaryLbl.text : string.Empty;
-        public Color HelmDepartPrimaryColorSnapshot =>
-            _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.GetComponent<Image>() != null
-                ? _helmDepartPrimaryBtn.GetComponent<Image>().color
-                : Color.clear;
-        public bool IsHelmArrivalHandoffVisible => _helmStepAshoreArrivalBtn != null && _helmStepAshoreArrivalBtn.gameObject.activeSelf;
         public bool IsHelmTransitActivityVisible => _helmTransitSimBtn != null && _helmTransitSimBtn.gameObject.activeSelf;
         public void TriggerHelmTransitSimForTests() => _helmTransitSimBtn?.onClick.Invoke();
         public void TriggerHelmTransitMarketPrepForTests() => _helmTransitMarketBtn?.onClick.Invoke();
-        public void TriggerHelmArrivalManifestForTests() => _helmArrivalManifestBtn?.onClick.Invoke();
-        public bool IsHelmResupplyAshoreVisible => _helmResupplyAshoreBtn != null && _helmResupplyAshoreBtn.gameObject.activeSelf;
-        public string HelmResupplyAshoreLabelSnapshot => _helmResupplyAshoreLbl != null ? _helmResupplyAshoreLbl.text : string.Empty;
-        public void TriggerHelmResupplyAshoreForTests() => _helmResupplyAshoreBtn?.onClick.Invoke();
         public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
         public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
-        public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
         private void BuildHelmFlightDeckBar(Transform parent)
         {
@@ -94,7 +73,7 @@ namespace TacSim.UI
             // ---- CLEAN PRIMARY FLIGHT / TRANSIT MODE (default when Ops drawer is collapsed) ----
             _helmPrimaryRow = CreatePanel(_helmFlightBar.transform, "HelmPrimaryFlightRow", Vector2.zero, Vector2.one, new Vector2(10f, 5f), new Vector2(-10f, -5f), Color.clear);
 
-            _helmPrimarySummaryText = CreateText(_helmPrimaryRow.transform, "DOCKED  ·  READY FOR DEPARTURE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
+            _helmPrimarySummaryText = CreateText(_helmPrimaryRow.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
             _helmPrimarySummaryText.supportRichText = true;
             _helmPrimarySummaryText.resizeTextForBestFit = true;
             _helmPrimarySummaryText.resizeTextMinSize = 9;
@@ -119,31 +98,6 @@ namespace TacSim.UI
             phlg.childControlHeight = true;
             phlg.childForceExpandWidth = true;
 
-            _helmPlanPrimaryBtn = CreateButton(primaryBtnStrip.transform, "Plan", new Color(0.16f, 0.40f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
-            _helmPlanPrimaryLbl = _helmPlanPrimaryBtn.GetComponentInChildren<Text>();
-            ConfigureTopStripButtonLabel(_helmPlanPrimaryBtn);
-
-            _helmDepartPrimaryBtn = CreateButton(primaryBtnStrip.transform, "Depart", new Color(0.14f, 0.58f, 0.34f), () => OnCommandSubmitted?.Invoke("action:undock_selected"));
-            _helmDepartPrimaryLbl = _helmDepartPrimaryBtn.GetComponentInChildren<Text>();
-            ConfigureTopStripButtonLabel(_helmDepartPrimaryBtn);
-
-            _helmStepAshoreArrivalBtn = CreateButton(primaryBtnStrip.transform, "STEP ASHORE", new Color(0.14f, 0.62f, 0.42f), () =>
-            {
-                if (IsAshoreBlocked(out _)) return;
-                _boundTradeState?.ClearRecentArrival();
-                OnCommandSubmitted?.Invoke("+ship/leave");
-            });
-            ConfigureTopStripButtonLabel(_helmStepAshoreArrivalBtn);
-            _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
-
-            _helmArrivalManifestBtn = CreateButton(primaryBtnStrip.transform, "CARGO / BIDS", new Color(0.18f, 0.42f, 0.56f), () =>
-            {
-                _boundTradeState?.ClearRecentArrival();
-                OnCommandSubmitted?.Invoke("ui:open_ship_hold");
-            });
-            ConfigureTopStripButtonLabel(_helmArrivalManifestBtn);
-            _helmArrivalManifestBtn.gameObject.SetActive(false);
-
             // Wave L: In-Transit Living Bridge Activity Quick-Buttons (Onboard Sim & Dest Market Prep)
             _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "WALK TO SIM BAY", new Color(0.54f, 0.36f, 0.10f), () =>
             {
@@ -160,16 +114,6 @@ namespace TacSim.UI
             });
             ConfigureTopStripButtonLabel(_helmTransitMarketBtn);
             _helmTransitMarketBtn.gameObject.SetActive(false);
-
-            // Wave 173: Dedicated aboard-ship low-fuel/stores resupply handoff button (keeps Wave 166 arrival button state distinct)
-            _helmResupplyAshoreBtn = CreateButton(primaryBtnStrip.transform, "RESUPPLY ASHORE", new Color(0.62f, 0.40f, 0.10f), () =>
-            {
-                if (IsAshoreBlocked(out _)) return;
-                OnCommandSubmitted?.Invoke("+ship/leave");
-            });
-            _helmResupplyAshoreLbl = _helmResupplyAshoreBtn.GetComponentInChildren<Text>();
-            ConfigureTopStripButtonLabel(_helmResupplyAshoreBtn);
-            _helmResupplyAshoreBtn.gameObject.SetActive(false);
 
             _helmCameraToggleBtn = CreateButton(primaryBtnStrip.transform, "ORBITAL VIEW", new Color(0.16f, 0.36f, 0.52f), () =>
             {
@@ -365,16 +309,6 @@ namespace TacSim.UI
                 _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
         }
 
-        /// <summary>What the arrival card says, at the helm and on foot. Empty when she has not just come in.</summary>
-        private static string ArrivalMarkup(TacSimTradeAndShipState trade)
-        {
-            if (string.IsNullOrEmpty(trade?.RecentArrivalPort)) return string.Empty;
-            string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
-                ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
-                : "Step ashore to trade or turn in";
-            return $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
-        }
-
         public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
         {
             _helmShowingOrbitalCam = isOrbitalCamera;
@@ -406,7 +340,6 @@ namespace TacSim.UI
 
             if (underWay)
             {
-                IsHelmPreflightLowFuelWarning = false;
                 float prog01 = trade.GetVoyageProgress01(unscaledTimeS);
                 int pct = Mathf.RoundToInt(prog01 * 100f);
                 var flight = trade.VoyageFlight;
@@ -475,94 +408,24 @@ namespace TacSim.UI
                     // Ahead of the ship only: behind her the bar is filled under the words.
                     _helmTransitFlipLabel.gameObject.SetActive(prog01 < (late ? 0.4f : brakes01));
                 }
-                if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
-                if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
-                if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
-                if (_helmArrivalManifestBtn != null) _helmArrivalManifestBtn.gameObject.SetActive(false);
                 if (_helmTransitSimBtn != null)
                 {
                     _helmTransitSimBtn.gameObject.SetActive(true);
                     _helmTransitSimBtn.interactable = !(_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive));
                 }
                 if (_helmTransitMarketBtn != null) _helmTransitMarketBtn.gameObject.SetActive(true);
-                if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(false);
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(true);
             }
             else
             {
-                bool hasRecentArrival = trade != null && !string.IsNullOrEmpty(trade.RecentArrivalPort);
-                string destCode = hasRecentArrival || trade == null || trade.HasActiveVoyage ? null : BoundPort;
-                // Without a port that somebody picked both buttons lead to the sailing desk, and none of them names a port.
-                string destShort = (destCode ?? DepartsFor)?.ToUpperInvariant();
-                var voyage = destCode != null ? trade.Passages.To(destCode) : new TacSimPassage();
-                IsHelmPreflightLowFuelWarning = voyage.IsShort;
-                bool refused = voyage.CanDepart == false;
-
+                // Docking by hand, or a fight of which the trade feed has not said where the ship is.
                 if (_helmPrimarySummaryText != null)
-                {
-                    if (spaceWrecked)
-                    {
-                        _helmPrimarySummaryText.text = "<color=#FF5544><b>HULL WRECKED</b></color>  ·  Drive and departure offline";
-                    }
-                    else if (dockingActive)
-                    {
-                        _helmPrimarySummaryText.text = "<color=#55DDFF><b>6-DOF DOCKING ACTIVE</b></color>  ·  Complete or abort collar approach";
-                    }
-                    else if (hasRecentArrival)
-                    {
-                        _helmPrimarySummaryText.text = ArrivalMarkup(trade);
-                    }
-                    else if (trade != null && trade.IsOnPad && QuestJournal != null && QuestJournal.TryGetPadAct(out var padAct) && padAct.Words.Length > 0)
-                    {
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>{MushProtocol.EscapeUnityRichText($"{trade.VoyageLine}  ·  {padAct.Words}")}</color>";
-                    }
-                    else if (destCode != null)
-                    {
-                        _helmPrimarySummaryText.text = TacSimQuestJournal.DepartureMarkup(trade, destCode);
-                    }
-                    else
-                    {
-                        string holdTxt = trade != null
-                            ? $"HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d"
-                            : "DOCKED AT BERTH";
-                        string where = trade != null ? MushProtocol.EscapeUnityRichText(trade.VoyageLine) + "  ·  " : string.Empty;
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>{where}{holdTxt}</color>";
-                    }
-                }
-                if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(hasRecentArrival);
-                if (_helmArrivalManifestBtn != null) _helmArrivalManifestBtn.gameObject.SetActive(hasRecentArrival);
+                    _helmPrimarySummaryText.text = spaceWrecked ? "<color=#FF5544><b>HULL WRECKED</b></color>  ·  Drive offline"
+                        : dockingActive ? "<color=#55DDFF><b>6-DOF DOCKING ACTIVE</b></color>  ·  Complete or abort collar approach"
+                        : trade == null ? string.Empty
+                        : $"<color=#66EEAA>{MushProtocol.EscapeUnityRichText(trade.VoyageLine)}  ·  HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d</color>";
                 if (_helmTransitSimBtn != null) _helmTransitSimBtn.gameObject.SetActive(false);
                 if (_helmTransitMarketBtn != null) _helmTransitMarketBtn.gameObject.SetActive(false);
-                if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(IsHelmPreflightLowFuelWarning && !trade.IsOnPad);
-                if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
-                if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = destShort == null ? "Plan" : $"PLAN: {destShort}";
-                if (_helmDepartPrimaryBtn != null)
-                {
-                    _helmDepartPrimaryBtn.gameObject.SetActive(true);
-                    _helmDepartPrimaryBtn.interactable = !spaceWrecked && !dockingActive && !refused;
-                    var departImg = _helmDepartPrimaryBtn.GetComponent<Image>();
-                    if (departImg != null)
-                    {
-                        departImg.color = spaceWrecked
-                            ? new Color(0.46f, 0.14f, 0.14f)
-                            : (dockingActive
-                                ? new Color(0.18f, 0.34f, 0.44f)
-                                : (refused
-                                    ? new Color(0.58f, 0.34f, 0.08f)
-                                    : new Color(0.20f, 0.40f, 0.58f)));
-                    }
-                }
-                if (_helmDepartPrimaryLbl != null)
-                {
-                    _helmDepartPrimaryLbl.text = spaceWrecked
-                        ? "HULL WRECKED"
-                        : (dockingActive
-                            ? "DOCKING ACTIVE"
-                            : (refused
-                                ? $"{voyage.Tag} -> {destShort}"
-                                : destShort == null ? "Depart"
-                                : $"Depart -> {destShort}".ToUpperInvariant()));
-                }
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
             }
         }

@@ -668,7 +668,7 @@ namespace TacSim.Tests
     internal sealed class TacSimRigProgressPlaceTests
     {
         [Test]
-        public void FourBarsCoverNothing_OnADeck_AtTheHelmAndOnTheGround()
+        public void FourBarsCoverNothing_OnADeckAndOnTheGround_AndAtTheHelmThePanelHasThem()
         {
             using var stage = new ScreenStage(ScreenPictures.All.First(one => one.Id == "rig-progress"));
             stage.Pass(ScreenStage.SettleMs);
@@ -686,14 +686,16 @@ namespace TacSim.Tests
                     room.Arrange(screen, false);
                     var bars = room.Place(room.Named(TacSimRigProgress.PanelName), screen);
                     Assert.AreEqual(first ??= bars, bars, "it stays in one place");
-                    foreach (string name in TacSimWindowRoom.PartNames.Concat(TacSimWindowRoom.RightCards).Concat(new[] { "SurfaceRoverActions", "OrbitalMiningAndTacBar", "BridgeHoloControlsStrip" }).Except(new[] { TacSimRigProgress.PanelName }))
+                    foreach (string name in TacSimWindowRoom.PartNames.Concat(TacSimWindowRoom.RightCards).Concat(new[] { "SurfaceRoverActions" }).Except(new[] { TacSimRigProgress.PanelName }))
                         if (Part(name) is { } part) Assert.IsFalse(bars.Overlaps(room.Place(part, screen)), $"{name} {where} at {screen.x}");
                 }
             }
             Check("on a deck");
             stage.Game.ExecutePlayerCommand("seat:helm");
-            Check("at the helm");
-            Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, stage.Game.ActiveStage);
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual((TacSimActiveStage.ShipHelmSeated, TacSimHelmBoard.Pad), (stage.Game.ActiveStage, stage.Hud.HelmState.Board));
+            Assert.IsNull(Part(TacSimRigProgress.PanelName), "the panel of the helm has a row for each of them");
+            for (int slot = 1; slot <= TacSimRigProgress.MostRigs; slot++) StringAssert.Contains($"Rig {slot}: ", stage.Hud.Helm.Words);
             stage.Push("site.map", OnTheGround());
             Check("on the ground");
             Assert.AreEqual(TacSimActiveStage.PlanetarySurface, stage.Game.ActiveStage);

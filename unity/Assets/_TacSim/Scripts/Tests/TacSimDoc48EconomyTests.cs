@@ -932,34 +932,6 @@ namespace TacSim.Tests
                 hud.TriggerHelmTransitMarketPrepForTests();
                 CollectionAssert.Contains(emitted, "ui:goto_engineering");
                 CollectionAssert.Contains(emitted, "ui:open_exchange");
-
-                trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);
-                // 3. Arrival transition shows Cargo / Bids quick-button alongside Step Ashore
-                emitted.Clear();
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""stickney"",
-                    ""credits_minor"": 500000,
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""docked"": true,
-                        ""port"": ""stickney"",
-                        ""stowage"": {
-                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 4000, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 25, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""total_volume_l"": 4000 }
-                            ]
-                        }
-                    }
-                }"));
-                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 20f);
-                Assert.IsTrue(hud.IsHelmArrivalHandoffVisible);
-                Assert.IsFalse(hud.IsHelmTransitActivityVisible);
-                hud.TriggerHelmArrivalManifestForTests();
-                CollectionAssert.Contains(emitted, "ui:open_ship_hold");
             }
             finally
             {

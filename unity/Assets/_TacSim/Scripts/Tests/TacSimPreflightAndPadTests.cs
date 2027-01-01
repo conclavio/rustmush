@@ -109,9 +109,9 @@ namespace TacSim.Tests
         private List<string> EveryButtonAboard()
         {
             var labels = new List<string>();
-            foreach (var (deck, seated) in Decks.Select(deck => (deck, false)).Append(("bridge", true)))
+            foreach (string deck in Decks)
             {
-                _hud.RefreshContextualQuickActions($"interior:{deck}", seated);
+                _hud.RefreshContextualQuickActions($"interior:{deck}", false);
                 for (int slot = 0; slot < _hud.QuickActionSlotCount; slot++) labels.Add(_hud.GetQuickActionLabelForTests(slot));
                 for (int slot = 0; slot < _hud.QuickActionSlotCount; slot++) _hud.TriggerQuickActionSlot(slot);
             }
@@ -310,7 +310,7 @@ namespace TacSim.Tests
 
             _sent.Clear();
             var labels = EveryButtonAboard();
-            Assert.GreaterOrEqual(labels.Count(one => one.EndsWith($"] {label}", StringComparison.OrdinalIgnoreCase)), 5, string.Join(", ", labels));
+            Assert.GreaterOrEqual(labels.Count(one => one.EndsWith($"] {label}", StringComparison.OrdinalIgnoreCase)), 4, string.Join(", ", labels));
             CollectionAssert.Contains(_sent, command);
             CollectionAssert.DoesNotContain(_sent, "+ship/leave");
             foreach (string wrong in new[] { "ashore", "Ashore", "Disembark", "Refuel", "Restock", "Orbital view", "Lease", "License" })
@@ -318,18 +318,17 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AtTheHelmOnThePadTheBayComesFirst()
+        public void OnThePad_TheBarOfADeckTurnsToTheNextActByItself()
         {
             OnThePad((1, "bay"));
             Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
-            _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+            _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
             string[] Labels() => Enumerable.Range(0, _hud.QuickActionSlotCount).Select(_hud.GetQuickActionLabelForTests).ToArray();
-            CollectionAssert.AreEqual(new[] { "[Q] Go to vehicle bay", "[Q] Launch and scan", "Stand up", "Sailing plan", "Depart / undock", "Bridge holo" }, Labels());
-            _hud.TriggerQuickActionSlot(0);
+            CollectionAssert.AreEqual(new[] { "[Q] Launch and scan", "Take helm", "Sailing plan", "Go to vehicle bay" }, Labels());
+            _hud.TriggerQuickActionSlot(3);
             Assert.AreEqual("action:goto_bay", _sent.Single());
-            // The bar turns to the next act by itself.
             Journal.ApplyQuestsPanel(PanelOf(Mining, 3));
-            CollectionAssert.AreEqual(new[] { "[Q] Fly home", "Go to vehicle bay" }, Labels().Take(2));
+            Assert.AreEqual("[Q] Fly home", Labels()[0]);
             _hud.ShipHasBay = () => false;
             _hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
             CollectionAssert.AreEqual(new[] { "[Q] Fly home", "Go to bridge", "Ship status" }, Labels());
@@ -341,9 +340,9 @@ namespace TacSim.Tests
             _trade.StandAboard("#411", docked: false, settledPad: false, port: string.Empty);
             Journal.ObserveRoomRigs(new[] { (1, "bay") });
             Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
-            _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+            _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
             Ship("settled", "ahuna_port", stores: 9, tank: 4);
-            Assert.AreEqual("[Q] Go to vehicle bay", _hud.GetQuickActionLabelForTests(0));
+            Assert.AreEqual("[Q] Launch and scan", _hud.GetQuickActionLabelForTests(0));
         }
 
         [Test]

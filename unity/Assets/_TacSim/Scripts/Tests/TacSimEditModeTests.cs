@@ -32117,7 +32117,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Nearest hostile & threat summary & PickBestSpaceTarget ignore hostile-tagged derelicts when live hostile exists
-                Assert.IsTrue(space.TryGetNearestHostileContactId(out string nearestFoe));
+                coord.Hud.FollowHelm(); Assert.IsTrue(space.TryGetNearestHostileContactId(out string nearestFoe));
                 Assert.AreEqual("raider_hj", nearestFoe,
                     "TryGetNearestHostileContactId must skip hostile-tagged derelict hulk_hj");
                 var threat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(space.RadarBlips, 0, null);
@@ -32311,7 +32311,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                overlays.RefreshSpaceFireCard();
+                coord.Hud.FollowHelm(); overlays.RefreshSpaceFireCard();
 
                 StringAssert.Contains("[SALVAGE HULK]", overlays.SpaceLockSummaryText);
                 StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
@@ -36091,7 +36091,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": { ""lock_id"": ""raider_jd"", ""lock"": { ""id"": ""raider_jd"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" } }
                 }"));
-                overlays.RefreshSpaceFireCard();
+                coord.Hud.FollowHelm(); overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceLockFoeInteractable, "LOCK FOE must disable when nearest hostile is already locked");
                 Assert.IsTrue(overlays.IsSpaceLockHulkInteractable, "LOCK HULK must remain enabled when derelict is not locked");
                 Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);

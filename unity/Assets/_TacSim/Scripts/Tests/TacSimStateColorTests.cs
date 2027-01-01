@@ -51,7 +51,6 @@ namespace TacSim.Tests
         private static readonly Dictionary<string, string> ToldInWords = new Dictionary<string, string>
         {
             ["TacSimQuestNpcView.cs _tileImages[i]"] = "a tile keeps its colors",
-            ["TacSimHudController.HelmOld.cs departImg"] = "the button is off while the ship docks, and says so",
             ["TacSimInventoryModal.cs slot.Background (0.12 0.28 0.42 0.98)"] = "the name of the good says that it is a supply",
             ["TacSimInventoryModal.cs row.Background (0.10 0.22 0.30 0.96)"] = "the bid itself, or the words No public bid",
             ["TacSimInventoryModal.cs CreateButton loadLabel"] = "the button is off when nothing can be moved",

@@ -420,7 +420,7 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                // 1. Docked at Ceres Freeport with 0d provisions -> bay, hold, bridge, airlock, and seated helm all surface [!] Step Ashore (Restock)
+                // 1. Docked at Ceres Freeport with 0d provisions -> bay, hold, bridge and airlock all surface [!] Step Ashore (Restock)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -438,8 +438,6 @@ namespace TacSim.Tests
                     hud.RefreshContextualQuickActions(comp, isSeatedAtHelm: false);
                     Assert.AreEqual("[!] Ashore: restock", hud.GetQuickActionLabelForTests(0), $"Expected Step Ashore lead in {comp}");
                 }
-                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.AreEqual("[!] Ashore: restock", hud.GetQuickActionLabelForTests(1));
 
                 // 2. Provisions stocked while still docked at Ceres -> bay flips reactively to [Q] Plan: Freeport Commons, hold to [Q] Sailing Plan
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
@@ -593,7 +591,7 @@ namespace TacSim.Tests
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
                 Assert.AreEqual("[!] Ashore: buy cargo", hud.GetQuickActionLabelForTests(0));
 
-                // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] Step Ashore (+ship/leave) across airlock and seated helm
+                // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] Step Ashore (+ship/leave) in the airlock
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
                     ""ship"": {
@@ -608,8 +606,6 @@ namespace TacSim.Tests
                 }"));
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
                 Assert.AreEqual("[Q] Step ashore", hud.GetQuickActionLabelForTests(0));
-                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.AreEqual("[Q] Step ashore", hud.GetQuickActionLabelForTests(1));
             }
             finally
             {
@@ -650,12 +646,11 @@ namespace TacSim.Tests
                 string atomicCmd = coord.TradeState.FormatOneClickAtomicBuyCommand(42, 70, 4000);
                 Assert.AreEqual("+market/buy #42=70 go max=280000", atomicCmd);
 
-                // 2. Decluttered Bridge HUD when seated & docked: mining/tactical rows hidden, PLAN & DEPART primary buttons visible, [E] interact banner suppressed
+                // 2. Decluttered Bridge HUD when seated & docked: mining/tactical rows hidden, [E] interact banner suppressed
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
                 Assert.IsFalse(coord.Hud.Overlays.IsOpsDrawerExpanded, "Ops/Tactical drawer must start collapsed when unarmed/docked");
-                Assert.IsTrue(coord.Hud.IsHelmPrimaryFlightMode, "Primary flight row (PLAN + DEPART) must be visible by default");
-                Assert.IsTrue(coord.Hud.IsHelmDepartPrimaryVisible, "DEPART button must be visible when docked");
+                Assert.IsTrue(coord.Hud.IsHelmPrimaryFlightMode, "Primary flight row must be visible by default");
                 Assert.IsFalse(coord.Hud.IsHelmTransitProgressVisible, "Transit progress bar must stay hidden while docked");
 
                 var dummyInteractGo = new UnityEngine.GameObject("DummyHelmInteract");
@@ -706,7 +701,6 @@ namespace TacSim.Tests
 
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: t0);
                 Assert.IsTrue(coord.Hud.IsHelmTransitProgressVisible, "Transit progress bar must show when under way");
-                Assert.IsFalse(coord.Hud.IsHelmDepartPrimaryVisible, "DEPART button must hide when already under way");
                 StringAssert.Contains("Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("42%", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("01:02:05", coord.Hud.HelmPrimarySummarySnapshot);
@@ -753,7 +747,7 @@ namespace TacSim.Tests
                 var sent = new System.Collections.Generic.List<string>();
                 coord.OnCommandDispatched += cmd => sent.Add(cmd);
 
-                // 1. Live sky.chart route fuel & stores preflight check on docked Bridge Flight Deck
+                // 1. Live sky.chart route fuel & stores preflight check
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -773,8 +767,6 @@ namespace TacSim.Tests
                         { ""id"": 91, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""item"": ""Metal Concentrate"", ""vendor"": ""Kasei Metals"", ""venue"": ""stickney"", ""qty"": 4000, ""unit"": ""t"", ""unit_price_minor"": 28000, ""unit_price_text"": ""280.00cr"" }
                     ]
                 }"));
-                coord.TradeState.SelectedDestinationPort = "stickney";
-
                 var chartFrame = TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"" },
                     ""bodies"": [
@@ -792,12 +784,8 @@ namespace TacSim.Tests
                     ]
                 }"));
                 coord.Hud.SolarMap.ApplyChartFrame(chartFrame);
-                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
-
-                Assert.IsTrue(coord.Hud.IsHelmPreflightLowFuelWarning, "12t fuel vs 51t route burn must trigger low-fuel warning");
-                StringAssert.Contains("Fuel 12/51 t (39 t short)", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Provisions 10/19 d (9 d short)", coord.Hud.HelmPrimarySummarySnapshot);
+                var passage = coord.TradeState.Passages.To("stickney");
+                Assert.AreEqual((true, 39, 9), (passage.IsShort, passage.TankShortT, passage.StoresShortDays), "12 t of fuel for 51, and 10 crew-days for 19");
 
                 // Top up fuel & stores to full Step 5 load -> warning clears and shows READY
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -815,9 +803,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 6f);
-                Assert.IsFalse(coord.Hud.IsHelmPreflightLowFuelWarning, "70t fuel & 30d stores must satisfy 51t / 19d route");
-                StringAssert.Contains("[READY TO LEAVE]", coord.Hud.HelmPrimarySummarySnapshot);
+                Assert.IsFalse(coord.TradeState.Passages.To("stickney").IsShort, "70t fuel & 30d stores must satisfy 51t / 19d route");
 
                 // 2. One-click sell settles directly without a redundant confirmation modal
                 var bidRow = coord.TradeState.Listings.Find(r => r.ListingId == 91);
@@ -848,7 +834,7 @@ namespace TacSim.Tests
                 var sent = new System.Collections.Generic.List<string>();
                 coord.OnCommandDispatched += cmd => sent.Add(cmd);
 
-                // 1. Post-transit under_way -> docked transition activates RecentArrivalPort & STEP ASHORE handoff strip
+                // 1. Post-transit under_way -> docked transition activates RecentArrivalPort. TacSimHelmBerthTests has the board
                 coord.TradeState.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -867,16 +853,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.TradeState.HasActiveVoyage);
                 Assert.AreEqual("Stickney Yards", coord.TradeState.RecentArrivalPort);
 
-                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 20f);
-                Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible, "Docked arrival handoff must show STEP ASHORE primary button");
-                StringAssert.Contains("Docked at Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
-
-                // Stepping ashore (+ship/leave) clears RecentArrivalPort and hides handoff button
+                // Stepping ashore (+ship/leave) clears RecentArrivalPort
                 coord.ExecutePlayerCommand("+ship/leave");
                 Assert.AreEqual(string.Empty, coord.TradeState.RecentArrivalPort);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 21f);
-                Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible);
 
                 // 2. Standing in interior:airlock offers 1-click Go to Bridge, which plots the way there
                 sent.Clear();
@@ -901,7 +880,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave173_SailingCargoPayoutPreviewAndAboardResupplyHandoff()
+        public void Wave173_SailingCargoPayoutPreview()
         {
             PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new UnityEngine.GameObject("Wave173Root");
@@ -913,9 +892,6 @@ namespace TacSim.Tests
                 coord.Hud.ShowLoginOverlay(false);
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
                     @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-
-                var emitted = new List<string>();
-                coord.Hud.OnCommandSubmitted += emitted.Add;
 
                 // 1. Live sky.chart route Ceres -> Stickney (50t burn, 5d stores)
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
@@ -938,8 +914,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 2. Carrying 30t Metals + 10t Water Ice, but low fuel (20/50t) aboard ship ->
-                //    Sailing Plan shows Cargo Payout (~10400cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
-                //    without toggling Wave 166's arrival handoff button!
+                //    Sailing Plan shows Cargo Payout (~10400cr at Stickney Yards)
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -971,140 +946,6 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("Your cargo there about 10,400 cr before fuel", coord.Hud.SailingOutputSnapshot);
-
-                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
-                Assert.IsTrue(coord.Hud.IsHelmPreflightLowFuelWarning);
-                Assert.IsTrue(coord.Hud.IsHelmResupplyAshoreVisible, "Docked low-fuel helm bar must show RESUPPLY ASHORE button");
-                Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible, "Wave 166 arrival handoff button must stay distinct and hidden");
-                coord.Hud.TriggerHelmResupplyAshoreForTests();
-                CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
-
-                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~10400cr
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""ceres"",
-                    ""balance_text"": ""5000.00cr"",
-                    ""credits_minor"": 500000,
-                    ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#91"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 48000, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 10, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
-                            ]
-                        }
-                    }
-                }"));
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 6f);
-                Assert.IsFalse(coord.Hud.IsHelmResupplyAshoreVisible);
-                StringAssert.Contains("[READY TO LEAVE] Fuel 55/50 t", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.DoesNotContain("#66EEAA", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Cargo ~10400cr", coord.Hud.HelmPrimarySummarySnapshot);
-            }
-            finally
-            {
-                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
-                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void Wave176_BridgeFlightDeckRealEtaEmptyHoldDepartTintAndArrivalPayday()
-        {
-            PassageFeed.Need("stickney", 50, 5, 356_451);
-            var rootGo = new UnityEngine.GameObject("Wave176Root");
-            TacSim.Core.TacSimGameCoordinator coord = null;
-            try
-            {
-                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
-                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-
-                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
-                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
-                    ""chart"": {
-                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
-                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
-                        ""bodies"": [],
-                        ""routes"": [
-                            {
-                                ""to"": ""Stickney Yards"",
-                                ""venue"": ""stickney"",
-                                ""body"": ""phobos"",
-                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
-                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
-                            }
-                        ]
-                    }
-                }")));
-                coord.TradeState.SelectedDestinationPort = "stickney";
-
-                // 1. Low fuel -> amber Depart button warning & "[FUEL SHORT] -> STICKNEY"
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#96"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
-                    }
-                }"));
-                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
-                Assert.AreEqual("[FUEL SHORT] -> STICKNEY", coord.Hud.HelmDepartPrimaryLabelSnapshot);
-                Assert.Greater(coord.Hud.HelmDepartPrimaryColorSnapshot.r, coord.Hud.HelmDepartPrimaryColorSnapshot.g,
-                    "Low-fuel Depart button must tint warm amber instead of emerald green");
-
-                // 2. Fueled with empty hold -> emerald Depart button, real wall-clock ETA (~4h 08m real), and no warning
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#96"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
-                    }
-                }"));
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 6f);
-                Assert.AreEqual("DEPART -> STICKNEY", coord.Hud.HelmDepartPrimaryLabelSnapshot);
-                Assert.Greater(coord.Hud.HelmDepartPrimaryColorSnapshot.g, coord.Hud.HelmDepartPrimaryColorSnapshot.r,
-                    "A Depart button with no known shortage must not warn");
-                StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.HelmPrimarySummarySnapshot);
-
-                // 3. Arriving at Stickney carrying 30t Metals + 10t Water Ice -> Arrival handoff shows Sell payout summary
-                coord.TradeState.StandAboard("#96", docked: false, settledPad: false, port: string.Empty);
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""ship"": {
-                        ""hull_id"": ""#96"", ""docked"": false, ""berth_state"": ""under_way"",
-                        ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""progress_permille"": 650 }
-                    }
-                }"));
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""ship"": {
-                        ""hull_id"": ""#96"", ""docked"": true, ""port"": ""stickney"", ""voyage"": null,
-                        ""stowage"": {
-                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 5, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
-                            ]
-                        }
-                    }
-                }"));
-                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
-                Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible);
-                StringAssert.Contains("Docked at Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
             {

@@ -53,10 +53,12 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Whether the panel leads to this port, which the next step of the quest is a flight to: by its own amber step while nobody has picked a trip, or
-        /// by that trip. Else the tracker keeps its button, so that it is in one of the two places and never in both.
+        /// Whether the panel leads to this port, which the next step of the quest is a flight to: by its own amber step while nobody has picked a trip, by
+        /// that trip, or by the step ashore that comes before the flight. Else the tracker keeps its button, so that it is in one of the two places and
+        /// never in both.
         /// </summary>
-        private bool HelmHasFlight(string port) => HelmState.Board == TacSimHelmBoard.Berth && (TacSimHelmTrip.VenueOf(this) is not { } trip || trip.Venue == port);
+        private bool HelmHasFlight(string port) => HelmState.Board is TacSimHelmBoard.Berth or TacSimHelmBoard.Arrived &&
+            (QuestAshore != null || (TacSimHelmTrip.VenueOf(this) is { } trip ? trip.Venue == port : ShipStop == null));
 
         /// <summary>
         /// Puts the acts of the board into the bar, when they are other ones than those that stand there. When the board has changed them, 1 to 9 rest for a

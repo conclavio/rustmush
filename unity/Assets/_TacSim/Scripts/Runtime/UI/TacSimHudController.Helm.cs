@@ -9,8 +9,6 @@ namespace TacSim.UI
         /// <summary>So long 1 to 9 do nothing after the acts on them have changed by themselves.</summary>
         internal const float HelmKeysRest = 1f;
 
-        /// <summary>What the feeds say. <see cref="HelmState"/> is what stands on the screen.</summary>
-        private TacSimHelmState _helmTold;
         private string _helmMode = string.Empty;
 
         /// <summary>Which helm stands, and its board. Every part of the helm asks this, so that the older one and the quiet one never stand together.</summary>
@@ -40,9 +38,6 @@ namespace TacSim.UI
             PutHelmBerth();
             PutHelmVoyage();
         }
-
-        /// <summary>A board without a page shows the older helm.</summary>
-        private bool HasHelmPage(TacSimHelmBoard board) => Helm?.PageOf(board) != null;
 
         /// <summary>
         /// Puts the older helm or the quiet one on the screen, and never both: every place that seats the player, or draws a part of the helm, ends
@@ -84,13 +79,11 @@ namespace TacSim.UI
         /// <summary>Reads the feeds anew. It may run several times in a frame.</summary>
         internal void FollowHelmState()
         {
-            var was = _helmTold;
+            var was = HelmState;
             bool hasTrip = _boundTradeState != null && _boundTradeState.RecentArrivalPort.Length > 0 && TacSimHelmTrip.VenueOf(this) != null;
-            _helmTold = TacSimHelmState.Of(Stage, _boundSpaceStage, _boundTradeState, hasTrip, was, Time.unscaledTime);
-            if (was.IsQuiet && _helmTold.Board == TacSimHelmBoard.Old || was.Board == TacSimHelmBoard.Old && _helmTold.IsQuiet) HelmKeysRestUntil = Time.unscaledTime + HelmKeysRest;
-            var stood = HelmState;
-            HelmState = _helmTold.IsQuiet && !HasHelmPage(_helmTold.Board) ? _helmTold.AsOld() : _helmTold;
-            if (stood.Board != HelmState.Board) ShowHelm();
+            HelmState = TacSimHelmState.Of(Stage, _boundSpaceStage, _boundTradeState, hasTrip, was, Time.unscaledTime);
+            if (was.IsQuiet && HelmState.Board == TacSimHelmBoard.Old || was.Board == TacSimHelmBoard.Old && HelmState.IsQuiet) HelmKeysRestUntil = Time.unscaledTime + HelmKeysRest;
+            if (was.Board != HelmState.Board) ShowHelm();
 
             string mode = _boundSpaceStage == null ? string.Empty : _boundSpaceStage.FlightMode;
             if (mode == _helmMode) return;
@@ -101,7 +94,7 @@ namespace TacSim.UI
 
         private void ResetHelm()
         {
-            (_helmTold, HelmState) = (default, default);
+            HelmState = default;
             (_helmMode, HelmKeysRestUntil) = (string.Empty, float.MinValue);
             Helm?.Reset();
             Ops?.Reset();
