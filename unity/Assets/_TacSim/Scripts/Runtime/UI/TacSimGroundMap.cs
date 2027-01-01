@@ -31,6 +31,18 @@ namespace TacSim.UI
         internal bool StaysAtEdge = true;
     }
 
+    /// <summary>A part of the ground with a letter and thin edges. A claimed one has edges in dashes, and a word.</summary>
+    internal sealed class TacSimMapBlock
+    {
+        internal string Letter = string.Empty;
+        /// <summary>From the south-west corner of the site, in meters.</summary>
+        internal Rect Meters;
+        /// <summary>Whose it is, as `yours` or `held by Aster`, or null for one that nobody has claimed.</summary>
+        internal string Claim;
+        /// <summary>The same in a word, as `held`, for a block that is too small in the picture for the whole of it.</summary>
+        internal string ClaimWord;
+    }
+
     /// <summary>
     /// A map of the ground in a card: a head and a foot for its owner, and between them the ground as the server told it, with marks, names, arrows at the edge
     /// for what lies outside, and a bar of a known length. It shows the whole frame that it is given, in its true shape.
@@ -38,9 +50,11 @@ namespace TacSim.UI
     internal sealed class TacSimGroundMap
     {
         internal const float HeadHeight = 28f, FootHeight = 26f;
-        internal const string Name = "GroundMap", PictureName = "GroundMapPicture", NameplateName = "GroundMapName";
+        internal const string Name = "GroundMap", PictureName = "GroundMapPicture", NameplateName = "GroundMapName", LetterName = "GroundMapLetter";
         /// <summary>The air around the picture, and how far from its edge an arrow stands that points out of it.</summary>
         private const float Pad = 8f, EdgeInset = 9f, NameGap = 5f, BarInset = 8f, PressReach = 12f;
+        /// <summary>The plate of a letter, how far it stands from the corner of its block, and the least that is seen of a block with one.</summary>
+        private const float LetterLine = 15f, LetterInset = 3f, LeastOfBlock = 24f;
         /// <summary>How many points of the picture a cell of the ground has to a side. The middle one is the dot of ground that nobody told.</summary>
         private const int Fine = 3;
         /// <summary>The own arrow is larger than that of the chart, so that it is seen over the mark of the pocket where the machine stands.</summary>
@@ -59,7 +73,9 @@ namespace TacSim.UI
         private readonly Image _own;
         private readonly Text _measure, _barWords;
         private readonly RectTransform _barPlate;
-        private readonly List<Plate> _plates = new List<Plate>();
+        private readonly List<Plate> _plates = new List<Plate>(), _letters = new List<Plate>();
+        private List<(TacSimMapBlock Block, Rect Box, string Says)> _blocks = new List<(TacSimMapBlock, Rect, string)>();
+        private IReadOnlyList<TacSimMapBlock> _given = Array.Empty<TacSimMapBlock>();
         private readonly Dictionary<string, TacSimChartSide> _sides = new Dictionary<string, TacSimChartSide>();
         private Texture2D _texture;
         private TacSimGroundMapData _drawn, _data;
@@ -67,6 +83,7 @@ namespace TacSim.UI
         private List<TacSimChartMark> _marks = new List<TacSimChartMark>();
         private List<TacSimChartName> _names = new List<TacSimChartName>();
         private float _barMeters;
+        private bool _barIsRight;
         private string _pointed;
         private bool _isOver;
 
@@ -139,10 +156,11 @@ namespace TacSim.UI
         /// <summary>Draws all of it at once. Call <see cref="LayOut"/> first.</summary>
         /// <param name="data">Null: there is no ground to show yet, and the card stands empty.</param>
         /// <param name="barMeters">The length of the bar.</param>
+        /// <param name="blocks">Parts of the ground with letters, or null. Each letter stands in the upper left corner of what is seen of its block, and no name lies on it.</param>
         /// <param name="pointed">The key of the thing that is lit, because the pointer is on it here or somewhere else, or null.</param>
-        internal void Show(TacSimGroundMapData data, IReadOnlyList<TacSimMapThing> things, float barMeters, string pointed = null)
+        internal void Show(TacSimGroundMapData data, IReadOnlyList<TacSimMapThing> things, float barMeters, string pointed = null, IReadOnlyList<TacSimMapBlock> blocks = null)
         {
-            (_data, _things, _barMeters, _pointed) = (data, things, barMeters, pointed);
+            (_data, _things, _barMeters, _pointed, _given) = (data, things, barMeters, pointed, blocks ?? Array.Empty<TacSimMapBlock>());
             TacSimKitWords.Switch(Picture, data != null);
             if (data == null) return;
             if (!data.HasGroundOf(_drawn)) Paint(data);
@@ -210,7 +228,12 @@ namespace TacSim.UI
             var squares = new List<TacSimChartLines.Line>();
             var lines = new List<TacSimChartLines.Line>();
             _marks = new List<TacSimChartMark>();
+            PutBlocks(squares, inside);
             TacSimMapThing own = null;
+            // The bar keeps to the lower left, but for the time in which the player's own machine is there.
+            _barIsRight = false;
+            var machine = _things.FirstOrDefault(thing => thing.Heading != null);
+            _barIsRight = machine != null && Grown(BarBox(perMeter), TacSimGroundMarks.Radius + 5f).Contains(PlaceOf(machine.Meters));
             foreach (var thing in _things)
             {
                 var at = PlaceOf(thing.Meters);
@@ -250,7 +273,7 @@ namespace TacSim.UI
             }
             TacSimKitWords.Switch(_own, own != null);
             if (own != null) PutOwn(own);
-            _names = TacSimChartNames.Place(_marks, Size, mark => WidthOf(mark.Name), key => _sides.TryGetValue(key ?? string.Empty, out var side) ? side : (TacSimChartSide?)null, others: new[] { BarBox(perMeter) });
+            _names = TacSimChartNames.Place(_marks, Size, mark => WidthOf(mark.Name), key => _sides.TryGetValue(key ?? string.Empty, out var side) ? side : (TacSimChartSide?)null, others: _blocks.Select(block => block.Box).Append(BarBox(perMeter)));
             _sides.Clear();
             foreach (var name in _names) _sides[name.Mark.Key ?? string.Empty] = name.Side;
             foreach (var mark in _marks.Where(mark => mark.HasDiamond))
@@ -262,14 +285,69 @@ namespace TacSim.UI
             _squares.Show(squares);
             _lines.Show(lines);
             WriteNames();
+            WriteLetters();
             PutBar(perMeter);
         }
 
-        /// <summary>The bar with its words, at the lower left. No name lies on it.</summary>
+        /// <summary>The edges between the blocks, each drawn once, and where the letters stand. A claimed block has dashes inside its edges.</summary>
+        private void PutBlocks(List<TacSimChartLines.Line> into, Rect inside)
+        {
+            _blocks = new List<(TacSimMapBlock, Rect, string)>();
+            var thin = new Color(TacSimPalette.TextMuted.r, TacSimPalette.TextMuted.g, TacSimPalette.TextMuted.b, 0.45f);
+            foreach (var block in _given)
+            {
+                Vector2 from = PlaceOf(new Vector2(block.Meters.xMin, block.Meters.yMax)), to = PlaceOf(new Vector2(block.Meters.xMax, block.Meters.yMin));
+                float left = Mathf.Max(from.x, 0f), top = Mathf.Max(from.y, 0f), right = Mathf.Min(to.x, inside.xMax), foot = Mathf.Min(to.y, inside.yMax);
+                if (right <= left || foot <= top) continue;
+                if (to.x < inside.xMax - 0.5f) into.Add(new TacSimChartLines.Line(new[] { new Vector2(to.x, top), new Vector2(to.x, foot) }, thin, 1f));
+                if (to.y < inside.yMax - 0.5f) into.Add(new TacSimChartLines.Line(new[] { new Vector2(left, to.y), new Vector2(right, to.y) }, thin, 1f));
+                if (block.Claim != null)
+                {
+                    const float inset = 2f;
+                    var box = Rect.MinMaxRect(from.x + inset, from.y + inset, to.x - inset, to.y - inset);
+                    into.Add(new TacSimChartLines.Line(new[] { box.min, new Vector2(box.xMax, box.yMin), box.max, new Vector2(box.xMin, box.yMax), box.min }, TacSimPalette.TextSecondary, 1.5f, 3f, 3f));
+                }
+                if (right - left < LeastOfBlock || foot - top < LeastOfBlock) continue;
+                float room = right - left - 2f * (LetterInset + TacSimChartNames.PlatePad);
+                string says = new[] { block.Claim, block.ClaimWord }.Where(claim => claim != null).Select(claim => $"{block.Letter} {claim}").FirstOrDefault(words => WidthOf(words) <= room) ?? block.Letter;
+                _blocks.Add((block, new Rect(left + LetterInset, top + LetterInset, WidthOf(says) + 2f * TacSimChartNames.PlatePad, LetterLine), says));
+            }
+        }
+
+        /// <summary>What the letters read, with the word of a claim where it has room.</summary>
+        internal IEnumerable<string> Letters => _blocks.Select(block => block.Says);
+
+        private void WriteLetters()
+        {
+            while (_letters.Count < _blocks.Count) _letters.Add(Put(LetterName, TacSimPalette.TextMuted));
+            for (int i = 0; i < _letters.Count; i++)
+            {
+                TacSimKitWords.Switch(_letters[i].Root, i < _blocks.Count);
+                if (i >= _blocks.Count) continue;
+                var (block, box, says) = _blocks[i];
+                TacSimKitWords.Stand(_letters[i].Root, box.x, box.y, box.width, box.height);
+                _letters[i].Name.text = says;
+                _letters[i].Name.color = block.Claim == null ? TacSimPalette.TextMuted : TacSimPalette.TextSecondary;
+                TacSimKitWords.Stand(_letters[i].Name.rectTransform, TacSimChartNames.PlatePad, 0f, box.width - 2f * TacSimChartNames.PlatePad, box.height);
+            }
+        }
+
+        private Plate Put(string name, Color ink)
+        {
+            var root = TacSimLogPanel.Framed(_namesLayer, name, 2f, TacSimPalette.PanelSolid, TacSimBarParts.Clear);
+            root.GetComponent<Image>().raycastTarget = false;
+            return new Plate { Root = root, Name = TacSimBarParts.Word(root, _font, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, ink) };
+        }
+
+        private static Rect Grown(Rect box, float by) => new Rect(box.x - by, box.y - by, box.width + 2f * by, box.height + 2f * by);
+
+        /// <summary>The bar with its words, at the lower left or right. No name lies on it.</summary>
         private Rect BarBox(float perMeter)
         {
             _barWords.text = _barMeters >= 1_000f ? $"{_barMeters / 1_000f:0.#} km" : $"{_barMeters:0} m";
-            return _barMeters <= 0f ? default : new Rect(BarInset - 4f, Size.y - BarInset - 18f, Mathf.Max(Mathf.Round(_barMeters * perMeter), Mathf.Ceil(_barWords.preferredWidth)) + 8f, 22f);
+            if (_barMeters <= 0f) return default;
+            float wide = Mathf.Max(Mathf.Round(_barMeters * perMeter), Mathf.Ceil(_barWords.preferredWidth)) + 8f;
+            return new Rect(_barIsRight ? Size.x - wide - BarInset + 4f : BarInset - 4f, Size.y - BarInset - 18f, wide, 22f);
         }
 
         private static void Arrow(List<TacSimChartLines.Line> into, Vector2 at, Vector2 way, Color ink)
@@ -311,12 +389,7 @@ namespace TacSim.UI
 
         private void WriteNames()
         {
-            while (_plates.Count < _names.Count)
-            {
-                var root = TacSimLogPanel.Framed(_namesLayer, NameplateName, 2f, TacSimPalette.PanelSolid, TacSimBarParts.Clear);
-                root.GetComponent<Image>().raycastTarget = false;
-                _plates.Add(new Plate { Root = root, Name = TacSimBarParts.Word(root, _font, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text) });
-            }
+            while (_plates.Count < _names.Count) _plates.Add(Put(NameplateName, TacSimPalette.Text));
             for (int i = 0; i < _plates.Count; i++)
             {
                 TacSimKitWords.Switch(_plates[i].Root, i < _names.Count);

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
+using TacSim.UI;
 using TacSim.World;
 using TMPro;
 using UnityEngine;
@@ -227,6 +228,8 @@ namespace TacSim.Surface
 
         public bool IsRouteSplineVisible => _roverRouteLine != null && _roverRouteLine.enabled;
         public int RouteSplinePointCount => _roverRouteLine != null ? _roverRouteLine.positionCount : 0;
+        /// <summary>The pointer of the computer is not over this picture, such as one that a tool takes. Then no ring lies on the ground.</summary>
+        internal bool HasNoPointer;
         public bool HasHoverDriveCursor => _hoverCursorRing != null;
         public int ActiveBeaconHaloCount => _markersRoot != null ? _markersRoot.childCount : 0;
         public string QuestTargetOreSlug { get; private set; } = string.Empty;
@@ -253,6 +256,21 @@ namespace TacSim.Surface
         internal bool IsPickedInBay => IsExcursionActive && !RigOnGround;
         /// <summary>Where the picked rig is now, also between two frames while it drives, or null while it is not on the ground.</summary>
         internal (int X, int Y)? RoverCellNow => RigOnGround ? (AuthoritativeSiteCellX, AuthoritativeSiteCellY) : ((int, int)?)null;
+        /// <summary>The same in meters from the south-west corner of the site. On its way a rig has a place between two cells.</summary>
+        internal Vector2? RoverMetersNow
+        {
+            get
+            {
+                if (!RigOnGround) return null;
+                double elapsed = _clockBaseIcSec + Math.Max(0.0, MonotonicSeconds() - _clockBaseMonotonicSec) * _clockRateIcPerRealSec - _activeLegStartedIc;
+                return _activeLegWaypoints.Count > 0 && EvaluateLegPositionCm(_activeLegWaypoints, elapsed, out double x, out double y, out _, out _, out _)
+                    ? new Vector2((float)(x / 100.0), (float)(y / 100.0)) : TacSimGroundMapData.OfSiteCell(AuthoritativeSiteCellX, AuthoritativeSiteCellY);
+            }
+        }
+
+        /// <summary>The player points at a cell on the map, as if they pressed the ground there.</summary>
+        internal void DriveTo(int x, int y) => OnTerrainCellDriveClicked?.Invoke(x, y);
+
         /// <summary>In degrees from north, clockwise.</summary>
         internal float HeadingNow => _roverHeadingDeg;
         /// <summary>What the camera looks at: the picked rig, and the ship on its pad while that rig is in the bay.</summary>
@@ -713,7 +731,8 @@ namespace TacSim.Surface
             AuthoritativeSiteCellY = 124;
             _roverTargetLocalPos = new Vector3(140f, 0f, 120f);
             Vector3 worldPos = SurfaceStageOrigin + _roverTargetLocalPos;
-            ActiveRoverRig = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, transform, "RIG 1 [@]", worldPos, 180f, isEscort: false);
+            ActiveRoverRig = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, transform, "Rig 1", worldPos, 180f, isEscort: false);
+            NameRig(ActiveRoverRig, "Rig 1");
             _roverHeadingDeg = 180f;
             RigOnGround = IsExcursionActive;
 
@@ -816,7 +835,7 @@ namespace TacSim.Surface
             var hrc = hoverRing.GetComponent<Collider>();
             if (hrc != null) { if (Application.isPlaying) Destroy(hrc); else DestroyImmediate(hrc); }
             hoverRing.GetComponent<MeshRenderer>().sharedMaterial =
-                UrpMaterialFactory.GetHologramUnlit("SurfaceHoverCursorMat", new Color(1.0f, 0.84f, 0.32f, 0.55f));
+                UrpMaterialFactory.GetHologramUnlit("SurfaceHoverCursorMat", new Color(TacSimPalette.Text.r, TacSimPalette.Text.g, TacSimPalette.Text.b, 0.45f));
             _hoverCursorRing = hoverRing.transform;
             _hoverCursorRing.gameObject.SetActive(false);
         }
@@ -1603,7 +1622,7 @@ namespace TacSim.Surface
         {
             if (ActiveRoverRig?.Root == null || _scanPulseRing == null) return;
             _pulseScale = 1f;
-            _pulseColor = seismicSounding ? new Color(1.0f, 0.72f, 0.22f, 0.65f) : new Color(0.25f, 0.92f, 1.0f, 0.58f);
+            _pulseColor = seismicSounding ? new Color(0.72f, 0.80f, 0.90f, 0.60f) : new Color(0.25f, 0.92f, 1.0f, 0.58f);
             _scanPulseRing.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit(seismicSounding ? "SeismicWave" : "RadarWave", _pulseColor);
             _scanPulseRing.position = ActiveRoverRig.Root.transform.position + Vector3.up * 0.4f;
             _scanPulseRing.gameObject.SetActive(true);
@@ -1679,7 +1698,7 @@ namespace TacSim.Surface
                 }
             }
 
-            if (!overUi)
+            if (!overUi && !HasNoPointer)
             {
                 Camera cam = Camera.main;
                 bool hitTerrain = false;
@@ -1721,6 +1740,7 @@ namespace TacSim.Surface
             ActiveRoverRig.UpdateArticulation(dt, _roverSpeedKph, null, drilling);
             SyncRoverDustPlume();
             SyncRoverRouteSpline();
+            SizeLabels();
         }
 
         public static Quaternion ComputeTerrainAlignedRotation(

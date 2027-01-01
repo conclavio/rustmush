@@ -41,6 +41,8 @@ namespace TacSim.World
         private readonly TacSimGroundClass[] _ground;
         internal readonly IReadOnlyList<Pit> Pits;
         internal readonly IReadOnlyList<Other> Others;
+        /// <summary>Crates, and wrecks, casualties and remains, by their signs in the rows. The list `site.ground` has their words and no cell.</summary>
+        internal readonly IReadOnlyList<Left> Lefts;
         /// <summary>The ship on its pad, in meters, or null where the frame does not have it: outside the window, and in a drive view under a rig.</summary>
         internal readonly Vector2? Ship;
 
@@ -50,6 +52,14 @@ namespace TacSim.World
             internal readonly Vector2 At;
             internal readonly bool IsWorkedOut;
             internal Pit(Vector2 at, bool isWorkedOut) => (At, IsWorkedOut) = (at, isWorkedOut);
+        }
+
+        /// <summary>Something that lies there.</summary>
+        internal readonly struct Left
+        {
+            internal readonly Vector2 At;
+            internal readonly bool IsCrate;
+            internal Left(Vector2 at, bool isCrate) => (At, IsCrate) = (at, isCrate);
         }
 
         /// <summary>A rig of somebody else, within sight of one of the player's.</summary>
@@ -82,10 +92,12 @@ namespace TacSim.World
                     glyphs[at] = glyph[0];
                 }
             var pits = new List<Pit>();
+            var lefts = new List<Left>();
             for (int y = 0; y < Height; y++)
                 for (int x = 0; x < Width; x++)
                     if (glyphs[y * Width + x] is 'v' or 'V') pits.Add(new Pit(OfFrameCell(x, y), glyphs[y * Width + x] == 'V'));
-            Pits = pits;
+                    else if (glyphs[y * Width + x] is '&' or '%') lefts.Add(new Left(OfFrameCell(x, y), glyphs[y * Width + x] == '&'));
+            (Pits, Lefts) = (pits, lefts);
             var others = new List<Other>();
             foreach (var row in site["others"].AsArray() ?? new List<JsonNode>())
                 if (row["cell"].AsArray() is { Count: >= 2 } cell) others.Add(new Other(OfSiteCell(cell[0].AsInt(), cell[1].AsInt()), row.Bool("sounding")));
@@ -136,6 +148,9 @@ namespace TacSim.World
             int fx = (int)Math.Floor((x - X0) / (double)Span), fy = (int)Math.Floor((y - Y0) / (double)Span);
             return IsInFrame(fx, fy) ? GroundAt(fx, fy) : (TacSimGroundClass?)null;
         }
+
+        /// <summary>Whether ground of this kind is in the picture, so that a legend has to name it.</summary>
+        internal bool Has(TacSimGroundClass ground) => Array.IndexOf(_ground, ground) >= 0;
 
         /// <summary>Whether both pictures have the same ground, so that it need not be drawn again.</summary>
         internal bool HasGroundOf(TacSimGroundMapData other)

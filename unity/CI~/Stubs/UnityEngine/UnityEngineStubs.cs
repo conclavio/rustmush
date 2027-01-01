@@ -1212,8 +1212,11 @@ namespace UnityEngine
         public void BakeMesh(Mesh mesh, bool useScale) { }
     }
 
+    public enum LineAlignment { View, TransformZ }
+
     public class LineRenderer : Renderer
     {
+        public LineAlignment alignment { get; set; }
         public int positionCount { get; set; }
         public float startWidth { get; set; }
         public float endWidth { get; set; }

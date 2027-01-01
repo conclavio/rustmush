@@ -78,7 +78,7 @@ namespace TacSim.Tests
             rig.Quests(Mines(2));
             rig.Map(1_000, Row(1, "[1,2]", "95", Hopper(0), @"{""kind"":""mine"",""started_ic"":1000,""due_ic"":3400,""k"":1,""cycles"":4,""ore"":""ice ore""}"), Row(2, "null", "71", Hopper(0)));
             rig.Hud.FollowHelm();
-            StringAssert.Contains("Settled on the pad at Ahuna Flank\nRig 1: Mining ice ore, cycle 1 of 4 1:40 left\nRig 2: in the bay, charge 71%, hopper empty.\nDepart\n", rig.Says);
+            StringAssert.Contains("Settled on the pad at Ahuna Flank\nRig 1: Mining ice ore, cycle 1 of 4 1:40 left\nRig 2: in the bay, charge 71%, hopper empty.\nShow the rig\nDepart\n", rig.Says);
             StringAssert.DoesNotContain(Lock, rig.Says);
             Assert.AreEqual(0, rig.QuestMarks);
             float Done() => rig.Panel.GetComponentsInChildren<RectTransform>().Where(one => one.name == TacSimKitWork.DoneName && one.gameObject.activeInHierarchy).Select(one => one.sizeDelta.x).DefaultIfEmpty(0f).Single();
@@ -95,6 +95,19 @@ namespace TacSim.Tests
             Time.unscaledTime += 400f;
             rig.Hud.FollowHelm();
             StringAssert.Contains("cycle 1 of 4 finishing", rig.Says);
+        }
+
+        /// <summary>Who only wants to look gets to the view of the ground without an order. With every rig in, or none told of, there is nothing to see.</summary>
+        [Test]
+        public void ShowTheRig_IsThereWhileARigIsOut()
+        {
+            using var rig = OnThePad((1, "out"), (2, "bay"));
+            rig.Map(1_000, Row(1, "[146,178]", "95", Hopper(0)), Row(2, "null", "71", Hopper(0)));
+            rig.Hud.FollowHelm();
+            Assert.AreEqual("Show the rig", rig.Act(TacSimHelmPad.ShowRigId).Label);
+            rig.Map(1_001, Row(1, "null", "95", Hopper(0)), Row(2, "null", "71", Hopper(0)));
+            rig.Hud.FollowHelm();
+            StringAssert.DoesNotContain("Show the rig", rig.Says);
         }
 
         // ---- The step -------------------------------------------------------------------------------------------------------

@@ -62,9 +62,13 @@ namespace TacSim.UI
             // Of two rigs each has an act of its own, so that the second one is not taken for sent with the first.
             if (recover != null) (recover.Id, recover.GoesOnce) = (RecoverId(away.Slot), true);
             var depart = TacSimHelmDepart.Of(Hud, trip, isOnTheWayHome);
+            // The view of the ground sends nothing. It is open to who only wants to look, and the order that opens it again may be far off.
+            var look = Rigs.AnyOnSite && trade.SiteOfShip.Length > 0 ? new TacSimAct { Id = ShowRigId, Label = "Show the rig", Local = () => Hud.SendCommand(TacSimGround.ShowRig) } : null;
             // Nothing is sold on a pad, and the rig has its button here.
-            Foot(depart.WithoutHelp(), (step, TacSimKitButton.Primary, TacSimHelmPen.StepWidth), (recover, TacSimKitButton.Normal, 0f));
+            Foot(depart.WithoutHelp(), (step, TacSimKitButton.Primary, TacSimHelmPen.StepWidth), (recover, TacSimKitButton.Normal, 0f), (look, TacSimKitButton.Normal, 0f));
         }
+
+        internal const string ShowRigId = "helm:show_rig";
 
         internal static string RecoverId(int slot) => $"helm:rig:{slot}";
 

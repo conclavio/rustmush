@@ -135,11 +135,11 @@ namespace TacSim.Tests
         public void WithTheLogOpen_TheMapIsLower()
         {
             TheNewGround();
-            Assert.AreEqual(357f, _standIns[TacSimGroundPlace.Map].At.height);
+            Assert.AreEqual(357f, NewGround.PlaceOf(TacSimGround.MapBox).height);
             _coord.Hud.ToggleCommsExpanded();
             Frame();
-            Assert.AreEqual(900f - _coord.Hud.LogTop - 6f - 217f, _standIns[TacSimGroundPlace.Map].At.height);
-            Assert.AreEqual(227f, _standIns[TacSimGroundPlace.Map].At.height);
+            Assert.AreEqual(900f - _coord.Hud.LogTop - 6f - 217f, NewGround.PlaceOf(TacSimGround.MapBox).height);
+            Assert.AreEqual(227f, NewGround.PlaceOf(TacSimGround.MapBox).height);
         }
 
         /// <summary>The readings give up their room first, then the hopper, and then the column scrolls. What is left goes to the readings.</summary>
@@ -182,9 +182,11 @@ namespace TacSim.Tests
             Assert.IsTrue(_standIns[TacSimGroundPlace.Plan].IsShown && _standIns[TacSimGroundPlace.Chips].IsShown && _standIns[TacSimGroundPlace.Card].IsShown);
             Assert.IsFalse(_standIns[TacSimGroundPlace.Readings].IsShown || _standIns[TacSimGroundPlace.Hopper].IsShown);
             Assert.AreEqual(756f, _standIns[TacSimGroundPlace.Plan].At.yMax, "it grows");
-            _standIns[TacSimGroundPlace.RigCard].IsOpen = true;
+            var card = (TacSimRigCard)NewGround.PartOf(TacSimGroundPlace.RigCard);
+            card.PressPosture();
+            StringAssert.StartsWith("WITH NOBODY AT THE CONTROLS", card.Shown);
             _coord.Hud.HandleEscape();
-            Assert.IsTrue(NewGround.Plans && !_standIns[TacSimGroundPlace.RigCard].IsOpen, "a list that is open comes first");
+            Assert.IsTrue(NewGround.Plans && card.Shown.Length == 0, "a list that is open comes first");
             _coord.Hud.HandleEscape();
             Assert.IsFalse(NewGround.Plans);
             Frame();
@@ -461,7 +463,7 @@ namespace TacSim.Tests
         public void ThePosture_IsDrawnWhenItsAnswerComes()
         {
             TheNewGround();
-            var card = _standIns[TacSimGroundPlace.RigCard];
+            var card = _standIns[TacSimGroundPlace.Card];
             (string, int) After(System.Action then)
             {
                 int was = card.Draws;
