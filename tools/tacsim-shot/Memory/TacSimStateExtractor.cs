@@ -39,7 +39,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
     internal static readonly string[] SceneIntelTabNames = ["RpScene", "SignalContacts", "FactionsClocks", "TerritoryChronicle", "RecordTickets", "NpcIntel", "FieldRigs", "SiteBuilder"];
     internal static readonly string[] DisplayOptionsTabNames = ["Display", "Audio", "CameraAndHud"];
-    internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace"];
+    internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace", "Bench"];
     internal static readonly string[] ContentStudioTabNames = ["Stations", "Npcs", "Quests", "Units", "Looks", "Components", "Corridor", "Workspace"];
     internal static readonly string[] ConnectionStateNames = ["Disconnected", "Connecting", "Online", "Reconnecting", "SessionEnded"];
     internal static readonly string[] InventoryFilterNames = ["All", "Cargo", "Supplies", "Ores", "PartsAmmo"];

@@ -14,7 +14,7 @@ namespace TacSim.UI
     /// the names of the sides are the declarer's own words: they are shown, and nothing is read from them. The twin is
     /// `web/src/lib/tacsim/operationsDesk.ts`, and both say the same words.
     /// </summary>
-    internal static class TacSimOperationsDesk
+    internal static partial class TacSimOperationsDesk
     {
         public const string NoOperations = "You know of no declared operation.";
         private const string Unknown = TacSimFeedWords.Unknown;

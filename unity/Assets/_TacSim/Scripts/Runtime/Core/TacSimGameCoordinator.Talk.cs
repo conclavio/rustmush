@@ -373,6 +373,8 @@ namespace TacSim.Core
                 string order = ResolveSurfaceCommand("surface:launch", SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
                 if (!TradeState.Rigs.NoneAboard)
                     groups.Pairs.Add(Hud.UnlessTheRigIsBusy(Does("bay:launch", "Launch down the stern ramp", () => GivePanelCommand("surface:launch")), order));
+                var inBay = TradeState.Rigs.IsKnown ? TradeState.Rigs.Rigs.Where(rig => rig.InBay && rig.Slot >= 1 && rig.Slot <= 4).Select(rig => rig.Slot).ToList() : null;
+                if (inBay == null || inBay.Count > 0) groups.Mind = new TacSimMindLaunch { Slots = inBay, UnlessBusy = (act, rigOrder) => Hud.UnlessTheRigIsBusy(act, rigOrder) };
             }
             else if (TradeState == null || !TradeState.IsAwayOrCleared)
             {

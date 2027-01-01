@@ -107,8 +107,10 @@ namespace TacSim.Tests
             CollectionAssert.AreEquivalent(new[] { @"port.industry {""sections"":[""facilities"",""recipes""]}", @"port.industry {""include_closed"":true,""sections"":[""orders""]}" },
                 stage.Server.Asked.Where(ask => ask.StartsWith("port.industry") || ask.StartsWith("port.operations") || ask.StartsWith("mind.")));
             stage.Server.Asked.Clear();
-            foreach (var section in new[] { TacSimWorksSection.Parts, TacSimWorksSection.CoreShop, TacSimWorksSection.Operations }) Open(stage, section);
+            foreach (var section in new[] { TacSimWorksSection.Parts, TacSimWorksSection.Munitions }) Open(stage, section);
             CollectionAssert.IsEmpty(stage.Server.Asked, "another section asks only for what its own page reads");
+            Open(stage, TacSimWorksSection.Operations);
+            CollectionAssert.AreEquivalent(new[] { @"campaign {""sections"":[""operations""]}", @"port.fleet {""sections"":[""hulls""]}", @"port.finance {""sections"":[""accounts""]}" }, stage.Server.Asked);
         });
 
         // ---- The places -------------------------------------------------------------------------------------------------

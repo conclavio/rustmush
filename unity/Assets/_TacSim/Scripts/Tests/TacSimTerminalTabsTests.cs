@@ -370,7 +370,7 @@ namespace TacSim.Tests
         [TestCase("trade-jobs", 6)]
         [TestCase("trade-jobs-salvage", 9)]
         [TestCase("trade-works", 10)]
-        [TestCase("trade-mind-berth", 12)]
+        [TestCase("trade-operations", 3)]
         [TestCase("sailing-plan", 3)]
         [TestCase("sailing-draft", 4)]
         [TestCase("sailing-draft-refused", 4)]

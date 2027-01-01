@@ -99,6 +99,14 @@ namespace TacSim.Tests
                 Say("License 21 is not yours.");
                 CollectionAssert.AreEqual(new[] { "+ship/mind filed:21 go" }, _server.Commands);
                 Assert.AreEqual("License 21 is not yours.", terminal.StatusBanner);
+
+                // The box for an organization goes with it, and is named before anything goes out.
+                root.GetComponentsInChildren<InputField>(true).Single(box => box.gameObject.name == "Input_Organization (opt)" && box.transform.parent.name == "ShipMindSealBar").text = "house_kestrel";
+                seal.onClick.Invoke();
+                StringAssert.Contains("for house_kestrel", terminal.StatusBanner);
+                seal.onClick.Invoke();
+                _server.Pass(AnsweredMs);
+                Assert.AreEqual("+ship/mind filed:21 org=house_kestrel go", _server.Commands.Last());
             }
             finally
             {
