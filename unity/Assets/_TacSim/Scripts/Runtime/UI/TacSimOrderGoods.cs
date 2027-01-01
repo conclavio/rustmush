@@ -73,7 +73,7 @@ namespace TacSim.UI
 
         /// <summary>The best price of this port: from its board where the player stands there, and else from the free bulletin.</summary>
         /// <returns>Whether anybody has said it, and then the price, or null where nobody deals in the good.</returns>
-        private static (bool IsKnown, long? Minor) PriceAt(TacSimTradeAndShipState trade, string good, bool isBuy, string port)
+        internal static (bool IsKnown, long? Minor) PriceAt(TacSimTradeAndShipState trade, string good, bool isBuy, string port)
         {
             if (IsHere(trade, port))
             {
