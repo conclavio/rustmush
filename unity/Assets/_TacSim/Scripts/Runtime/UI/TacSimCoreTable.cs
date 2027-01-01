@@ -18,8 +18,18 @@ namespace TacSim.UI
         public Func<string, string> Refused = _ => null;
         /// <summary>What an act of the shop, and the one of the register, get before they stand in a row.</summary>
         public Action<TacSimAct> Wire = _ => { }, WireRegister = _ => { };
-        /// <summary>The way to the shop, or null where nobody can walk there from here.</summary>
-        public TacSimAct Walk;
+        /// <summary>Puts a core in hand into the form under the offers.</summary>
+        public Action<string> Offer = _ => { };
+    }
+
+    /// <summary>What the page of the core shop says, cut by its places.</summary>
+    internal sealed class TacSimCoreSheet
+    {
+        /// <summary>The first card: what the counter does now, the classes, and the registration. The second: the cores in hand, with what can be done with each. And the private offers.</summary>
+        public List<TacSimKitTableRow> Order = new List<TacSimKitTableRow>(), Hand = new List<TacSimKitTableRow>(), Offers = new List<TacSimKitTableRow>();
+        public string HandLabel;
+        /// <summary>`1 from you · 1 to you`, or null while the list is not whole or has none.</summary>
+        public string OffersAside;
     }
 
     /// <summary>What can be offered to a player: a core in hand, or an own ship with the core in it.</summary>
@@ -31,48 +41,49 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// The rows of the core shop, out of `core_shop` of `port.industry` and `end_user` of `port.operations`. It knows no window. Each act follows its own
+    /// What the core shop says, out of `core_shop` of `port.industry` and `end_user` of `port.operations`. It knows no window. Each act follows its own
     /// flag, and its reason is the server's. What is not there is unknown, and never nothing.
     /// </summary>
     internal static class TacSimCoreTable
     {
-        internal const string BuyId = "core:buy:", RegisterId = "core:register", SellId = "core:sell:", FitId = "core:fit:", WithdrawId = "core:withdraw:", AcceptId = "core:accept:", OfferId = "core:offer";
+        internal const string BuyId = "core:buy:", RegisterId = "core:register", SellId = "core:sell:", PickId = "core:pick:", FitId = "core:fit:", WithdrawId = "core:withdraw:", AcceptId = "core:accept:", OfferId = "core:offer";
         internal const string NoHullHere = "No hull of yours stands at the shop. A ship on charter is the Co-op's.", KeepsTheFit = "The Co-op yard refits no ship with a fitted core.";
+        internal const string OrderLabel = "Order a core", OffersLabel = "Private offers", FormLabel = "Offer a core to one player", HandKey = "core:hand:", Unreadable = "The shop's records cannot be read.";
         internal const string NameAll = "Name the core, the buyer and a price.";
         internal const string WhereTheBuyerIs = "To take it, the buyer has to be at the same port or in the same room as you.", WhereTheShipLies = "A ship with its core passes where it lies.";
         internal const string WhoPays = "The buyer pays it. The venue's cut and the levy are taken from it.";
         private const string Unknown = TacSimFeedWords.Unknown;
 
-        internal static readonly TacSimKitColumn[] Columns = { new TacSimKitColumn { Least = 230f }, new TacSimKitColumn { Grows = true }, new TacSimKitColumn() };
+        /// <summary>A row of a card: what it is about with a quiet line under it, and its act.</summary>
+        internal static readonly TacSimKitColumn[] Columns = { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() };
+        /// <summary>A class: its name, how long it takes, and its act.</summary>
+        internal static readonly TacSimKitColumn[] ClassColumns = { new TacSimKitColumn(), new TacSimKitColumn { Grows = true, Air = 4f }, new TacSimKitColumn() };
         /// <summary>An offer: who and what, the time that is left, and its act.</summary>
         internal static readonly TacSimKitColumn[] OfferColumns = { new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 200f, IsRight = true }, new TacSimKitColumn() };
 
         private static string Credits(JsonNode row, string key) => Number(row, key + "_minor") is { } minor ? TacSimKitWords.Credits(minor) : Unknown;
         private static TacSimKitTableRow Says(string key, string words) => new TacSimKitTableRow { Key = key, Says = words };
-        private static TacSimKitTableRow Group(string key, string name) => new TacSimKitTableRow { Key = key, Group = name };
         private static string Hours(JsonNode row, string key) => Number(row, key) is { } hours ? TacSimChartWords.Flight(hours * 3_600d) : Unknown;
 
         /// <summary>`Reserved Mind core, Class II`.</summary>
         internal static string NameOf(JsonNode core) => $"{Said(core, "core_name")}, Class {Said(core, "class")}";
 
-        /// <param name="shop">`core_shop`.</param>
-        /// <param name="register">`end_user`, or null while it has not come: then the lines of <paramref name="registerNotice"/> stand there.</param>
-        internal static List<TacSimKitTableRow> Of(JsonNode shop, JsonNode register, string registerNotice, TacSimCoreAsks asks)
+        internal static bool IsUnreadable(JsonNode shop) => Is(shop, "record_unreadable", true);
+        internal static List<TacSimKitTableRow> UnreadableRows => new List<TacSimKitTableRow> { Says("core:unreadable", Unreadable) };
+
+        /// <param name="shop">`core_shop`, whose records can be read.</param>
+        /// <param name="register">`end_user`, or null while it has not come: then its row says <paramref name="registerNotice"/>.</param>
+        internal static TacSimCoreSheet Of(JsonNode shop, JsonNode register, string registerNotice, TacSimCoreAsks asks)
         {
-            var rows = new List<TacSimKitTableRow> { Group("core:shop", "The shop") };
-            if (Is(shop, "record_unreadable", true))
-            {
-                rows.Add(Says("core:unreadable", "The shop's records cannot be read."));
-                return rows;
-            }
             // While the counter works for the player it takes nothing else, and says so for each of them in the same words.
             string busy = BusyOf(shop);
-            TheShop(rows, shop, busy, asks);
-            Classes(rows, shop, busy, asks);
-            Register(rows, register, registerNotice, asks);
-            InHand(rows, shop, busy, asks);
-            Offers(rows, shop, asks);
-            return rows;
+            var sheet = new TacSimCoreSheet { HandLabel = ListOf(shop["cores"])?.Count == 1 ? "A core in hand" : "Cores in your hands", OffersAside = CountsOf(shop["offers"]) };
+            UnderWay(sheet.Order, shop, busy);
+            Classes(sheet.Order, shop, busy, asks);
+            Register(sheet.Order, register, registerNotice, asks);
+            InHand(sheet.Hand, shop, busy, asks);
+            Offers(sheet.Offers, shop, asks);
+            return sheet;
         }
 
         /// <summary>The one reason of all three classes while the counter works for the player, or null.</summary>
@@ -102,11 +113,8 @@ namespace TacSim.UI
             return act;
         }
 
-        private static TacSimKitTableRow Row(TacSimCoreAsks asks, string key, string name, string words, TacSimAct act, string second = null)
-        {
-            var row = new TacSimKitTableRow { Key = key, Cells = new[] { new TacSimKitCell { Words = name, IsStrong = true }, new TacSimKitCell { Words = words, Second = second } } };
-            return With(asks, row, act);
-        }
+        private static TacSimKitTableRow Row(TacSimCoreAsks asks, string key, string name, string second, TacSimAct act, bool isStrong = false) =>
+            With(asks, new TacSimKitTableRow { Key = key, Cells = new[] { new TacSimKitCell { Words = name, IsStrong = isStrong, Second = second, Span = act == null ? 2 : 1 } } }, act);
 
         private static TacSimKitTableRow With(TacSimCoreAsks asks, TacSimKitTableRow row, TacSimAct act)
         {
@@ -118,24 +126,26 @@ namespace TacSim.UI
 
         // ---- The shop ---------------------------------------------------------------------------------------------------
 
-        /// <summary>`The core shop is in the Visiting Berth Gallery, Ceres Freeport.`</summary>
-        internal static string WhereIs(JsonNode shop)
+        /// <summary>Beside the title: `Basin fitting shop, in the Visiting Berth Gallery, Ceres Freeport · you stand there`.</summary>
+        /// <param name="isThere">The player is in the room of the shop.</param>
+        internal static string LineOf(JsonNode shop, bool isThere)
         {
-            if (IsNullIn(shop, "place_name")) return "Nobody can go there.";
+            string name = Said(shop, "shop_name");
+            if (IsNullIn(shop, "place_name")) return $"{name}. Nobody can go there.";
             string place = Said(shop, "place_name");
-            if (place == Unknown) return "Where it stands is unknown.";
+            if (place == Unknown) return $"{name}. Where it stands is unknown.";
             string port = TacSimQuestJournal.InferStationPortFromRoomEntry(shop.Str("place_entry"));
-            return $"The core shop is in the {place}{(port == null ? string.Empty : $", {TacSimQuestJournal.FormatPortDisplayName(port)}")}.";
+            return $"{name}, in the {place}{(port == null ? string.Empty : $", {TacSimQuestJournal.FormatPortDisplayName(port)}")}{(isThere ? " · you stand there" : string.Empty)}";
         }
 
-        private static void TheShop(List<TacSimKitTableRow> rows, JsonNode shop, string busy, TacSimCoreAsks asks)
+        private static void UnderWay(List<TacSimKitTableRow> rows, JsonNode shop, string busy)
         {
-            rows.Add(Row(asks, "core:place", Said(shop, "shop_name"), WhereIs(shop), asks.Walk));
             var work = shop["work_under_way"];
             if (!shop.ContainsKey("work_under_way")) rows.Add(Says("core:work", "What the counter does for you now is unknown."));
             else if (work.IsObject)
             {
-                var row = Row(asks, "core:work", "It works for you", TacSimFeedWords.Capital($"{Said(work, "work_text")}: {Said(work, "stage_text")}"), null);
+                // Under it stands the reason of the server, which says that the counter works for the player.
+                var row = Row(null, "core:work", TacSimFeedWords.Capital($"{Said(work, "work_text")}: {Said(work, "stage_text")}"), null, null, isStrong: true);
                 row.Under = busy;
                 rows.Add(row);
             }
@@ -143,23 +153,25 @@ namespace TacSim.UI
 
         private static void Classes(List<TacSimKitTableRow> rows, JsonNode shop, string busy, TacSimCoreAsks asks)
         {
-            rows.Add(Group("core:classes", "Cores to order"));
             var classes = ListOf(shop["classes"]);
             if (classes == null) rows.Add(Says("core:no-classes", "What the shop makes is unknown."));
             foreach (var row in classes ?? new List<JsonNode>())
             {
                 string kind = Said(row, "class"), price = Credits(row, "price"), time = Hours(row, "ic_hours");
+                // In a narrow card the game time goes under the other one, whole.
+                int game = time.IndexOf(" (", StringComparison.Ordinal);
+                var parts = game < 0 ? new (string, Action)[] { (time, null) } : new (string, Action)[] { (time.Substring(0, game), null), (time.Substring(game), null) };
                 var act = Priced(Act(asks.Wire, BuyId + kind, "Order", $"orders a Class {kind} core for {price}, ready in {time}.", $"+core/buy {kind} go", PortGateButton.From(row, "can_buy"), busy), price);
-                rows.Add(Row(asks, BuyId + kind, $"Class {kind}", $"Ready in {time}", act));
+                rows.Add(With(asks, new TacSimKitTableRow { Key = BuyId + kind, Set = 1, Cells = new[] { new TacSimKitCell { Words = $"Class {kind}", IsStrong = true }, new TacSimKitCell { Parts = parts } } }, act));
             }
         }
 
         private static void Register(List<TacSimKitTableRow> rows, JsonNode register, string notice, TacSimCoreAsks asks)
         {
-            rows.Add(Group("core:registration", "Your registration"));
+            const string about = "Class III end user";
             if (register == null)
             {
-                rows.Add(Says(RegisterId, notice ?? "Your standing with the Registry is unknown."));
+                rows.Add(Row(asks, RegisterId, about, notice ?? "Your standing with the Registry is unknown.", null, isStrong: true));
                 return;
             }
             string status = register.Str("status");
@@ -172,7 +184,7 @@ namespace TacSim.UI
                 var act = Act(asks.WireRegister, RegisterId, "Register", $"registers you as a Class III end user for {fee}, once.", "+enduser/apply go", PortGateButton.From(register, "can_apply"));
                 // Null where the Registry takes none, and then the server refuses for it.
                 if (act.IsOn || fee != Unknown) Priced(act, fee);
-                rows.Add(Row(asks, RegisterId, "Class III end user", "You are not registered. The fee is paid once.", act));
+                rows.Add(Row(asks, RegisterId, about, "Not registered. The fee is paid once.", act, isStrong: true));
             }
         }
 
@@ -185,7 +197,6 @@ namespace TacSim.UI
 
         private static void InHand(List<TacSimKitTableRow> rows, JsonNode shop, string busy, TacSimCoreAsks asks)
         {
-            rows.Add(Group("core:hand", "Cores in your hands"));
             var cores = ListOf(shop["cores"]);
             if (cores == null) rows.Add(Says("core:no-cores", "Which cores you hold is unknown."));
             else if (cores.Count == 0) rows.Add(Says("core:no-cores", "You hold no core."));
@@ -197,8 +208,12 @@ namespace TacSim.UI
                 var sell = Act(asks.Wire, SellId + id, "Sell", $"sells the {name}, to the shop for {credit}.{ends}", $"+core/sell {id}=go", PortGateButton.From(core, "can_sell"), busy);
                 // Null while the shop would not buy it, and then the button has no sum.
                 Priced(sell, credit).IsIncome = true;
-                rows.Add(Row(asks, SellId + id, name, offered == null ? "The shop buys it over its counter." : $"Offered to {Other(offered)} for {Credits(offered, "price")}.", sell));
+                rows.Add(Row(asks, HandKey + id, name, offered == null ? null : $"Offered to {Other(offered)} for {Credits(offered, "price")}.", null, isStrong: true));
                 Fits(rows, shop, core, name, ends, busy, asks);
+                rows.Add(Row(asks, SellId + id, "Sell it to the shop", null, sell));
+                // It sends nothing: it fills the form, where the offer has its own two presses.
+                var gate = PortGateButton.From(core, "can_offer");
+                if (gate.Offered) rows.Add(Row(asks, PickId + id, "Offer it to a player", null, new TacSimAct { Id = PickId + id, Label = "Offer", Reason = gate.Reason == busy ? null : gate.Reason, IsUnknown = gate.IsUnknown, Local = gate.Interactable ? () => asks.Offer(id) : (Action)null }));
             }
         }
 
@@ -223,7 +238,7 @@ namespace TacSim.UI
             {
                 string ship = Said(hull, "hull_id"), called = Said(hull, "hull_name");
                 var act = Priced(Act(asks.Wire, $"{FitId}{id}:{ship}", "Fit", $"fits the {name}, to the {called} for {cost}, in {time}. {KeepsTheFit}{ends}", $"+core/fit {id}={ship} go", PortGateButton.From(hull, "can_fit"), busy), cost);
-                rows.Add(Row(asks, act.Id, $"Fit it to the {called}", $"Ready in {time}", act));
+                rows.Add(Row(asks, act.Id, $"Fit it to the {called}", time, act));
             }
         }
 
@@ -237,9 +252,19 @@ namespace TacSim.UI
             return core == null ? "a core" : NameOf(core);
         }
 
+        private static string CountsOf(JsonNode list)
+        {
+            var offers = ListOf(list);
+            if (offers == null || Is(list, "record_unreadable", true) || TacSimFeedWords.CutLine(list) != null) return null;
+            int mine = offers.Count(offer => offer.Str("role") == "seller"), others = offers.Count - mine;
+            var counts = new List<string>();
+            if (mine > 0) counts.Add($"{mine} from you");
+            if (others > 0) counts.Add($"{others} to you");
+            return counts.Count == 0 ? null : string.Join(" · ", counts);
+        }
+
         private static void Offers(List<TacSimKitTableRow> rows, JsonNode shop, TacSimCoreAsks asks)
         {
-            rows.Add(Group("core:offers", "Private offers"));
             var list = shop["offers"];
             var offers = ListOf(list);
             if (offers == null)
@@ -269,7 +294,7 @@ namespace TacSim.UI
             double? left = Number(offer, "lapses_ic") - asks.NowIc - asks.Passed;
             return With(asks, new TacSimKitTableRow
             {
-                Key = act.Id, Set = 1, Cells = new[]
+                Key = act.Id, Cells = new[]
                 {
                     new TacSimKitCell
                     {

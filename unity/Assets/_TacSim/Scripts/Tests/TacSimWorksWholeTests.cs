@@ -50,6 +50,9 @@ namespace TacSim.Tests
         [TestCase("trade-cores", "core:register", "+enduser/apply go", true)]
         [TestCase("trade-cores", "core:fit:#902:#411", "+core/fit #902=#411 go", true)]
         [TestCase("trade-cores", "core:withdraw:#902", "+core/offer #902=withdraw", true)]
+        [TestCase("cores-two", "core:sell:#77", "+core/sell #77=go", true)]
+        [TestCase("cores-two", "core:accept:#41", "+core/accept #41 price=900000 made=1", true)]
+        [TestCase("cores-offer", "core:offer", "+core/offer #902=Vex price=9500", true)]
         [TestCase("trade-operations", "op:1:activate", "@op/activate op1", true)]
         [TestCase("trade-operations", "op:1:drop", "@op/resolve op1=abort", true)]
         [TestCase("trade-operations", "op:1:ship", "@op/join op1=#449", false)]
@@ -71,7 +74,7 @@ namespace TacSim.Tests
         public void OneButtonAtMostIsAmber()
         {
             foreach (string id in new[] { "trade-works", "trade-works-quote", "works-org", "works-orders", "works-orders-goods", "works-strip-two", "works-quest-order", "works-quest-supply", "works-quest-collect", "trade-refit", "refit-cargo",
-                         "trade-bay-workshop", "trade-cores", "trade-operations", "trade-captives" })
+                         "trade-bay-workshop", "trade-cores", "cores-two", "cores-offer", "trade-operations", "trade-captives" })
                 TacSimTerminalTabsTests.With(id, stage =>
                 {
                     var amber = Buttons(stage).Where(button => button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way).Select(button => button.Says).ToList();
