@@ -161,6 +161,19 @@ fn a_change_of_mind_on_the_way_brings_no_stop_along() {
     }
 }
 
+/// **R2: a ship that left for a place in open space left on no lane**, so a flight to Deimos brings her no stop
+/// along either.
+#[test]
+fn a_ship_that_left_for_a_belt_brings_no_stop_along() {
+    let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Changer", 80, 0);
+    arrive_at_cluster(&mut rig, hull);
+    let _ = go_on_to(&mut rig, pilot, "deimos");
+    assert!(owes_the_stop(&rig, hull), "to Deimos");
+    leave_the_route(&mut rig, pilot);
+    let _ = go_on_to(&mut rig, pilot, "stickney");
+    assert!(!owes_the_stop(&rig, hull), "to Stickney");
+}
+
 /// The crew-days that flights until `end_ic` take, for one captain who left at `from_ic`.
 fn days_until(from_ic: i64, end_ic: i64) -> u64 {
     u64::try_from(end_ic - from_ic)

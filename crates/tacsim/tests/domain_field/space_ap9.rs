@@ -343,8 +343,8 @@ struct Adrift {
     is_adrift: bool,
 }
 
-/// A prospector sets `posture`, hops to the Ceres halo, idles there until the visit closes, which leaves her in
-/// free flight (at a cluster she would wait: doc 55 repair R4), and loses the link.
+/// A prospector sets `posture`, hops to the Ceres halo, idles there until the visit closes, burns for a second,
+/// which leaves her adrift (at a cluster or a body she would wait: doc 55 repair R4), and loses the link.
 fn left_adrift(posture: Posture) -> Adrift {
     let mut rig = crate::excursions::stocked_fitted();
     let (pilot, row) =
@@ -388,9 +388,12 @@ fn left_adrift(posture: Posture) -> Adrift {
         rig.tw
             .world()
             .module_state::<SpaceBubbleBook>()
-            .is_some_and(|book| book.free_flights.contains_key(&hull))
+            .and_then(|book| book.free_flights.get(&hull))
+            .is_some_and(|flight| !flight.is_at_body)
     };
-    assert!(is_adrift(&rig) && !at_cluster(&rig), "her visit has closed");
+    let (burned, burn) = crate::excursions::command(&mut rig, pilot, "+helm/burn 1,ahead 1 force");
+    crate::excursions::land_quietly(&mut rig, &burn);
+    assert!(is_adrift(&rig) && !at_cluster(&rig), "{burned}");
     drop_link(&mut rig, pilot);
     wait_out_the_grace(&mut rig);
     for _ in 0..5 {

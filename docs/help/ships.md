@@ -344,9 +344,12 @@ ship. It is refused from an OOC room. `+ship` shows it when it is not RETURN.
 Under every posture a ship that is flying to a mining belt or to a body such as
 Europa flies on when her crew is gone, and waits there; one that is there already
 stays. She is held in place and burns nothing, for as long as it takes, and no mind
-takes her away. When one of her crew is back, all is as it was: an idle visit to a
-belt ends after 7 game days (7 real hours), counted from then, and at a body she
-drifts again.
+takes her away. At a body she is held with her crew aboard too. An idle visit to a
+belt ends after 7 game days (7 real hours) with one of her crew linked, counted from
+when the first of them is back, and then she is held at the body near the belt.
+There is one exception: a ship that burned by hand at a body is no longer held. She
+drifts, and the word above says what the mind does with her, until `+helm/autopilot`
+takes her to a place again.
 
 Under every posture she never fires first, never fires on a ship that is only
 marked hostile, and never fires on the customs or picket ship she has hove to

@@ -63,8 +63,9 @@
 //! **Belts and bodies** (doc 55 repair R4; owner, 2026-12-31). A hull on an autopilot flight to a
 //! cluster or a body flies on and waits there, and one that is at either stays: under every
 //! posture, and whichever source would think, the seat asks no mind and takes her nowhere. While
-//! nobody of her crew has a link her visit to the cluster does not close (`super::mining`), and at
-//! a body she keeps her place without fuel (`super::tick`). The table above is for a hull that is at neither.
+//! nobody of her crew has a link her visit to the cluster does not close (`super::mining`). One that
+//! closes with her crew aboard leaves her at the body that the cluster goes with. At a body she keeps her
+//! place without fuel until she burns (`super::tick`). The table above is for a hull that is at neither.
 //!
 //! **Holding station.** A hull adrift stays where she is. A hull on a
 //! passage keeps her passage (Q-44-45): her plan is her player's own act, and the seat

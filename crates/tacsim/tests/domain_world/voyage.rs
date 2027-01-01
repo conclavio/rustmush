@@ -12736,22 +12736,30 @@ fn arrive_at_cluster(rig: &mut Rig, hull: ObjId) {
     );
 }
 
-/// Stay at the cluster with the crew linked and nothing to do until the visit closes, seven idle IC days on:
-/// she is adrift in free flight then, where the backup mind may take her home (doc 55 repair R4).
-fn adrift_from_cluster(rig: &mut Rig, hull: ObjId) {
+/// Stay at the cluster with the crew linked and nothing to do until the visit closes, seven idle IC days on, and
+/// burn for a second by hand: she is adrift in free flight then, where the backup mind may take her home. Without
+/// the burn she would be held where she is (doc 55 repair R4).
+fn adrift_from_cluster(rig: &mut Rig, pilot: ObjId, hull: ObjId) {
     let closes = ic_now(&rig.tw) + tacsim::space::mining::CLUSTER_SESSION_IDLE_TIMEOUT_IC_SECS;
     for at in [closes, closes + 3_600] {
         let _ = to_ic(rig, at);
     }
-    assert!(is_adrift(&rig.tw, hull), "her visit has closed");
+    assert!(!is_adrift(&rig.tw, hull), "she is held at the body near it");
+    let burned = run(&mut rig.tw, pilot, "+helm/burn 1,ahead 1 force");
+    assert!(burned.contains("Timed burn engaged"), "{burned}");
+    let burn = drain_space_and_industry(&mut rig.tw);
+    land_quietly(rig, &burn);
+    assert!(is_adrift(&rig.tw, hull), "{burned}");
 }
 
-/// Whether `hull` is in free flight, at no cluster.
+/// Whether `hull` is in free flight, at no cluster and at no body.
 fn is_adrift(tw: &TestWorld, hull: ObjId) -> bool {
     tw.world()
         .module_state::<tacsim::space::SpaceBubbleBook>()
         .is_some_and(|book| {
-            book.free_flight_for_hull(hull).is_some() && !book.cluster_sessions.contains_key(&hull)
+            let flight = book.free_flight_for_hull(hull);
+            flight.is_some_and(|flight| !flight.is_at_body)
+                && !book.cluster_sessions.contains_key(&hull)
         })
 }
 
@@ -12871,7 +12879,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     // A hull that reached Pallas on the last of her tank cannot reach a port.
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Stranded", 52, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let row_hold = tacsim::port::live_charter(rig.tw.world(), pilot).expect("her charter");
     let vault = port_map(&rig.tw, "ceres_port")
         .hulls
@@ -12913,7 +12921,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
     // A hull adrift off Ceres Halo with a full tank flies the planner's passage to the port she left.
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Sleeper", 75, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     assert_eq!(
         rig.tw
@@ -14941,7 +14949,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     let back_burn = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &back_burn);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let row_hold = tacsim::port::live_charter(rig.tw.world(), pilot).expect("her charter");
     let vault = port_map(&rig.tw, "ceres_port")
         .hulls
@@ -14984,7 +14992,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     // No port in reach: she holds, and is told so once.
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Stranded", 52, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     set_rate(&mut rig.tw, 24);
     let past = rig
@@ -15059,7 +15067,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     );
     let (mut rig, pilot, hull) = prospector_bound_for_in(rig, "ceres_halo", "Keeper", 75, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     wait_out_the_grace(&mut rig);
     let kept = linkdead_of(&rig.tw, hull).expect("her record");
@@ -15124,7 +15132,7 @@ fn sfr32b_only_helm_crew_keep_her_crewed_the_window_runs_from_the_last_and_a_res
     // --- A. A passenger does neither ---------------------------------------------------------
     let (mut rig, pilot, hull) = prospector_bound_for("ceres_halo", "Owner", 75, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     let passenger = rig.tw.spawn_player("Fare");
     let aboard = rig
         .tw
@@ -15212,7 +15220,7 @@ fn sfr32b_only_helm_crew_keep_her_crewed_the_window_runs_from_the_last_and_a_res
     // --- C. A restart resumes the mind -------------------------------------------------------
     let (mut rig, pilot, hull) = prospector_bound_for("pallas_inclined_belt", "Marooned", 52, 0);
     arrive_at_cluster(&mut rig, hull);
-    adrift_from_cluster(&mut rig, hull);
+    adrift_from_cluster(&mut rig, pilot, hull);
     drop_link(&mut rig, pilot);
     set_rate(&mut rig.tw, 24);
     let handed = rig.tw.world().now() + grace + 10;

@@ -2160,7 +2160,8 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
                 last_ic_s: now.at,
                 cluster_arrival_ic_s: None,
                 prepaid_unflown_t: 0,
-                is_at_body: false,
+                // She is held at the body that the cluster goes with (doc 55 repair R4).
+                is_at_body: true,
             };
             super::tick::set_free_flight(ctx.w, hull, Some(record));
             super::commands::push_space_panels(ctx, hull);

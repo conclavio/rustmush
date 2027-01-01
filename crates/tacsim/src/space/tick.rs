@@ -1009,8 +1009,8 @@ pub struct SpaceFreeFlightRecord {
     /// Prepaid reaction mass (tonnes) for the unflown portion of the corridor passage the hull decoupled from (`SF.R11`, `D-35-6`).
     #[serde(default)]
     pub prepaid_unflown_t: u64,
-    /// Whether an autopilot brought her to the body `target_place` and she has not burned since (doc 55
-    /// repair R4). With nobody of her crew linked she is held there.
+    /// Whether she is at the body `target_place` and has not burned since she came (doc 55 repair R4). She
+    /// is held there without fuel, with her crew aboard or not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_at_body: bool,
 }
@@ -1043,19 +1043,15 @@ impl SpaceFreeFlightRecord {
         }
     }
 
-    /// Advance her by `dt_ic_s` IC seconds beside the body that she is at, which went from the first place of
-    /// `body_km` to the second and now has the velocity `body_vel_mps`.
+    /// Advance her by `dt_ic_s` IC seconds at the body that she is at, which is at `body_km` now and has the
+    /// velocity `body_vel_mps`.
     fn keep_station(
         &mut self,
         dt_ic_s: i64,
-        body_km: Option<([i64; 3], [i64; 3])>,
+        body_km: Option<[i64; 3]>,
         body_vel_mps: Option<[i64; 3]>,
     ) {
-        if let Some((from, to)) = body_km {
-            for (at, (from, to)) in self.pos_km.iter_mut().zip(from.into_iter().zip(to)) {
-                *at = at.saturating_add(to.saturating_sub(from));
-            }
-        }
+        self.pos_km = body_km.unwrap_or(self.pos_km);
         self.vel_mps = body_vel_mps.unwrap_or(self.vel_mps);
         self.last_ic_s = self.last_ic_s.saturating_add(dt_ic_s);
     }
@@ -1064,10 +1060,13 @@ impl SpaceFreeFlightRecord {
     ///
     /// A flight with an arrival deadline (`+ship/undock <cluster|body>`) burns its prepaid
     /// passage as it flies, so the credit falls in proportion to the time left and is zero at
-    /// arrival. A hull that decoupled from a corridor coasts, and keeps the share
+    /// arrival, and at the body. A hull that decoupled from a corridor coasts, and keeps the share
     /// `+helm/decouple` prorated for it.
     #[must_use]
     pub fn prepaid_credit_t(&self, now_ic_s: i64) -> u64 {
+        if self.is_at_body {
+            return 0;
+        }
         let Some(arrival) = self.cluster_arrival_ic_s else {
             return self.prepaid_unflown_t;
         };
@@ -5431,18 +5430,6 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             )
         })
         .collect();
-    // Doc 55 repair R4: a ship at a body whose crew is gone keeps her place beside it, without fuel.
-    let held_at_body: std::collections::BTreeSet<ObjId> = hulls
-        .iter()
-        .map(|&(hull, _)| hull)
-        .filter(|&hull| {
-            ctx.w
-                .module_state::<SpaceBubbleBook>()
-                .and_then(|book| book.free_flight_for_hull(hull))
-                .is_some_and(|flight| flight.is_at_body)
-                && !has_live_crew(ctx.w, hull)
-        })
-        .collect();
     let mut arrived_bodies: Vec<(ObjId, String)> = Vec::new();
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         for (hull, _) in &hulls {
@@ -5453,8 +5440,9 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 let dt_ic_s = now.at.saturating_sub(rec.last_ic_s);
                 let prev_ic = rec.last_ic_s;
                 let was_co_located = prev_tpos.is_some_and(|p| rec.pos_km == p);
-                if dt_ic_s > 0 && held_at_body.contains(hull) {
-                    rec.keep_station(dt_ic_s, prev_tpos.zip(tpos), tvel);
+                if dt_ic_s > 0 && rec.is_at_body {
+                    // Doc 55 repair R4: until she burns she keeps her place there, without fuel.
+                    rec.keep_station(dt_ic_s, tpos, tvel);
                 } else if dt_ic_s > 0 {
                     rec.step_ic_s(dt_ic_s, tvel);
                     if let (Some(arr_ic), Some(pos)) = (rec.cluster_arrival_ic_s, tpos)
@@ -5491,6 +5479,8 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                     }
                     rec.cluster_arrival_ic_s = None;
                     rec.is_at_body = true;
+                    // All that was paid for the way is flown.
+                    rec.prepaid_unflown_t = 0;
                     arrived_bodies.push((*hull, rec.target_place.as_str().to_owned()));
                 }
             }

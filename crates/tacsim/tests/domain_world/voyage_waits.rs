@@ -1,5 +1,5 @@
 //! Doc 55 repair R4 (owner, 2026-12-31): a ship whose crew is gone flies on to a belt or a body and waits
-//! there, or stays at the one where she lies, held in place without fuel until somebody is back.
+//! there, or stays at the one where she lies. At a body she is held without fuel with her crew aboard too.
 
 use super::*;
 
@@ -168,7 +168,7 @@ fn a_ship_whose_crew_goes_at_the_place_stays_there_through_a_restart() {
 }
 
 /// **Somebody is back.** On the way the same flight goes on, with nothing paid again. At a belt the seven days
-/// begin anew at that moment, and then the visit closes as for any ship. At a body she drifts again.
+/// begin anew at that moment, and then the visit closes as for any ship. At a body she stays.
 #[test]
 fn with_somebody_back_the_rules_of_a_crewed_ship_apply() {
     for to in PLACES {
@@ -190,11 +190,10 @@ fn with_somebody_back_the_rules_of_a_crewed_ship_apply() {
             let _ = rig.tw.connect(pilot);
             let back = ic_now(&rig.tw);
             pass_to(&mut rig, back + 2_400);
-            let near = strays_km(&rig, hull, to).expect("she is there");
-            assert!(near < 100_000, "{to}, {how:?}: {near} km");
+            assert_eq!(strays_km(&rig, hull, to), Some(0), "{to}, {how:?}");
             if to == "europa" {
-                pass_to(&mut rig, back + DAY);
-                assert!(strays_km(&rig, hull, to) > Some(near), "she drifts");
+                pass_to(&mut rig, back + 9 * DAY);
+                assert_eq!(strays_km(&rig, hull, to), Some(0), "{to}, {how:?}");
             } else {
                 pass_to(&mut rig, back + 7 * DAY - 3_600);
                 assert!(book(&rig).cluster_sessions.contains_key(&hull));
@@ -225,7 +224,7 @@ fn a_restart_that_drops_her_crew_holds_her_too() {
         let _ = rig.tw.connect(pilot);
         let back = ic_now(&rig.tw);
         pass_to(&mut rig, back + 2_400);
-        assert!(strays_km(&rig, hull, to) < Some(100_000), "{to}");
+        assert_eq!(strays_km(&rig, hull, to), Some(0), "{to}");
     }
 }
 
@@ -271,4 +270,75 @@ fn a_ship_flown_by_hand_or_cut_short_is_the_backup_minds() {
         !matches!(act, Some(BackupAct::FlyingOn | BackupAct::Waiting)),
         "{act:?}"
     );
+}
+
+/// **With her crew aboard she keeps her place at a body as well**, so a crew that goes and comes back changes
+/// neither her place nor her velocity.
+#[test]
+fn a_crewed_ship_at_a_body_does_not_drift() {
+    let (mut rig, pilot, hull) = bound_for("europa");
+    let arrives = arrival_of(&rig, hull).expect("an arrival");
+    pass_to(&mut rig, arrives + 240);
+    let had = stock(&mut rig, hull);
+    pass_to(&mut rig, arrives + 9 * DAY);
+    assert!(rig.tw.world().is_connected(pilot), "she is aboard");
+    assert_eq!(strays_km(&rig, hull, "europa"), Some(0));
+    let moves = book(&rig).free_flights[&hull].vel_mps;
+    leaves(&mut rig, pilot, Gone::Quit);
+    let changed = |rig: &Rig| {
+        let now = book(rig).free_flights[&hull].vel_mps.into_iter();
+        now.zip(moves).map(|(a, b)| (a - b).abs()).max()
+    };
+    // Europa herself goes round Jupiter: a few seconds change little.
+    assert!(changed(&rig) < Some(50), "{:?}", changed(&rig));
+    assert_eq!(strays_km(&rig, hull, "europa"), Some(0));
+    assert_eq!(stock(&mut rig, hull), had);
+}
+
+/// **A visit that closed**: her crew idled at the belt for seven days and then goes. She waits at the body that
+/// the belt goes with, and no mind takes her home.
+#[test]
+fn a_ship_whose_visit_to_a_belt_has_closed_waits_too() {
+    for how in WAYS {
+        let (mut rig, pilot, hull) = bound_for("pallas_inclined_belt");
+        let arrives = arrival_of(&rig, hull).expect("an arrival");
+        pass_to(&mut rig, arrives + 240);
+        pass_to(&mut rig, arrives + 7 * DAY + 3_600);
+        assert!(!book(&rig).cluster_sessions.contains_key(&hull), "{how:?}");
+        let near = book(&rig).free_flights[&hull].target_place.to_string();
+        let had = stock(&mut rig, hull);
+        leaves(&mut rig, pilot, how);
+        let act = linkdead_of(&rig.tw, hull).map(|gone| gone.backup_act);
+        assert_eq!(act, Some(tacsim::space::BackupAct::Waiting), "{how:?}");
+        pass_to(&mut rig, arrives + 72 * 3_600 * 24);
+        assert_eq!(strays_km(&rig, hull, &near), Some(0), "{how:?}");
+        assert_eq!(stock(&mut rig, hull), had, "{how:?}");
+    }
+}
+
+/// **The way to a body is paid for once, and so is the way back.** What she paid to get there is flown when she
+/// arrives: the flight home takes its whole burn from her tank, however long she waited.
+#[test]
+fn the_way_back_from_a_body_is_paid_in_full() {
+    for waits in [0, 3 * DAY] {
+        let (mut rig, pilot, hull) = bound_for("europa");
+        let arrives = arrival_of(&rig, hull).expect("an arrival");
+        assert!(book(&rig).free_flights[&hull].prepaid_unflown_t > 0);
+        pass_to(&mut rig, arrives + 240 + waits);
+        let (tank, _) = stock(&mut rig, hull);
+        let row = port_map(&rig.tw, "ceres_port").hulls.into_iter();
+        let row = row
+            .into_iter()
+            .find(|row| row.hull == hull.0)
+            .expect("her row");
+        let hold = hold_vault(&rig.tw, &row);
+        seed_pool(&mut rig, hold, "propellant", 80 - tank, LotId(981));
+        let said = run(&mut rig.tw, pilot, "+helm/autopilot ceres");
+        assert!(said.contains("Autopilot engaged for"), "{said}");
+        let burn = drain_space_and_industry(&mut rig.tw);
+        land_quietly(&mut rig, &burn);
+        let flown = voyage(&rig.tw, hull).and_then(|voyage| voyage.departed);
+        let takes = flown.and_then(|flown| flown.plan).expect("a plan").burn_t;
+        assert_eq!(stock(&mut rig, hull).0, 80 - takes, "{said}");
+    }
 }
