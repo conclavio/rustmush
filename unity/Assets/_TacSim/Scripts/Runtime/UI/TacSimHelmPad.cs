@@ -41,7 +41,7 @@ namespace TacSim.UI
                 if (i < busy.Count) Show(_works[i], busy[i]);
                 else _works[i].Show(null, null, null, 0f);
             }
-            if (busy.Count == 0) Pen.Say(TacSimPadRule.LockLine(port, Hud.ShipHasBay()), TacSimPalette.TextMuted);
+            if (busy.Count == 0) Pen.Say(TacSimPadRule.LockLine(port, Hud.ShipHasBay() && !Rigs.NoneAboard), TacSimPalette.TextMuted);
             Pen.Space(4f);
             foreach (var rig in Rigs.Rigs.Where(rig => !rig.AtWork)) Pen.Say(RestWords(rig));
             if (Rigs.NoneAboard) Pen.Say(TacSimPadRule.NoRigLine);
@@ -56,14 +56,17 @@ namespace TacSim.UI
             bool hasStep = Hud.QuestJournal != null && Hud.QuestJournal.TryGetPadStep(out does, out home);
             bool isHome = hasStep && does.Step == TacSimPadStep.FlyHome, isOnTheWayHome = isHome && trip?.Venue == home;
             var step = hasStep && does.Step != TacSimPadStep.Wait && !isOnTheWayHome ? StepOf(does, home) : null;
-            // The step of the quest has its own one, and a rig that is at work says so in its row.
-            var away = Rigs.ToRecover;
-            var recover = away == null || away.AtWork || hasStep && (does.Step == TacSimPadStep.Recover || trip == null) ? null : TacSimTripActs.RigOf(Hud, "helm");
-            if (recover != null) recover.GoesOnce = true;
+            // The step of the quest has its own one. A rig that is at work says so in its row, and the next one that stands idle can come in meanwhile.
+            var away = Rigs.IdleOutside;
+            var recover = away == null || hasStep && (does.Step == TacSimPadStep.Recover || trip == null && does.Step != TacSimPadStep.Wait) ? null : TacSimTripActs.RigOf(Hud, "helm", away.Slot);
+            // Of two rigs each has an act of its own, so that the second one is not taken for sent with the first.
+            if (recover != null) (recover.Id, recover.GoesOnce) = (RecoverId(away.Slot), true);
             var depart = TacSimHelmDepart.Of(Hud, trip, isOnTheWayHome);
             // Nothing is sold on a pad, and the rig has its button here.
             Foot(depart.WithoutHelp(), (step, TacSimKitButton.Primary, TacSimHelmPen.StepWidth), (recover, TacSimKitButton.Normal, 0f));
         }
+
+        internal static string RecoverId(int slot) => $"helm:rig:{slot}";
 
         private TacSimAct StepOf(TacSimPadAct does, string home)
         {

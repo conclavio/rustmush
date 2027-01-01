@@ -125,7 +125,7 @@ namespace TacSim.UI
             _offer = null;
             Draw();
             _sheet.Open();
-            _bar.ShowLastOpen(true);
+            _bar.ShowLastOpen(IsOpen);
         }
 
         /// <summary>Closes it, for Esc too. A press that waits waits no longer, and an offer of the server is dropped.</summary>
@@ -192,10 +192,12 @@ namespace TacSim.UI
 
         /// <summary>
         /// The key U. On a voyage the first one opens the list with `Decouple` waiting, and the next one sends it. Elsewhere there is nothing to leave.
+        /// In the clean view there is no list to read the question in, so the order goes the way of the older helm, which asks over the scene.
         /// </summary>
         internal bool PressDecouple()
         {
             if (!(CourseRow is { } gate)) return false;
+            if (!_bar.Root.gameObject.activeInHierarchy) return _hud.Overlays.ClickSpaceDecoupleForTests();
             Open();
             _desk.Press(CourseAct(gate));
             Draw();

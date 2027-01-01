@@ -526,7 +526,7 @@ What it does is in [07](07-unity-client.md#the-helm). The pictures to put beside
 | S1 | `helm-ops`, `helm-ops-berth`, `helm-ops-decouple`, `helm-ops-drift`, `helm-beside-panel`, `helm-log-open`, `helm-no-station`, `helm-damaged` |
 | 18-1, 18-2 | `helm-pad`, `helm-pad-works`, `helm-pad-recover`, `helm-pad-home`, `helm-pad-rig-out`, `helm-pad-no-rig` |
 | 18-3 | `helm-berth`, `helm-berth-armed`, `helm-berth-short`, `helm-berth-none`, `helm-berth-plan`, `helm-berth-sail` |
-| 19-1, 19-3 | `helm-voyage`, `helm-voyage-legs`, `helm-voyage-last`, `helm-voyage-due`, `helm-voyage-untold`, `helm-cleared` |
+| 19-1, 19-3 | `helm-voyage`, `helm-voyage-legs`, `helm-voyage-last`, `helm-voyage-due`, `helm-voyage-no-hour`, `helm-voyage-untold`, `helm-cleared` |
 | 19-2 | `helm-arrived`, `helm-berth-quest` |
 | 19-4 | `helm-held`, `helm-wreck` |
 | Without a board | `helm-voyage-tow`, `helm-voyage-collar` |
@@ -552,6 +552,8 @@ The owner can overrule each.
 | 19-2 | `The flight took 8 h 00 min`, 9 t of fuel | Not there | No feed has it after the arrival |
 | 19-2 | `Cargo and bids` at the right of the goods | In the row at the foot | Every button has one place |
 | 19-3 | The panel in an encounter, and how much later the ship is there | The older helm | It comes with the boards of the fight. The server does not send the second |
+| 19-4 | `No act here moves the ship. The plan stays filed.` | The second sentence only while a plan is filed | `Depart` at the helm is a clearance, and the server can hold one without any plan |
+| 19-3 | `The berth lets go` | From a landing pad `The ship lifts off the pad` | There is no berth there |
 | 19-4 | Burn and brake in the bar of a wreck, and the mark of the ship | A plain piece for each leg, the passed ones light | Nobody says where the ship lies |
 
 ### What the player had at the helm and finds elsewhere

@@ -26,7 +26,7 @@ namespace TacSim.UI
         /// The port for the amber step `Sail to`, or null: the quest's next step is a flight from here, and nothing is picked. Then the tracker leaves
         /// that act to the panel.
         /// </summary>
-        internal static string QuestFlight(TacSimHudController hud) => hud.ShipStop != null || TacSimHelmTrip.VenueOf(hud) != null || hud.QuestAshore != null ? null : TacSimHelmTrip.QuestFlight(hud);
+        internal static string QuestFlight(TacSimHudController hud) => hud.ShipStop != null || TacSimHelmTrip.IsBerthOpen(hud.Trade) || TacSimHelmTrip.VenueOf(hud) != null || hud.QuestAshore != null ? null : TacSimHelmTrip.QuestFlight(hud);
 
         protected override void Write(TacSimHelmTrip trip)
         {

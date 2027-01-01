@@ -12,7 +12,7 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimHelmDepart
     {
-        internal const string Label = "Depart", NoDestination = "No destination picked", OpenDeparture = "Open the departure", OpenPlan = "Open the plan", StaysFiled = "The departure on the plan stays filed.";
+        internal const string Label = "Depart", NoDestination = "No destination picked", BerthOpen = "The port has not said yet where the ship lies.", OpenDeparture = "Open the departure", OpenPlan = "Open the plan", StaysFiled = "The departure on the plan stays filed.";
 
         internal TacSimAct Depart { get; private set; }
         /// <summary>What stands behind its deed while it waits: all that moves by itself.</summary>
@@ -31,6 +31,11 @@ namespace TacSim.UI
             string stop = hud.ShipStop;
             void Departure() => it.Link = (OpenDeparture, () => hud.SendCommand("ui:open_sailing"));
             void Plan() => it.Link = (OpenPlan, () => hud.SendCommand("ui:open_plan"));
+            if (trip == null && stop == null && TacSimHelmTrip.IsBerthOpen(trade))
+            {
+                it.Depart = new TacSimAct { Id = TacSimDepartureActs.UndockId, Label = Label, Reason = BerthOpen };
+                return it;
+            }
             if (trip == null)
             {
                 // Nobody lets a passenger fly the ship, and the server says so. Before it has answered, it is true all the same that nothing is picked.

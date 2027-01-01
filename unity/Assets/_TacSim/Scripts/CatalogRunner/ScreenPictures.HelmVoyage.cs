@@ -25,6 +25,12 @@ namespace TacSim.Tests
                 Coasting(stage, permille: 980, left: 2_010, mps: 40_400, thrust: 1_000);
             }),
             AtTheHelm("helm-voyage-due", "due now", stage => Coasting(stage, permille: 1_000, left: 0, mps: 0, thrust: 1_000)),
+            // The clock of the game stands, so the server has the days and no real time.
+            AtTheHelm("helm-voyage-no-hour", TacSimHelmWords.UnknownHour, stage =>
+            {
+                Coasting(stage);
+                stage.Server.Frames["port.trade"]["ship"]["voyage"].MergeObjectDelta(JsonNode.Parse(@"{""eta_real_seconds"":null,""eta_ic_days"":""7.7""}"));
+            }),
             AtTheHelm("helm-voyage-untold", TacSimHelmWords.UnknownTime, stage =>
             {
                 AwayFromCeres(stage, 0, 0);

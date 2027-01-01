@@ -8,17 +8,22 @@ namespace TacSim.World
     /// <summary>The words of the quiet helm for times, speeds and the words of `space.cockpit`. Plain text. What nobody has said is `unknown` or nothing, and never 0.</summary>
     internal static class TacSimHelmWords
     {
-        internal const string Unknown = "unknown", DueNow = "due now", UnknownTime = "arrival time unknown", NoStation = "No station";
+        internal const string Unknown = "unknown", DueNow = "due now", UnknownTime = "arrival time unknown", UnknownHour = "hour of arrival unknown", NoStation = "No station";
+
+        /// <summary>What is left of the passage by the calendar of the game, or null. While the clock of the game stands the server sends this alone, and no real time.</summary>
+        internal static string GameDays(TacSimTradeAndShipState trade) => string.IsNullOrEmpty(trade?.VoyageEtaIcDays) ? null : $"{trade.VoyageEtaIcDays} game days";
 
         /// <summary>`2 d 9 h`, `7 h 41 min`, `33:20` and `8:12` for less than an hour, `due now`, or `unknown`.</summary>
-        internal static string TimeLeft(long? seconds) => !(seconds is { } left) ? Unknown : left <= 0L ? DueNow
+        /// <param name="gameDays">What stands there without a real time (<see cref="GameDays"/>).</param>
+        internal static string TimeLeft(long? seconds, string gameDays = null) => !(seconds is { } left) ? gameDays ?? Unknown : left <= 0L ? DueNow
             : left < 3_600L ? $"{left / 60L}:{left % 60L:00}" : left < 86_400L ? $"{left / 3_600L} h {left % 3_600L / 60L:00} min" : $"{left / 86_400L} d {left % 86_400L / 3_600L} h";
 
         /// <summary>`about 01:06 (08:06 UTC) tomorrow (7.7 game days)`, or `was due about 01:06 (08:06 UTC) today`.</summary>
         /// <param name="seconds">The real seconds until then, below 0 when it has passed, or null.</param>
-        internal static string UnderTime(long? seconds, long nowUtc)
+        /// <param name="gameDays">What stands over it without a real time.</param>
+        internal static string UnderTime(long? seconds, long nowUtc, string gameDays = null)
         {
-            if (!(seconds is { } left)) return UnknownTime;
+            if (!(seconds is { } left)) return gameDays == null ? UnknownTime : UnknownHour;
             long there = nowUtc + left;
             if (left > 0L) return $"about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, nowUtc)} ({(left * TacSimIcRate.Now / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} game days)";
             int days = (TacSimOwnTime.DateOf(nowUtc) - TacSimOwnTime.DateOf(there)).Days;
@@ -26,13 +31,15 @@ namespace TacSim.World
         }
 
         /// <summary>The same as a part of a line, such as the one in the header: `arrives in 4 h 00 min`.</summary>
-        internal static string Arrives(long? seconds) => !(seconds is { } left) ? UnknownTime : left <= 0L ? DueNow : $"arrives in {TimeLeft(left)}";
+        internal static string Arrives(long? seconds, string gameDays = null) => seconds == null && gameDays == null ? UnknownTime : seconds <= 0L ? DueNow : $"arrives in {TimeLeft(seconds, gameDays)}";
 
         /// <summary>The same for the ship of the player, for the header. Nothing when it is on no passage, or when nobody has said: then the header says something else there.</summary>
-        internal static string ArrivalOf(TacSimTradeAndShipState trade, float now) =>
-            trade == null || !trade.IsOnPassage ? string.Empty
-            : trade.SecondsUntilArrival(now) is { } left ? Arrives(left)
-            : string.IsNullOrEmpty(trade.VoyageEtaIcDays) ? string.Empty : $"arrives in {trade.VoyageEtaIcDays} game days";
+        internal static string ArrivalOf(TacSimTradeAndShipState trade, float now)
+        {
+            if (trade == null || !trade.IsOnPassage) return string.Empty;
+            var (left, days) = (trade.SecondsUntilArrival(now), GameDays(trade));
+            return left == null && days == null ? string.Empty : Arrives(left, days);
+        }
 
         /// <summary>`559.9 km/s`, or `3,047 m/s` under 10 km/s. Nothing for a ship that does not move.</summary>
         internal static string Speed(float mps)

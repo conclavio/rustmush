@@ -54,8 +54,8 @@ namespace TacSim.Tests
             var hull = view.Data["rows"].AsArray().Find(row => row.Bool("is_commanded"));
             var pending = TacSimPassagePending.Of(hull, view.Frame);
             var plan = hull["voyage"]["pending"]["plan"];
-            Assert.AreEqual(("Ceres Freeport", (long?)plan.Long("total_ic_secs"), (long?)0L, (int?)1, (int?)1000, (long?)plan.Long("depart_ic")),
-                (pending.ToName, pending.TotalIcSecs, pending.CoastIcSecs, pending.Legs, pending.ThrottlePermille, pending.DepartIc));
+            Assert.AreEqual(("Ceres Freeport", (long?)plan.Long("total_ic_secs"), (long?)0L, (int?)1),
+                (pending.ToName, pending.TotalIcSecs, pending.CoastIcSecs, pending.Legs));
             double whole = plan.Long("total_ic_secs") / 24.0;
             Assert.AreEqual(whole, pending.SecondsLeft.Value, 0.01, "it leaves now");
 

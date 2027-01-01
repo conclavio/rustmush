@@ -332,64 +332,6 @@ namespace TacSim.UI
         }
     }
 
-    public readonly struct QuestSailingPreflightReadiness
-    {
-        public readonly int PropellantTonnes;
-        public readonly bool PropellantOk;
-        public readonly int ProvisionsDays;
-        public readonly bool ProvisionsOk;
-        public readonly bool CargoRequired;
-        public readonly bool CargoNeedsBuy;
-        public readonly string CargoLabel;
-        public readonly int CargoQty;
-        public readonly int CargoTarget;
-        public readonly bool CargoOk;
-        /// <summary>What the server says of the voyage. Plain text.</summary>
-        public readonly TacSimPassage Passage;
-        /// <summary>`[CARGO MISSING]`, or the tag of the passage.</summary>
-        public readonly string Tag;
-        /// <summary>Nothing is known to be missing. Whether she can leave is the passage's to say.</summary>
-        public readonly bool Stocked;
-
-        public QuestSailingPreflightReadiness(
-            TacSimPassage passage,
-            int propellantTonnes,
-            int provisionsDays,
-            bool cargoRequired,
-            string cargoLabel,
-            int cargoQty,
-            int cargoTarget,
-            bool cargoNeedsBuy = false)
-        {
-            Passage = passage;
-            PropellantTonnes = passage.TankT ?? Mathf.Max(0, propellantTonnes);
-            PropellantOk = passage.TankShortT.HasValue ? passage.TankShortT == 0 : PropellantTonnes > 0;
-            ProvisionsDays = passage.StoresDays ?? Mathf.Max(0, provisionsDays);
-            ProvisionsOk = passage.StoresShortDays.HasValue ? passage.StoresShortDays == 0 : ProvisionsDays > 0;
-            CargoRequired = cargoRequired;
-            CargoNeedsBuy = cargoRequired && cargoNeedsBuy;
-            CargoLabel = cargoLabel ?? string.Empty;
-            CargoQty = Mathf.Max(0, cargoQty);
-            CargoTarget = Mathf.Max(0, cargoTarget);
-            CargoOk = !cargoRequired || CargoQty >= Mathf.Max(1, CargoTarget);
-            Tag = CargoOk ? passage.Tag : TacSimQuestJournal.CargoMissing;
-            Stocked = PropellantOk && ProvisionsOk && CargoOk;
-        }
-
-        public string FormatInlineSummary()
-        {
-            string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
-            string cargo = $"{(CargoOk ? string.Empty : "✗ ")}{CargoLabel} {CargoQty}/{CargoTarget}";
-            string load = !CargoRequired ? supplies : CargoOk ? $"{supplies} · {cargo}" : MissingWords(cargo, Passage);
-            string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
-            return $"{Tag} {load}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
-        }
-
-        /// <summary>What stands behind `[CARGO MISSING]`: the cargo, and of the fuel and the stores only what is missing too.</summary>
-        internal static string MissingWords(string cargo, TacSimPassage passage) =>
-            passage.Missing.Length > 0 ? $"{cargo} · {passage.Missing}" : cargo;
-    }
-
     public readonly struct QuestDestinationHint
     {
         public readonly string QuestTitle;
@@ -1134,43 +1076,6 @@ namespace TacSim.UI
             summary != null && (summary.StartsWith("[IN TRANSIT]", StringComparison.Ordinal) || summary.StartsWith("[READY TO LEAVE]", StringComparison.Ordinal))
                 ? "#55EE99"
                 : "#FFD166";
-
-        public bool TryGetSailingPreflightReadiness(TacSimTradeAndShipState trade, out QuestSailingPreflightReadiness readiness)
-        {
-            readiness = default;
-            if (trade == null) return false;
-            string curVenue = !string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.AboardDockedPortHint;
-            if (!TryGetActiveDestinationPort(out var dest) && !TryGetNextGuidedOfferDestination(curVenue, out dest)) return false;
-
-            bool cargoRequired = false;
-            bool cargoNeedsBuy = false;
-            string cargoLabel = string.Empty;
-            int cargoQty = 0;
-            int cargoTarget = 0;
-            QuestTradeNeed need = default;
-            if (TryGetActiveTradeNeed(out need) &&
-                !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
-                !need.IsBoughtElsewhere(trade))
-            {
-                cargoRequired = true;
-                cargoNeedsBuy = need.WantsBuy;
-                cargoLabel = need.CommoditySlug.Replace('_', ' ');
-                cargoTarget = Mathf.Max(1, need.TargetQuantity);
-                cargoQty = need.Aboard(trade);
-            }
-
-            readiness = new QuestSailingPreflightReadiness(
-                trade.Passages.To(dest.PortId),
-                trade.TankTonnes,
-                trade.StoresCrewDays,
-                cargoRequired,
-                cargoLabel,
-                cargoQty,
-                cargoTarget,
-                cargoNeedsBuy);
-            return true;
-        }
 
         public bool NeedsOriginPortProcurement(TacSimTradeAndShipState trade)
         {
@@ -2542,7 +2447,9 @@ namespace TacSim.UI
             // She may be bound for another port than this card is about, so the card names only hers.
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             string rig = trade.RigWarning(destPortId);
-            var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {QuestSailingPreflightReadiness.MissingWords(cargo, passage)} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
+            // With cargo missing only what is missing of the fuel and the stores stands beside it.
+            string lacks = passage.Missing.Length > 0 ? $"{cargo} · {passage.Missing}" : cargo;
+            var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {lacks} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
             time ??= passage.Time;
             if (time.Length > 0) parts.Add(time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");

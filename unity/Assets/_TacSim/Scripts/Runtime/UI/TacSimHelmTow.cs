@@ -11,7 +11,7 @@ namespace TacSim.UI
     internal sealed class TacSimHelmTow
     {
         internal const string LetGoId = "helm:let-go", TowId = "helm:tow", LetGoLine = "+helm/tow release", TowLine = "+helm/tow";
-        internal const string AlsoClaims = "Also files your salvage claim if somebody holds its title.";
+        internal const string AlsoClaims = "If somebody else holds its title, this also files your salvage claim, unless you tow it for a retrieval job.";
         /// <summary>So long the collar holds without a line (`SALVAGE_HOLD_TIMEOUT_WALL_S` of the server).</summary>
         internal const float HoldsFor = 60f;
 

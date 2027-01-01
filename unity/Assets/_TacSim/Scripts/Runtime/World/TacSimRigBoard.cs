@@ -171,7 +171,10 @@ namespace TacSim.World
         public IEnumerable<Rig> Rigs => _rigs.Values;
         public bool NoneAboard => IsKnown && _rigs.Count == 0;
         /// <summary>The one to bring home: the lowest that can drive, else the lowest that is held or parked. Null while each is in the bay.</summary>
-        public Rig ToRecover => Rigs.FirstOrDefault(rig => rig.State == "out") ?? Rigs.FirstOrDefault(rig => !rig.InBay);
+        public Rig ToRecover => First(Rigs);
+        /// <summary>The same of those that are not at work.</summary>
+        internal Rig IdleOutside => First(Rigs.Where(rig => !rig.AtWork));
+        private static Rig First(IEnumerable<Rig> rigs) => rigs.FirstOrDefault(rig => rig.State == "out") ?? rigs.FirstOrDefault(rig => !rig.InBay);
 
         /// <summary>
         /// The rigs of a room frame, or null when the frame does not say, and the ship of that room, or nothing ashore. A crew

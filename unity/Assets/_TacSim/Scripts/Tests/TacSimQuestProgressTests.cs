@@ -241,8 +241,9 @@ namespace TacSim.Tests
             Assert.IsTrue(Journal.TryGetStowageAwareSuggestedCommand(quest, out string label, out string command));
             Assert.AreEqual("Plan Stickney Yards", label);
             StringAssert.StartsWith("+ship/plan stickney", command);
-            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var departure));
-            Assert.IsTrue(departure.Stocked, "nothing is to be loaded for the way there");
+            Assert.IsTrue(Journal.TryGetQuestPreflightReadinessSummary(quest, out string departure, out bool stocked));
+            Assert.IsTrue(stocked, "nothing is to be loaded for the way there");
+            StringAssert.DoesNotContain("CARGO MISSING", departure);
 
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
             Assert.IsTrue(Bar.Contains("[Q] Sailing plan"), string.Join("|", Bar));

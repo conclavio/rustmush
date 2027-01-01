@@ -140,10 +140,11 @@ namespace TacSim.UI
         }
 
         /// <summary>Takes the rig in that stands on the ground, or null without one.</summary>
-        internal static TacSimAct RigOf(TacSimHudController hud, string window)
+        internal static TacSimAct RigOf(TacSimHudController hud, string window) => TacSimRecoverRig.Slot is { } slot ? RigOf(hud, window, slot) : null;
+
+        internal static TacSimAct RigOf(TacSimHudController hud, string window, int slot)
         {
-            if (!(TacSimRecoverRig.Slot is { } slot)) return null;
-            string order = TacSimRecoverRig.Command, busy = hud?.RigProgress == null ? null : hud.RigProgress.WhyNot(order);
+            string order = TacSimRecoverRig.For(slot), busy = hud?.RigProgress == null ? null : hud.RigProgress.WhyNot(order);
             return new TacSimAct { Id = window + Rig, Label = $"Recover rig {slot}", Command = string.IsNullOrEmpty(busy) ? order : null, Reason = string.IsNullOrEmpty(busy) ? null : busy };
         }
     }

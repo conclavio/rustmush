@@ -107,6 +107,12 @@ namespace TacSim.Tests
                 var passage = stage.Server.Frames[PortFeedStore.PassageFeed]["passage"];
                 (passage["can_depart"], passage["depart_blocked_text"]) = (JsonNode.FromBool(blocked == null), blocked == null ? JsonNode.Null : JsonNode.FromString(blocked));
                 WithoutAPlan(stage);
+                // What stops the ship has the locker empty, so the figures have to say that too.
+                if (blocked != null)
+                {
+                    Tank(stage, 71, 0);
+                    (passage["stores_crew_days"], passage["stores_short_crew_days"]) = (JsonNode.FromLong(0), passage["stores_needed_crew_days"].Clone());
+                }
                 stage.Server.Frames["tacsim.quests"] = quest == null ? QuestFrames.Frame() : QuestFrames.Frame(new[] { quest }, null, QuestFrames.TourUpTo(3), "#201");
             },
             Go = Ways(stage =>

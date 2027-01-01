@@ -46,7 +46,12 @@ namespace TacSim.Tests
         [TestCase("bubble", "under_way", "Old")]
         [TestCase("cluster", "docked", "Old")]
         [TestCase("free_flight", "free_flight", "Old")]
-        [TestCase("old", "docked", "Old")]
+        // A frame without a mode is from an older server. The older helm has no acts for a ship that lies somewhere, so that one stands in flight alone.
+        [TestCase("old", "docked", "Berth")]
+        [TestCase("old", "settled", "Pad")]
+        [TestCase("old", "under_way", "Old")]
+        [TestCase("old", "free_flight", "Old")]
+        [TestCase("old", "", "Old")]
         [TestCase("adrift", "elsewhere", "Stopped")]
         [TestCase("off", "elsewhere", "Stopped")]
         [TestCase("passage", "under_way", "Voyage")]
@@ -117,15 +122,6 @@ namespace TacSim.Tests
             _space.ApplyCockpitFeed(JsonNode.Parse(@"{""mode"":""passage"",""hull_pct"":0,""disabled"":true}"));
             Assert.IsTrue(_space.IsHullWrecked);
             Assert.AreEqual((TacSimHelmBoard.Voyage, false), (Now().Board, Now().IsWreck));
-        }
-
-        [TestCase(@"{""seat"":""ew"",""assigned"":true}", true)]
-        [TestCase(@"{""seat"":""none"",""assigned"":false}", false)]
-        [TestCase("null", false)]
-        public void TheStation(string bridge, bool has)
-        {
-            _space.ApplyCockpitFeed(JsonNode.Parse($@"{{""mode"":""docked"",""bridge"":{bridge}}}"));
-            Assert.AreEqual(has, Now().HasStation);
         }
 
         // ---- The two feeds do not come at once -----------------------------------------------------------------------

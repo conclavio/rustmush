@@ -148,6 +148,48 @@ namespace TacSim.Tests
             Assert.AreEqual(1, _rig.Sent.Count, "it is on its way");
         }
 
+        /// <summary>In the clean view the bar and its list are off the screen. The question stands over the scene there, and nothing waits unseen.</summary>
+        [Test]
+        public void InTheCleanView_TheFirstUAsksOverTheScene_AndTheListStaysClosed()
+        {
+            _rig.Sails();
+            var out_ = new System.Collections.Generic.List<string>();
+            _rig.Game.OnCommandDispatched += out_.Add;
+            Hud.ApplyHudDensityPreset(TacSimHudDensityPreset.Cinematic);
+            _rig.Frame();
+            Assert.IsTrue(Hud.PressBridgeKey(KeyCode.U));
+            CollectionAssert.IsEmpty(out_);
+            string question = $"Press again to send: {Deed} (+helm/decouple)";
+            CollectionAssert.Contains(Hud.GetComponentsInChildren<Text>().Select(text => text.text).ToList(), question, "it can be read on the screen");
+            _rig.AMoment();
+            Assert.IsTrue(Hud.PressBridgeKey(KeyCode.U));
+            CollectionAssert.AreEqual(new[] { "+helm/decouple" }, out_);
+            Hud.ApplyHudDensityPreset(TacSimHudDensityPreset.Standard);
+            _rig.Frame();
+            Assert.IsFalse(Ops.IsOpen, "it does not stand open by itself after the clean view");
+            Assert.IsFalse(Ops.Panel.gameObject.activeInHierarchy);
+        }
+
+        /// <summary>A press that waits in the list does not count in the clean view, where its sentence is gone.</summary>
+        [Test]
+        public void APressThatWaits_DoesNotOutliveTheListInTheCleanView()
+        {
+            _rig.Sails();
+            var out_ = new System.Collections.Generic.List<string>();
+            _rig.Game.OnCommandDispatched += out_.Add;
+            Hud.PressBridgeKey(KeyCode.U);
+            Hud.ApplyHudDensityPreset(TacSimHudDensityPreset.Cinematic);
+            _rig.Frame();
+            Hud.PressBridgeKey(KeyCode.U);
+            CollectionAssert.IsEmpty(out_);
+            // Back in the normal view the list asks anew as well.
+            Hud.ApplyHudDensityPreset(TacSimHudDensityPreset.Standard);
+            _rig.Frame();
+            Hud.PressBridgeKey(KeyCode.U);
+            CollectionAssert.IsEmpty(out_);
+            Assert.AreEqual($"COURSE\nPress again to send: {Deed}\nConfirm", FootOf());
+        }
+
         [Test]
         public void TheButton_KeepsItsPlaceAndWidth_WhileItsSentenceStandsOverIt()
         {

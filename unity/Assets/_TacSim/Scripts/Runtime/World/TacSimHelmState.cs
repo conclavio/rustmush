@@ -25,8 +25,6 @@ namespace TacSim.World
         internal readonly TacSimHelmBoard Board;
         /// <summary>The ship is a wreck that no passage takes on. A ship without hull on a passage is none.</summary>
         internal readonly bool IsWreck;
-        /// <summary>The player has a station of the bridge.</summary>
-        internal readonly bool HasStation;
         /// <summary>When the two began to say different things, or null.</summary>
         private readonly float? _doubtSince;
 
@@ -36,7 +34,6 @@ namespace TacSim.World
         {
             Board = board;
             IsWreck = space != null && space.FlightMode == "adrift";
-            HasStation = space != null && space.ActiveBridgeSeat.Length > 0 && space.ActiveBridgeSeat != "none";
             _doubtSince = doubtSince;
         }
 
@@ -49,11 +46,12 @@ namespace TacSim.World
         {
             if (stage != TacSimActiveStage.ShipHelmSeated) return new TacSimHelmState(TacSimHelmBoard.None, space, null);
             string mode = space == null ? string.Empty : space.FlightMode;
-            // An older server sends a frame without a mode. A refusal, and the answer for a ship that stopped at no port, are no frame.
-            bool isOld = space != null && (space.IsDockingActive || mode.Length == 0 && space.HasOrderFrame) || mode is "bubble" or "cluster" or "free_flight";
+            var (flies, lies) = (OfTheCockpit(mode), OfTheTrade(trade));
+            // An older server sends a frame without a mode, and only the older helm has all acts of a flight for it. At a berth and on a pad it has
+            // none of them any more, so there the other feed decides. A refusal, and the answer for a ship that stopped at no port, are no frame.
+            bool isOld = space != null && (space.IsDockingActive || mode.Length == 0 && space.HasOrderFrame && lies != Place.Berth) || mode is "bubble" or "cluster" or "free_flight";
             if (isOld) return new TacSimHelmState(TacSimHelmBoard.Old, space, null);
 
-            var (flies, lies) = (OfTheCockpit(mode), OfTheTrade(trade));
             bool differs = flies != Place.NotSaid && lies != Place.NotSaid && flies != lies;
             float? since = differs ? before._doubtSince ?? now : null;
             if (differs && before.Board != TacSimHelmBoard.None && now - since.Value < LongestDoubt) return new TacSimHelmState(before.Board, space, since);

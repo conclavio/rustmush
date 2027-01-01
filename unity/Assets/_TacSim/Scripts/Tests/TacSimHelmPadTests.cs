@@ -63,7 +63,8 @@ namespace TacSim.Tests
         public void WithoutARig_AndWhileNobodyHasSaid()
         {
             using var rig = OnThePad();
-            StringAssert.Contains(TacSimPadRule.NoRigLine, rig.Says);
+            StringAssert.Contains($"Ahuna Flank\nYou are on the pad at Ahuna Flank. The crew stays aboard.\n{TacSimPadRule.NoRigLine}", rig.Says);
+            StringAssert.DoesNotContain("Work the rig", rig.Says, "there is none to work");
             rig.Hud.QuestJournal.ObserveRoomRigs(null, "#200");
             rig.Draw();
             StringAssert.DoesNotContain("rig aboard", rig.Says);
@@ -118,7 +119,7 @@ namespace TacSim.Tests
             Assert.AreEqual((label, TacSimKitKind.Quest, 1), (rig.Act(id).Label, rig.Act(id).Kind, rig.QuestMarks), rig.Says);
             Assert.GreaterOrEqual(rig.Act(id).Root.sizeDelta.x, 220f);
             // Of two ways to bring it in only the one of the quest stands there.
-            Assert.IsNull(rig.Act("helm:rig"));
+            Assert.IsNull(rig.Act(TacSimHelmPad.RecoverId(1)));
             rig.Press(id);
             CollectionAssert.AreEqual(new[] { command }, rig.Sent);
             Assert.AreEqual("Sent", rig.Act(id).Says);
@@ -186,11 +187,11 @@ namespace TacSim.Tests
             rig.Blocked($"{first}\n{second}");
             rig.Hud.PickTripTo("ceres");
             rig.Draw();
-            Assert.AreEqual(("Recover rig 2", TacSimKitKind.Normal, 0), (rig.Act("helm:rig").Label, rig.Act("helm:rig").Kind, rig.QuestMarks));
+            Assert.AreEqual(("Recover rig 2", TacSimKitKind.Normal, 0), (rig.Act(TacSimHelmPad.RecoverId(2)).Label, rig.Act(TacSimHelmPad.RecoverId(2)).Kind, rig.QuestMarks));
             StringAssert.EndsWith($"Recover rig 2\nDepart for Ceres Freeport\n{first}\n{second}", rig.Says);
-            rig.Press("helm:rig");
+            rig.Press(TacSimHelmPad.RecoverId(2));
             CollectionAssert.AreEqual(new[] { "+tv/2 recover go" }, rig.Sent);
-            Assert.AreEqual("Sent", rig.Act("helm:rig").Says);
+            Assert.AreEqual("Sent", rig.Act(TacSimHelmPad.RecoverId(2)).Says);
             rig.KeepsTheRules(first, second);
         }
 
@@ -199,10 +200,44 @@ namespace TacSim.Tests
         public void ARigOutsideThatWorks_HasNoButton()
         {
             using var rig = OnThePad((1, "out"));
-            Assert.IsNotNull(rig.Act("helm:rig"));
+            Assert.IsNotNull(rig.Act(TacSimHelmPad.RecoverId(1)));
             rig.Status(1, "out", @"{""kind"":""drive"",""started_ic"":1000,""due_ic"":3400}");
             rig.Hud.FollowHelm();
-            Assert.IsNull(rig.Act("helm:rig"));
+            Assert.IsNull(rig.Act(TacSimHelmPad.RecoverId(1)));
+        }
+
+        /// <summary>The first one works for the quest, and the ship cannot lift without the second one either.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OfTwoRigsOutside_TheIdleOneHasTheButton(bool isPicked)
+        {
+            using var rig = OnThePad((1, "out"), (2, "out"));
+            rig.Quests(Mines(2));
+            if (isPicked) rig.Hud.PickTripTo("ceres");
+            rig.Status(1, "out", @"{""kind"":""drive"",""started_ic"":1000,""due_ic"":3400}");
+            rig.Draw();
+            Assert.IsNull(rig.Act(TacSimHelmPad.RecoverId(1)));
+            Assert.AreEqual("Recover rig 2", rig.Act(TacSimHelmPad.RecoverId(2)).Label);
+            rig.Press(TacSimHelmPad.RecoverId(2));
+            CollectionAssert.AreEqual(new[] { "+tv/2 recover go" }, rig.Sent);
+            rig.Status(2, "out", @"{""kind"":""drive"",""started_ic"":1000,""due_ic"":3400}");
+            rig.Draw();
+            Assert.IsNull(rig.Act(TacSimHelmPad.RecoverId(2)), "both are at work now");
+        }
+
+        /// <summary>The second one is not taken for sent, and it does not take a press that was meant for the first.</summary>
+        [Test]
+        public void OfTwoIdleRigs_EachIsBroughtInByItsOwnPress()
+        {
+            using var rig = OnThePad((1, "out"), (2, "out"));
+            rig.Press(TacSimHelmPad.RecoverId(1));
+            rig.Status(1, "out", @"{""kind"":""drive"",""started_ic"":1000,""due_ic"":3400}");
+            rig.Hud.FollowHelm();
+            Assert.AreEqual("Recover rig 2", rig.Act(TacSimHelmPad.RecoverId(2)).Says);
+            rig.Act(TacSimHelmPad.RecoverId(2)).Button.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+tv/1 recover go" }, rig.Sent, "the hand was still on the first one");
+            rig.Press(TacSimHelmPad.RecoverId(2));
+            CollectionAssert.AreEqual(new[] { "+tv/1 recover go", "+tv/2 recover go" }, rig.Sent);
         }
     }
 }

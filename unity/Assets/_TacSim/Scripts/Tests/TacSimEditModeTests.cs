@@ -20671,13 +20671,10 @@ namespace TacSim.Tests
                     }
                 }")));
 
-                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pf));
-                Assert.IsTrue(pf.CargoRequired);
-                Assert.IsFalse(pf.CargoNeedsBuy);
-                Assert.IsFalse(pf.CargoOk);
-                Assert.IsFalse(pf.Stocked);
-
                 var tracked = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(tracked, out string lacks, out bool isStocked));
+                StringAssert.StartsWith("[CARGO MISSING]", lacks);
+                Assert.IsFalse(isStocked);
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out string sugLbl, out string sugCmd));
                 Assert.AreEqual("+tv/1 recover go", sugCmd);
                 StringAssert.Contains("Recover Rig", sugLbl);
@@ -20702,9 +20699,9 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pfReady));
-                Assert.IsTrue(pfReady.CargoOk);
-                Assert.IsTrue(pfReady.Stocked);
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(hud.QuestJournal.GetTrackedActiveQuest(), out string ready, out bool isReady));
+                StringAssert.DoesNotContain("CARGO MISSING", ready);
+                Assert.IsTrue(isReady);
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out _, out string readyCmd));
                 Assert.AreEqual("+ship/plan stickney", readyCmd);
                 hud.OpenTradeAndSailingModal("Sailing", true);

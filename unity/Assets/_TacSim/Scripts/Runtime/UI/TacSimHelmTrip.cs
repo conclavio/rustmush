@@ -15,11 +15,17 @@ namespace TacSim.UI
         /// <summary>What the trip takes, as it is picked on the page Departure, or as the filed order has it. Never null: without figures it says why.</summary>
         internal TacSimPassage Passage;
 
+        /// <summary>
+        /// `port.trade` has the ship on its way or at no port, while the cockpit says already that it lies somewhere. Until the two agree nobody knows
+        /// the berth, and a trip from there could be to the port that was just reached.
+        /// </summary>
+        internal static bool IsBerthOpen(TacSimTradeAndShipState trade) => trade != null && (!trade.AtBerth || trade.IsVoyageUnderWay);
+
         /// <summary>The port of the trip and who named it, or null without one. It asks the server for nothing.</summary>
         internal static (string Venue, From Source)? VenueOf(TacSimHudController hud)
         {
             var trade = hud.Trade;
-            if (trade == null) return null;
+            if (trade == null || IsBerthOpen(trade)) return null;
             if (!string.IsNullOrEmpty(trade.PickedTrip) && trade.PickedTrip != trade.PlanningPort) return (trade.PickedTrip, From.Picked);
             // A plan that was filed elsewhere can begin with the way to this berth, and that is no trip from here.
             return DepartureOf(hud) is { } filed && filed.To != trade.PlanningPort ? (filed.To, From.Plan) : ((string, From)?)null;

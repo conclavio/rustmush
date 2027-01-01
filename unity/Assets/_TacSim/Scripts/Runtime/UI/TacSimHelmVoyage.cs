@@ -16,7 +16,7 @@ namespace TacSim.UI
     internal sealed class TacSimHelmVoyage : ITacSimHelmPage
     {
         internal const string ArrivesIn = "Arrives in", DriveIsOff = "The drive is off until the brake. The ship brakes and arrives by itself, also while you are logged off.";
-        internal const string LetsGo = "The berth lets go", Stays = "No act here moves the ship. The plan stays filed.", NoPlace = "Place of the ship: unknown";
+        internal const string LetsGo = "The berth lets go", LiftsOff = "The ship lifts off the pad", Stays = TacSimHelmStopped.NoAct + " The plan stays filed.", NoPlace = "Place of the ship: unknown";
         private const float DriveLine = 20f, OverBar = 12f, BesideFigure = 14f, BesideLabel = 6f;
 
         private readonly TacSimHudController _hud;
@@ -101,15 +101,18 @@ namespace TacSim.UI
         private static string RouteOf(string from, string to, string without) =>
             string.IsNullOrEmpty(to) ? without : string.IsNullOrEmpty(from) ? $"To {to}" : $"{from} to {to}";
 
-        private void Timed(string kicker, string title, long? left) =>
-            _pen.Head(kicker, title, ArrivesIn, TacSimHelmWords.TimeLeft(left), TacSimHelmWords.UnderTime(left, TacSimOwnTime.Now), isFigure: true);
+        private void Timed(string kicker, string title, long? left, string gameDays = null) =>
+            _pen.Head(kicker, title, ArrivesIn, TacSimHelmWords.TimeLeft(left, gameDays), TacSimHelmWords.UnderTime(left, TacSimOwnTime.Now, gameDays), isFigure: true);
+
+        /// <summary>It leaves a landing pad, which has no berth.</summary>
+        private bool IsOnPad => _hud.Trade?.BerthState == "settled";
 
         private bool UnderWay()
         {
             var (trade, space) = (_hud.Trade, _space());
             long? left = Left;
             string leg = trade != null && trade.VoyageTotalLegs > 1 && trade.VoyageLeg > 0 ? $" · leg {trade.VoyageLeg} of {trade.VoyageTotalLegs}" : string.Empty;
-            Timed("Under way" + leg, RouteOf(trade?.VoyageOrigin, trade?.VoyageDestination, "Under way"), left);
+            Timed("Under way" + leg, RouteOf(trade?.VoyageOrigin, trade?.VoyageDestination, "Under way"), left, TacSimHelmWords.GameDays(trade));
 
             var flight = trade?.VoyageFlight;
             float? progress = ProgressOf(trade, left);
@@ -164,7 +167,7 @@ namespace TacSim.UI
             {
                 _pendingUntil = Time.unscaledTime + secs;
                 Timed("Cleared to leave", RouteOf(trade?.ShipPortName, to, "Cleared to leave"), (long)secs);
-                _pen.Say(LetsGo, face: TacSimFace.Strong, size: 14);
+                _pen.Say(IsOnPad ? LiftsOff : LetsGo, face: TacSimFace.Strong, size: 14);
                 // The drive burns for as long as it brakes. That is all that the server sends of it before the ship leaves, and only for one leg.
                 bool isKnown = pending.Legs == 1 && pending.CoastIcSecs is { } rest && rest >= 0L && rest < whole && row["voyage"]["pending"]["plan"].Str("law") == "flip";
                 float burn = isKnown ? (whole - pending.CoastIcSecs.Value) / 2f / whole : 0f;
@@ -181,12 +184,13 @@ namespace TacSim.UI
         private void Held()
         {
             var trade = _hud.Trade;
-            string at = string.IsNullOrEmpty(trade?.ShipPortName) ? "Held at the berth" : $"Held at {trade.ShipPortName}";
+            string at = string.IsNullOrEmpty(trade?.ShipPortName) ? IsOnPad ? "Held on the pad" : "Held at the berth" : $"Held at {trade.ShipPortName}";
             _pen.Head("Held", string.IsNullOrEmpty(trade?.VoyageDestination) ? at : $"{at}, cleared for {trade.VoyageDestination}");
             _pen.Space(4f);
             _pen.Line(NowOf(_hud)?.HeldText, TacSimKitLine.Tone.Reason);
             _pen.Space();
-            _pen.Say(Stays, TacSimPalette.TextMuted, size: 12);
+            // A clearance needs no plan. The plan is that of the ship that the player commands, and the player can sit in another one.
+            _pen.Say(RowOf(_hud) != null && _hud.SailingPlan.Steps.Count > 0 ? Stays : TacSimHelmStopped.NoAct, TacSimPalette.TextMuted, size: 12);
         }
     }
 }

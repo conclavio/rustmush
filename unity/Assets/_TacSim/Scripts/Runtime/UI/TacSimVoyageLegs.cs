@@ -81,9 +81,7 @@ namespace TacSim.UI
         internal string ToName;
         /// <summary>In seconds of the game: the whole way, and how long the drive is off on it.</summary>
         internal long? TotalIcSecs, CoastIcSecs;
-        internal int? Legs, ThrottlePermille;
-        /// <summary>When it leaves its berth, by the calendar of the game.</summary>
-        internal long? DepartIc;
+        internal int? Legs;
         /// <summary>The real seconds until it arrives: until it leaves, and then the whole way.</summary>
         internal double? SecondsLeft;
 
@@ -97,7 +95,7 @@ namespace TacSim.UI
             var plan = pending["plan"];
             long? Long(string key) => plan[key].IsNumber ? plan.Long(key) : (long?)null;
             int? Whole(string key) => plan[key].IsNumber ? plan.Int(key) : (int?)null;
-            var it = new TacSimPassagePending { ToName = pending["to"].Str("port_name"), TotalIcSecs = Long("total_ic_secs"), CoastIcSecs = Long("coast_ic_secs"), Legs = Whole("leg_count"), ThrottlePermille = Whole("throttle_permille"), DepartIc = Long("depart_ic") };
+            var it = new TacSimPassagePending { ToName = pending["to"].Str("port_name"), TotalIcSecs = Long("total_ic_secs"), CoastIcSecs = Long("coast_ic_secs"), Legs = Whole("leg_count") };
             if (it.TotalIcSecs is { } whole && TacSimTravelFeeds.SecondsTo(plan["depart_ic"], frame["now_ic"], TacSimIcRate.Now, passed) is { } leaves)
                 // A clearance goes out with the next tick of the server, and its hour can have passed by then.
                 it.SecondsLeft = Math.Max(0.0, leaves) + whole / TacSimIcRate.Now;

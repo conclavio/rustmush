@@ -49,9 +49,10 @@ namespace TacSim.UI
         /// <summary>It has closed, or has let go of the presses that it still took for a moment.</summary>
         internal event Action OnLeft;
 
-        /// <summary>Opens it where it stands.</summary>
+        /// <summary>Opens it where it stands. Under a part that is off it stays closed, or it would stand there by itself once that comes back.</summary>
         internal void Open()
         {
+            if (!_parent.gameObject.activeInHierarchy) return;
             _isOpen = true;
             TacSimKitWords.Switch(Panel, true);
             TacSimKitWords.Switch(Root, true);

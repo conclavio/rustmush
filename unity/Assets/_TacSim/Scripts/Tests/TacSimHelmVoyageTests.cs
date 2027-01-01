@@ -132,7 +132,7 @@ namespace TacSim.Tests
             {
                 if (gone == "origin" || gone == "destination") Voyage(stage)[gone] = JsonNode.Null;
                 else if (gone == "drive") Voyage(stage)["phases"] = JsonNode.Null;
-                else if (gone == "hour") Voyage(stage)["eta_real_seconds"] = JsonNode.Null;
+                else if (gone == "hour") Voyage(stage)["eta_real_seconds"] = Voyage(stage)["eta_ic_days"] = JsonNode.Null;
                 else stage.Server.Frames["space.cockpit"] = ScreenPictures.Cockpit("passage", 0, 0);
             });
             CollectionAssert.Contains(whole, says);
@@ -143,6 +143,15 @@ namespace TacSim.Tests
             if (gone == "hour") CollectionAssert.Contains(less, TacSimHelmWords.UnknownTime);
             CollectionAssert.IsSubsetOf(whole.Except(with).Where(line => line != says), less);
         }
+
+        /// <summary>The clock of the game stands, so the server sends the game days and no real time. Header and panel say the same.</summary>
+        [Test]
+        public void WhileTheClockOfTheGameStands_TheGameDaysStandThere_InThePanelAsInTheHeader() => With("helm-voyage", stage =>
+        {
+            CollectionAssert.AreEqual(new[] { "Arrives in", "3.2 game days", TacSimHelmWords.UnknownHour }, Lines(stage).Skip(2).Take(3));
+            Assert.AreEqual("arrives in 3.2 game days", TacSimHelmWords.ArrivalOf(stage.Hud.Trade, TacSim.Time.unscaledTime), "the header");
+            StringAssert.DoesNotContain("arrival time unknown", stage.Words);
+        }, stage => (Voyage(stage)["eta_real_seconds"], Voyage(stage)["eta_ic_days"]) = (JsonNode.Null, JsonNode.FromString("3.2")));
 
         [Test]
         public void NothingIsKnown_AndNoFigureIsMadeUp() => With("helm-voyage-untold", stage =>
@@ -368,6 +377,33 @@ namespace TacSim.Tests
                 "Held", "Held at Ceres Freeport, cleared for Stickney Yards", "The Salt Moth's clearance for Stickney Yards is held: the passage cannot begin yet. Staff have been told.", TacSimHelmVoyage.Stays,
             }, Lines(stage));
             CollectionAssert.IsEmpty(stage.Hud.Helm.Into.GetComponentsInChildren<Button>());
+        });
+
+        /// <summary>The clearance of `Depart` is no order of a plan, and the server holds it all the same. The plan of another ship is none of this one.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HeldWithoutAPlanOfThisShip_NoPlanIsNamed(bool isOfAnotherShip) => With("helm-held", stage =>
+        {
+            Assert.AreEqual(isOfAnotherShip, stage.Hud.SailingPlan.Steps.Count > 0);
+            Assert.AreEqual(TacSimHelmStopped.NoAct, Lines(stage).Last());
+            StringAssert.DoesNotContain("plan", stage.Hud.Helm.Words.ToLowerInvariant());
+        }, stage =>
+        {
+            if (isOfAnotherShip) Hull(stage)["hull_id"] = JsonNode.FromString("#449");
+            else Hull(stage)["orders_plan"] = JsonNode.Null;
+        });
+
+        /// <summary>At a landing site there is no berth, and every flight home from one begins here.</summary>
+        [TestCase("helm-cleared", TacSimHelmVoyage.LiftsOff)]
+        [TestCase("helm-held", "Held on the pad, cleared for Stickney Yards")]
+        public void FromAPad_NoBerthIsNamed(string id, string says) => With(id, stage =>
+        {
+            CollectionAssert.Contains(Lines(stage), says);
+            StringAssert.DoesNotContain("berth", stage.Hud.Helm.Words.ToLowerInvariant());
+        }, stage =>
+        {
+            stage.Server.Frames["port.trade"]["ship"]["berth_state"] = JsonNode.FromString("settled");
+            if (id == "helm-held") stage.Server.Frames["port.trade"]["ship"]["port_name"] = JsonNode.Null;
         });
 
         [Test]

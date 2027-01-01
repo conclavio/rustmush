@@ -44,6 +44,15 @@ namespace TacSim.Tests
         [TestCase(-205_200L, "was due about 13:12 (20:12 UTC) 2 days ago")]
         public void TheHourUnderIt(object seconds, string says) => Assert.AreEqual(says, TacSimHelmWords.UnderTime(seconds == null ? (long?)null : Convert.ToInt64(seconds), Now));
 
+        /// <summary>While the clock of the game stands nobody can say a real hour, and the server still tells the game days.</summary>
+        [Test]
+        public void WithoutARealTime_TheGameDaysStandThere()
+        {
+            const string days = "3.2 game days";
+            Assert.AreEqual((days, "hour of arrival unknown", "arrives in 3.2 game days"), (TacSimHelmWords.TimeLeft(null, days), TacSimHelmWords.UnderTime(null, Now, days), TacSimHelmWords.Arrives(null, days)));
+            Assert.AreEqual(("8:12", "arrives in 8:12", "due now"), (TacSimHelmWords.TimeLeft(492L, days), TacSimHelmWords.Arrives(492L, days), TacSimHelmWords.Arrives(0L, days)));
+        }
+
         [TestCase(0f, "")]
         [TestCase(0.4f, "")]
         [TestCase(1f, "1 m/s")]

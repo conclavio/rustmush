@@ -241,8 +241,8 @@ namespace TacSim.Tests
             ShipAt("ceres");
             HasQuests(fittings, completed: string.Join(",", new[] { "01_coop_enroll", "05_refit_prospector", "08_preflight", "06_surface_mining", "07_sell_mined_ore", "02_provisions_fuel", "03_metals_delivery" }
                 .Select(step => Done($"tacsim.quests.guided_onboarding/quest.guide_{step}"))));
-            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var readiness));
-            Assert.IsFalse(readiness.CargoRequired);
+            Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
+            foreach (string word in new[] { "fittings", "aboard", "buy" }) StringAssert.DoesNotContain(word, Hud.SailingQuestBannerText.ToLowerInvariant());
 
             // Until the player picks that quest.
             Journal.CycleTrackedQuest();

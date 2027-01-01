@@ -504,7 +504,8 @@ ships. The form at the right makes a purchase, a sale, a wait for the rigs or a 
 `TacSimHelmState` says from `space.cockpit` and `port.trade` which helm stands while the player sits at the controls, and every part asks it, so that there is
 never more than one. **The quiet helm** stands at a berth, on a pad, on a passage and for a ship that has stopped. In an encounter, a belt, free flight and while the ship
 docks by hand the older one stands, with its radar, its frames and its rows of buttons. When the two feeds contradict each other, the board before stays for
-three seconds at most, and then the cockpit counts.
+three seconds at most, and then the cockpit counts. While `port.trade` still has the ship on its way after that, the berth has no trip, and it says that the port
+has not said yet where the ship lies. A frame of an older server has no `mode`: in flight the older helm stands then, and at a berth or on a pad the quiet one.
 
 **Around the panel:**
 - **The header** says over the name of the ship where it is (`docked at Ceres Freeport`, `under way for Stickney Yards · leg 1 of 2`), and under it when it arrives.
@@ -514,17 +515,18 @@ three seconds at most, and then the cockpit counts.
   or ends. The mouse and the letters work at once.
 - **`Ops`** (`TacSimOpsMenu`) at its end has the emissions (K), the seats, the view of the holotank and, on a passage, `Decouple`. The first U opens the list with it
   waiting, and the second one sends. If the ship could stop at no port, the server's warning takes the place of the sentence, and one more press goes. Esc closes the list first.
+  In the clean view there is no list, and the question stands over the scene.
 - **The card of the quest** shows its steps and leaves the next act to the panel. One act is amber over panel, bar and card.
 
 **The panel** (`TacSimHelmDesk`) stands on the bar and grows upward. It has one page for each board:
 
 | Board | What it says | Its acts |
 |---|---|---|
-| On the pad | Each rig with its work or its place, charge and hopper | The next step of the quest, `Recover rig`, `Depart` |
+| On the pad | Each rig with its work or its place, charge and hopper | The next step of the quest, `Recover rig` for the first one that stands idle outside, `Depart` |
 | At a berth | The next trip, its bars for fuel and provisions, what the filed plan has due | What helps when something is short, `Sail to` for the quest, `Depart` |
-| Arrived | What is aboard, until the player steps ashore or picks a trip | `Cargo and bids` |
+| Arrived | What is aboard, until the player steps ashore, picks a trip, or the filed plan has a departure from here | `Sail to` for the quest, `Cargo and bids` |
 | Cleared, held | When the ship is there, or why the server holds it, in its words | None |
-| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it | `Tow` and `Let go` for a wreck that hangs on the ship |
+| Under way | The time that is left, the hour of arrival, what the drive does, the speed, the legs and the flight with the ship on it. While the clock of the game stands, the game days that are left | `Tow` and `Let go` for a wreck that hangs on the ship |
 | Stopped, a wreck | Why, in the server's words, and the legs that are passed | As under way |
 
 - **The trip is one that the player picked, or the next departure of the filed plan.** The client picks none. `Sail to` and `Fly home` pick it and send nothing.

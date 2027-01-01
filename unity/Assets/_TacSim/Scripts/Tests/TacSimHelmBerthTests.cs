@@ -76,6 +76,27 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitState.Off, rig.Act(Undock).State);
         });
 
+        /// <summary>The cockpit says docked, and the answer of `port.trade` is late. The port that was just reached is no next trip, and nobody reads that its fuel is spent.</summary>
+        [TestCase("under_way", @"{""status"":""under_way"",""destination"":""Stickney Yards"",""eta_real_seconds"":0}")]
+        [TestCase("elsewhere", "null")]
+        public void WhileThePortHasNotSaidWhereTheShipLies_ThereIsNoTrip(string berth, string voyage) => With(rig =>
+        {
+            Picks(rig);
+            (rig.Berth, rig.Voyage) = (berth, voyage);
+            rig.Asked.Clear();
+            rig.Sit();
+            Time.unscaledTime += TacSimHelmState.LongestDoubt + 0.1f;
+            rig.Draw();
+            Assert.AreEqual(TacSimHelmBoard.Berth, rig.Hud.HelmState.Board);
+            Assert.AreEqual("stickney", rig.Trade.PickedTrip, "the pick is still held");
+            StringAssert.EndsWith($"\nDepart\n{TacSimHelmDepart.BerthOpen}", rig.Says);
+            foreach (string word in new[] { "Stickney", "Next trip", "spent", "Under way" }) StringAssert.DoesNotContain(word, rig.Says);
+            Assert.AreEqual(TacSimKitState.Off, rig.Act(Undock).State);
+            (rig.Berth, rig.Voyage) = ("docked", "null");
+            rig.Sit();
+            StringAssert.Contains("Depart for Stickney Yards", rig.Says, "the port agrees");
+        });
+
         // ---- With a trip -------------------------------------------------------------------------------------------------
 
         [Test]

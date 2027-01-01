@@ -26,7 +26,6 @@ namespace TacSim.Surface
         public string Line = string.Empty;
         /// <summary>Null when the server did not say.</summary>
         public int? ChargePct;
-        public bool IsChargeKnown => ChargePct.HasValue;
         /// <summary>`71`, or `?`.</summary>
         public string ChargeWords => ChargePct?.ToString() ?? "?";
         public int HopperLoadedTonnes;
@@ -132,7 +131,6 @@ namespace TacSim.Surface
         public int HopperCapacityTonnes { get; private set; } = 6;
         /// <summary>The charge of the rig that the orders go to, or null while nobody has said it.</summary>
         public int? ChargePct { get; private set; }
-        public bool IsChargeKnown => ChargePct.HasValue;
         /// <summary>`71`, or `?`.</summary>
         public string ChargeWords => ChargePct?.ToString() ?? "?";
         public int HoldUnreservedTonnes { get; private set; } = 86;
