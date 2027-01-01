@@ -305,6 +305,16 @@ namespace TacSim.Space
         public string TowedContactId { get; private set; } = string.Empty;
         /// <summary>The contact in the collar, by its id. `+helm/tow` takes no other (B-30).</summary>
         public string ClampedContactId { get; private set; } = string.Empty;
+        /// <summary>The name of the derelict on the tow line, and of the one in the collar. Empty without one.</summary>
+        internal string TowedName { get; private set; } = string.Empty;
+        internal string ClampedName { get; private set; } = string.Empty;
+        private string _clampedHullId = string.Empty;
+        internal bool HasClamp => _clampedHullId.Length > 0;
+        /// <summary>When the collar took hold, or null when this client did not see it: no frame came before the one that had it already.</summary>
+        internal float? ClampedAt { get; private set; }
+        /// <summary>The speed and the thrust of the last frame, or null when it did not say them. <see cref="ThrottlePermille"/> also holds what the client assumes.</summary>
+        internal float? ToldSpeedMps { get; private set; }
+        internal int? ToldThrustPermille { get; private set; }
         public bool IsTowedContact(string contactId) => TowedContactId.Length > 0 && TowedContactId == contactId;
         /// <summary>The control that puts this contact on the tow line. The row judges the one in the collar.</summary>
         public PortGateButton TowGate(string contactId)
@@ -3987,12 +3997,14 @@ namespace TacSim.Space
             FlightMode = "docked";
             GuidanceMode = string.Empty;
             AutopilotDestination = string.Empty;
-            ClampedContactId = string.Empty;
+            ClampedContactId = ClampedName = _clampedHullId = string.Empty;
+            ClampedAt = null;
         }
 
         /// <summary>Every frame is whole, so what it does not say has ended.</summary>
         public void ApplyBridgeState(JsonNode cockpit)
         {
+            bool wasTold = _orderFrame != null;
             _orderFrame = cockpit;
             HasEmcon = cockpit != null && !string.IsNullOrWhiteSpace(cockpit.Str("emcon", string.Empty));
             (HasHeat, HasHullPct) = (cockpit != null && cockpit["heat_permille"].IsNumber, cockpit != null && cockpit["hull_pct"].IsNumber);
@@ -4013,6 +4025,12 @@ namespace TacSim.Space
             ActiveTowTargetId = HullWord("tow", "hull_id");
             TowedContactId = HullWord("tow", "contact_id");
             ClampedContactId = HullWord("clamp", "contact_id");
+            (TowedName, ClampedName) = (HullWord("tow", "name"), HullWord("clamp", "name"));
+            string clamped = HullWord("clamp", "hull_id");
+            if (clamped != _clampedHullId) ClampedAt = clamped.Length > 0 && wasTold ? Time.unscaledTime : (float?)null;
+            _clampedHullId = clamped;
+            ToldSpeedMps = cockpit != null && cockpit["speed_mps"].IsNumber ? cockpit.Float("speed_mps", 0f) : (float?)null;
+            ToldThrustPermille = cockpit != null && cockpit["thrust_permille"].IsNumber ? cockpit.Int("thrust_permille", 0) : (int?)null;
         }
 
         private void ClearBubbleAndPicketState()
