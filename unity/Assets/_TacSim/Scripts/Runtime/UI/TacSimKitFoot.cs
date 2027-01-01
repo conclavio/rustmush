@@ -18,6 +18,7 @@ namespace TacSim.UI
             public TacSimAct Act;
             public TacSimKitButton Button;
             public float Width;
+            public string Then;
         }
 
         private readonly RectTransform _into;
@@ -44,6 +45,8 @@ namespace TacSim.UI
             _pen = pen ?? new TacSimPagePen(into, font);
         }
 
+        /// <summary>Whether it says why nothing can be sent at all now. False where another part of the page says that already. The buttons are off all the same, and a reason of their own stands.</summary>
+        internal bool SaysWhyNot { get; set; } = true;
         /// <summary>The button of an act in the row, or null.</summary>
         internal TacSimKitButton ButtonOf(string id) => _row.Find(one => one.Button.Id == id)?.Button;
         /// <summary>All that it says, a line each, for one that stands alone.</summary>
@@ -68,7 +71,7 @@ namespace TacSim.UI
                 if (button != null) button.Root.gameObject.SetActive(false);
                 _made[id] = button = new TacSimKitButton(_into, _name + id, _font, _desk, height, ownLine: false, listens: false) { Fills = true };
             }
-            _row.Add(new One { Act = act, Button = button, Width = Mathf.Max(least, button.WidthFor(act)) });
+            _row.Add(new One { Act = act, Button = button, Width = Mathf.Max(least, button.WidthFor(act)), Then = then });
             if (_desk.IsArmed(act)) _then = then;
         }
 
@@ -94,7 +97,7 @@ namespace TacSim.UI
                 row.Button.Show(row.Act, row.Width);
                 _pen.Says.Add(row.Button.Says);
                 if (row.Button.State == TacSimKitState.Armed) _deed = TacSimKitCard.Joined(row.Button.Line, _then);
-                else Why(row.Button.Line);
+                else if (SaysWhyNot || row.Button.Line != _desk.WhyNot) Why(row.Button.Line);
             }
             _linkWide = _link is { } link ? _pen.WidthOf(link.Words, face: TacSimFace.Strong) + 16f : 0f;
             _rows = Rows();
@@ -104,6 +107,19 @@ namespace TacSim.UI
             float buttons = _rows.Sum(row => row.Max(one => one.Button.Height)) + Mathf.Max(0, _rows.Count - 1) * Gap;
             _deedHigh = _deed == null ? 0f : Measure(_deed, _room);
             return (_deed == null ? 0f : _deedHigh + OverButtons) + (buttons > 0f ? buttons + UnderButtons : 0f) + place;
+        }
+
+        /// <summary>
+        /// How much higher it is at most while one of its acts waits for the second press than it is now. Whoever keeps that room free from the start has buttons
+        /// that do not move at the press, and nothing over them that gives way. <see cref="High"/> was asked right before.
+        /// </summary>
+        internal float RoomForDeed()
+        {
+            float most = 0f;
+            foreach (var one in _row)
+                if (one.Act.IsOn && one.Act.Names != null)
+                    most = Mathf.Max(most, Measure(TacSimKitCard.Joined($"Press again{(one.Act.Local == null ? " to send" : string.Empty)}: {one.Act.Names}", one.Then), _room) + OverButtons);
+            return Mathf.Max(0f, most - (_deed == null ? 0f : _deedHigh + OverButtons));
         }
 
         /// <summary>Puts it so far from the upper left corner of what it is in. <see cref="High"/> was asked right before.</summary>

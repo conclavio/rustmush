@@ -42,6 +42,8 @@ namespace TacSim.Tests
         [TestCase("works-orders", "order:175:cancel", "+works/cancel 175", true)]
         [TestCase("trade-refit", "refit:prospector", "+coop/refit prospector", true)]
         [TestCase("trade-bay", "bay:cancel", "+bay/cancel #3", true)]
+        [TestCase("bay-under-way", "bay:cancel", "+bay/cancel #200", true)]
+        [TestCase("trade-bay-workshop", "bay:order", "+bay/order #588=unjam:cannon,replace:machine_gun", true)]
         [TestCase("trade-bay-workshop", "bay:strip:cannon", "+bay/strip #588=cannon", true)]
         [TestCase("trade-bay-workshop", "bay:stow:#411", "+bay/stow #588=#411", false)]
         [TestCase("trade-bay-workshop", "bay:fit:machine_gun lot#0000000000002649", "+bay/fit #588=machine_gun lot#0000000000002649", true)]
@@ -50,10 +52,15 @@ namespace TacSim.Tests
         [TestCase("trade-cores", "core:register", "+enduser/apply go", true)]
         [TestCase("trade-cores", "core:fit:#902:#411", "+core/fit #902=#411 go", true)]
         [TestCase("trade-cores", "core:withdraw:#902", "+core/offer #902=withdraw", true)]
+        [TestCase("cores-two", "core:sell:#77", "+core/sell #77=go", true)]
+        [TestCase("cores-two", "core:accept:#41", "+core/accept #41 price=900000 made=1", true)]
+        [TestCase("cores-offer", "core:offer", "+core/offer #902=Vex price=9500", true)]
         [TestCase("trade-operations", "op:1:activate", "@op/activate op1", true)]
         [TestCase("trade-operations", "op:1:drop", "@op/resolve op1=abort", true)]
         [TestCase("trade-operations", "op:1:ship", "@op/join op1=#449", false)]
         [TestCase("trade-operations", "op:1:out:#6", "@op/withdraw op1=#6", true)]
+        [TestCase("operations-bond", "op:term", "@op/terms op1/bond=43:10000", false)]
+        [TestCase("operations-units", "op:take", "@op/withdraw op1=#88", true)]
         [TestCase("trade-captives", "release:#892", "+ship/release #892", true)]
         public void EachAct_SendsItsCommand(string picture, string id, string command, bool takesTwo) => TacSimTerminalTabsTests.With(picture, stage =>
         {
@@ -71,7 +78,9 @@ namespace TacSim.Tests
         public void OneButtonAtMostIsAmber()
         {
             foreach (string id in new[] { "trade-works", "trade-works-quote", "works-org", "works-orders", "works-orders-goods", "works-strip-two", "works-quest-order", "works-quest-supply", "works-quest-collect", "trade-refit", "refit-cargo",
-                         "trade-bay-workshop", "trade-cores", "trade-operations", "trade-captives" })
+                         "trade-bay", "trade-bay-workshop", "bay-elsewhere", "bay-whole", "bay-under-way", "bay-field", "bay-aboard", "bay-away", "bay-salvaged", "bay-armor", "bay-scrap", "bay-stow",
+                         "trade-cores", "cores-away", "cores-working", "cores-two", "cores-offer",
+                         "trade-operations", "operations-drop", "operations-declare", "operations-bond", "operations-units", "operations-settling", "trade-captives" })
                 TacSimTerminalTabsTests.With(id, stage =>
                 {
                     var amber = Buttons(stage).Where(button => button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way).Select(button => button.Says).ToList();
@@ -183,6 +192,7 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(Asks(TacSimWorksSection.Orders));
             CollectionAssert.AreEqual(new[] { @"campaign {""sections"":[""operations""]}", @"port.finance {""sections"":[""accounts""]}", @"port.fleet {""sections"":[""hulls""]}" }, Asks(TacSimWorksSection.Operations));
             CollectionAssert.AreEqual(new[] { @"port.industry {""sections"":[""bay""]}" }, Asks(TacSimWorksSection.ShipBay));
+            CollectionAssert.AreEqual(new[] { @"port.fleet {""sections"":[""hulls""]}", @"port.industry {""sections"":[""core_shop""]}", @"port.operations {""sections"":[""end_user""]}" }, Asks(TacSimWorksSection.CoreShop));
             CollectionAssert.IsEmpty(stage.Server.Commands.Where(line => line.StartsWith("+works") || line.StartsWith("+bay") || line.StartsWith("@op")));
         }
 
@@ -224,11 +234,11 @@ namespace TacSim.Tests
             stage.Pass(ScreenStage.SettleMs);
             stage.Hud.OpenWorks(picture == "trade-captives" ? TacSimWorksSection.Posture : TacSimWorksSection.Operations);
             stage.Pass(ScreenStage.SettleMs);
-            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.List;
+            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.Parts;
             if (picture == "trade-operations")
             {
                 WorksOrdersStage.Wait(1f);
-                list.Table.OpenOf("op:1").onClick.Invoke();
+                stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
                 stage.Pass(ScreenStage.SettleMs);
             }
             list.Show(id.Replace(":out:", ":unit:"));

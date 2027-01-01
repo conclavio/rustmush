@@ -359,6 +359,279 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+bay/all" }, _sent);
         }
 
+        /// <summary>A foot says what its second press makes of it before the press, with what stands behind the deed, and then no more.</summary>
+        [Test]
+        public void TheRoomForTheDeed_IsKnownBeforeThePress_ForTheLongestOfItsActs()
+        {
+            var desk = new TacSimKitDesk(_sent.Add, () => null);
+            var foot = new TacSimKitFoot((RectTransform)_root.transform, "Foot_", null, desk);
+            bool isOff = false;
+            (float High, float Room) Draw()
+            {
+                foot.Begin();
+                foot.Button(new TacSimAct { Id = "short", Label = "Order", Names = "orders it", Command = "+bay/order 1" });
+                foot.Button(new TacSimAct { Id = "long", Label = "Scrap", Names = "breaks the hull up for good, and nobody can take that back", Command = isOff ? null : "+bay/scrap 1", Reason = "Not now." }, "All that is in the hold goes with the hull.");
+                float high = foot.High(300f);
+                foot.Lay(0f, 0f);
+                return (high, foot.RoomForDeed());
+            }
+            var rest = Draw();
+            Assert.Greater(rest.Room, 0f);
+            foreach (string id in new[] { "short", "long" })
+            {
+                foot.ButtonOf(id).Button.onClick.Invoke();
+                var armed = Draw();
+                Assert.AreEqual(rest.High + rest.Room, armed.High + armed.Room, id);
+                Assert.AreEqual(id == "long", armed.Room == 0f);
+                TacSimSecondPress.DropWaiting();
+                AMoment();
+            }
+            isOff = true;
+            Assert.Less(Draw().Room, rest.Room, "an act that is off is not pressed");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        // ---- A box over the rows of a list ---------------------------------------------------------------------------------
+
+        private const float ListHigh = 200f;
+        private string _whyNot;
+
+        private (TacSimKitList List, TacSimKitDesk Desk, RectTransform Box) ListOf()
+        {
+            _whyNot = null;
+            var desk = new TacSimKitDesk(_sent.Add, () => _whyNot);
+            var box = TacSimKitChoices.Root(_root.transform, "List");
+            var list = new TacSimKitList(box, null, desk, () => { }, new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() }, TacSimKitTable.Low);
+            list.Place(0f, 0f, 300f, ListHigh);
+            return (list, desk, box);
+        }
+
+        private static PortSectionView Answer(string trouble = null) => new PortSectionView(PortSectionState.Data, JsonNode.Parse("[]"), JsonNode.Parse(@"{""now_utc"":27840}"), old: trouble != null, trouble: trouble);
+        private static TacSimKitTableRow Part(int i, bool asks = false) => new TacSimKitTableRow
+        {
+            Key = $"{i}", Cells = new[] { new TacSimKitCell { Words = $"part {i}" } },
+            Acts = new[] { new TacSimAct { Id = $"off:{i}", Label = "Take off", Command = $"+bay/strip 1={i}", Names = asks ? "takes it off" : null } },
+        };
+
+        private static void Draw(TacSimKitList list, float over, int rows = 20, bool asks = false)
+        {
+            list.Over(over, (_, _) => { });
+            list.Draw(Answer(), Enumerable.Range(0, rows).Select(i => Part(i, asks)).ToList(), "No parts.");
+        }
+
+        /// <summary>How far down the button stands in the box of the list, as it is scrolled now.</summary>
+        private float DownOf(TacSimKitList list, string key)
+        {
+            var button = list.Table.ButtonOf(key).Root;
+            float down = -button.anchoredPosition.y - list.Down;
+            foreach (var part in new[] { (RectTransform)button.parent, Part("ListRows"), Part("ListView") }) down -= part.offsetMax.y;
+            return down;
+        }
+
+        /// <summary>The place of a button, which hangs from its upper left corner.</summary>
+        private static Rect PlaceOf(TacSimKitButton button) => new Rect(button.Root.anchoredPosition.x, -button.Root.anchoredPosition.y, button.Root.sizeDelta.x, button.Height);
+
+        [Test]
+        public void ARow_KeepsItsPlaceOnTheScreen_WhileTheBoxOverItGrows()
+        {
+            var (list, _, box) = ListOf();
+            Draw(list, 43f);
+            AMoment();
+            box.GetComponentInChildren<ScrollRect>().content.anchoredPosition += new Vector2(0f, 100f);
+            float was = DownOf(list, "4"), down = list.Down;
+            Draw(list, 86f);
+            Assert.AreEqual((was, down + 43f), (DownOf(list, "4"), list.Down));
+            list.Table.ButtonOf("4").Button.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+bay/strip 1=4" }, _sent, "nothing moved under the mouse");
+            Draw(list, 0f);
+            Assert.AreEqual((was, down - 43f), (DownOf(list, "4"), list.Down));
+        }
+
+        /// <summary>At the very top a higher box shows itself, so the rows give way, and the button of another row can lie under the mouse.</summary>
+        [Test]
+        public void AnAct_UnderABoxThatGrew_IsHeldForAMoment()
+        {
+            var (list, _, box) = ListOf();
+            Draw(list, 43f);
+            AMoment();
+            float was = DownOf(list, "1");
+            Draw(list, 43f);
+            list.Table.ButtonOf("1").Button.onClick.Invoke();
+            Assert.AreEqual(1, _sent.Count, "the same box again moves nothing");
+            Draw(list, 86f);
+            Assert.AreEqual(was + 43f, DownOf(list, "1"));
+            list.Table.ButtonOf("1").Button.onClick.Invoke();
+            Assert.AreEqual(1, _sent.Count);
+            AMoment();
+            list.Table.ButtonOf("1").Button.onClick.Invoke();
+            Assert.AreEqual(2, _sent.Count);
+        }
+
+        [Test]
+        public void TheBoxOverTheRows_StandsUnderTheNotices_AndWithoutARowToo()
+        {
+            var (list, _, box) = ListOf();
+            int puts = 0;
+            void Put(RectTransform into, float width)
+            {
+                puts++;
+                Assert.AreEqual(300f, width);
+                if (into.childCount == 0) TacSimBarParts.Word(into, null, "the bars", 12, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+            }
+            bool IsThere() => box.GetComponentsInChildren<RectTransform>().Any(one => one.name == "OverRows");
+            list.Over(50f, Put);
+            list.Draw(Answer(), new TacSimKitTableRow[0], "No parts.");
+            Assert.AreEqual("the bars\nNo parts.", string.Join("\n", list.Shown.Split('\n').OrderBy(line => line == "the bars" ? 0 : 1)));
+            Assert.AreEqual(new Rect(4f, 0f, 300f, 50f), PlaceOf(Part("OverRows")));
+            float empty = list.Needs;
+            list.Draw(Answer(), (IReadOnlyList<TacSimKitTableRow>)null, "No parts.");
+            StringAssert.Contains("the bars", list.Shown, "the last one stays until its owner sets another");
+            Assert.AreEqual(2, puts);
+            foreach (var state in new[] { PortSectionState.Loading, PortSectionState.NoAnswer, PortSectionState.Refused })
+            {
+                list.Draw(new PortSectionView(state, trouble: "No answer from the game."), (IReadOnlyList<TacSimKitTableRow>)null, "No parts.");
+                Assert.IsFalse(IsThere(), $"{state}: bars without an answer would be bars of nothing");
+            }
+            list.Draw(Answer("No answer from the game."), new TacSimKitTableRow[0], "No parts.");
+            Assert.AreEqual(TacSimKitRows.OldAlpha, Part("OverRows").GetComponent<CanvasGroup>().alpha);
+            StringAssert.Contains("This may be out of date.", list.Shown);
+            list.Over(0f, null);
+            list.Draw(Answer(), new TacSimKitTableRow[0], "No parts.");
+            Assert.IsFalse(IsThere());
+            Assert.AreEqual(empty - 50f, list.Needs);
+        }
+
+        [Test]
+        public void WhatAListNeeds_AndWhereItScrolls_CountTheBoxOverItsRows()
+        {
+            var (list, _, box) = ListOf();
+            Draw(list, 0f, rows: 3, asks: true);
+            float needs = list.Needs;
+            AMoment();
+            list.Table.ButtonOf("2").Button.onClick.Invoke();
+            Draw(list, 0f, rows: 3, asks: true);
+            float deed = list.Deed.Value.Needs;
+            Draw(list, 43f, rows: 3, asks: true);
+            Assert.AreEqual(deed + 43f, list.Deed.Value.Needs);
+            TacSimSecondPress.DropWaiting();
+            Draw(list, 43f, rows: 3, asks: true);
+            Assert.AreEqual(needs + 43f, list.Needs);
+
+            Draw(list, 43f);
+            list.Show("15");
+            float top = DownOf(list, "15");
+            Assert.IsTrue(top > 0f && top + TacSimKitButton.InTable <= ListHigh && top > ListHigh - 2f * TacSimKitTable.Low, $"{top}: it is the last row that can be seen, whole");
+            // A box of another height can change no row alone.
+            Assert.IsTrue(list.DrawRow(Part(15)));
+            list.Over(86f, (_, _) => { });
+            Assert.IsFalse(list.DrawRow(Part(15)));
+        }
+
+        // ---- Two parts of a page beside each other -------------------------------------------------------------------------
+
+        [Test]
+        public void AListThatIsSilent_SaysNothingOfTheConnection_AndItsButtonsAreOffAllTheSame()
+        {
+            var (list, desk, _) = ListOf();
+            list.SaysNotices = false;
+            _whyNot = "You are not connected.";
+            desk.Tick();
+            list.Draw(Answer("No answer from the game."), new[] { Part(1) }, "No parts.");
+            Assert.AreEqual("Take off\npart 1", list.Shown);
+            Assert.IsFalse(list.Table.ButtonOf("1").Button.interactable);
+            list.SaysNotices = true;
+            list.Draw(Answer("No answer from the game."), new[] { Part(1) }, "No parts.");
+            StringAssert.Contains(_whyNot, list.Shown);
+            StringAssert.Contains("This may be out of date.", list.Shown);
+        }
+
+        [Test]
+        public void AFootThatIsSilent_StillSaysTheReasonOfAnActItself()
+        {
+            _whyNot = "You are not connected.";
+            var foot = new TacSimKitFoot((RectTransform)_root.transform, "Foot_", null, new TacSimKitDesk(_sent.Add, () => _whyNot)) { SaysWhyNot = false };
+            string Says(string reason)
+            {
+                foot.Begin();
+                foot.Button(new TacSimAct { Id = "scrap", Label = "Scrap", Command = reason == null ? "+bay/scrap 1" : null, Reason = reason });
+                foot.High(300f);
+                foot.Lay(0f, 0f);
+                Assert.IsFalse(foot.ButtonOf("scrap").Button.interactable);
+                return foot.Words;
+            }
+            Assert.AreEqual("Scrap", Says(null));
+            Assert.AreEqual("Scrap\nThe hull is held.", Says("The hull is held."));
+            foot.SaysWhyNot = true;
+            Assert.AreEqual("Scrap\nYou are not connected.", Says(null));
+        }
+
+        // ---- A card of a page ----------------------------------------------------------------------------------------------
+
+        private static TacSimAct Walk(string label = "Walk there") => new TacSimAct { Id = "walk", Label = label, Local = () => { } };
+
+        [Test]
+        public void TheButtonBesideTheLabelOfACard_TakesNoHeight_AndGoesUnderItWithoutRoom()
+        {
+            var block = new TacSimKitBlock((RectTransform)_root.transform, "Block", null, new TacSimKitDesk(_sent.Add, () => null));
+            float Head(TacSimAct act, float width)
+            {
+                block.Begin(width);
+                block.Label("Cores in your hands");
+                block.Beside(act);
+                float y = block.Y;
+                block.Place(0f, 0f, block.High());
+                return y;
+            }
+            // By the letters of CI: 19 of 8 and the button.
+            float alone = Head(null, 400f);
+            Assert.AreEqual(38f, alone);
+            Assert.IsNull(block.ButtonOf("walk"));
+            Assert.IsFalse(_root.GetComponentsInChildren<Button>().Any(one => one.name == "Block_Beside"));
+            Assert.AreEqual(alone, Head(Walk(), 400f));
+            var root = block.ButtonOf("walk");
+            Assert.AreEqual((400f - TacSimKitBlock.Pad, 10f, TacSimKitButton.InTable), (PlaceOf(root).xMax, PlaceOf(root).yMin, PlaceOf(root).height));
+            Assert.AreEqual("Cores in your hands\nWalk there", block.Words);
+            float needs = 19f * 8f + 12f + root.Root.sizeDelta.x + 2f * TacSimKitBlock.Pad;
+            Head(Walk(), needs);
+            Assert.AreEqual(10f, PlaceOf(root).yMin, "just room enough");
+            Assert.AreEqual(alone + 32f, Head(Walk(), needs - 1f));
+            Assert.AreEqual((TacSimKitBlock.Pad, 36f, 62f), (PlaceOf(root).xMin, PlaceOf(root).yMin, PlaceOf(root).yMax));
+            Head(Walk("Walk to the Visiting Berth Gallery of Ceres Freeport, over the long corridor"), 300f);
+            Assert.AreEqual(300f - TacSimKitBlock.Pad, PlaceOf(root).xMax, "never over the edge");
+            var off = TacSimAct.Off("Walk there", "The corridor is closed.");
+            off.Id = "walk";
+            Assert.AreEqual("Cores in your hands\nWalk there\nThe corridor is closed.", (Head(off, 400f) > alone ? block.Words : string.Empty));
+            Head(null, 400f);
+            Assert.IsNull(block.ButtonOf("walk"));
+            Assert.IsFalse(_root.GetComponentsInChildren<Button>().Any(one => one.name == "Block_Beside"), "the way is gone");
+        }
+
+        [Test]
+        public void ACard_IsAsHighBeforeThePressAsAfterIt_AndItsButtonDoesNotMove()
+        {
+            var block = new TacSimKitBlock((RectTransform)_root.transform, "Block", null, new TacSimKitDesk(_sent.Add, () => null));
+            (float High, Rect Button) Draw(float least = 0f)
+            {
+                block.Begin(300f);
+                block.Label("Work under way");
+                block.Y += block.Pen.Text("Order 1", TacSimKitBlock.Pad, block.Y, block.Room);
+                block.Foot.Button(new TacSimAct { Id = "cancel", Label = "Cancel", Command = "+bay/cancel 1", Names = "cancels order 1, and the fee of 950 cr goes back to you" });
+                float high = block.High();
+                block.Place(5f, 7f, Mathf.Max(least, high));
+                return (high, PlaceOf(block.ButtonOf("cancel")));
+            }
+            var rest = Draw();
+            Assert.AreEqual(new Rect(5f, 7f, 300f, rest.High), PlaceOf(block.Root));
+            Assert.AreEqual(rest.High - TacSimKitBlock.Pad - TacSimKitFoot.ReasonPlace - TacSimKitFoot.UnderButtons, rest.Button.yMax, "the foot hangs on the lower edge");
+            block.ButtonOf("cancel").Button.onClick.Invoke();
+            Assert.AreEqual(rest, Draw());
+            StringAssert.Contains("Press again to send: cancels order 1", block.Words);
+            CollectionAssert.IsEmpty(_sent);
+            Assert.AreEqual(rest.Button.y + 40f, Draw(rest.High + 40f).Button.y, "as high as a card beside it");
+            block.Hide();
+            Assert.AreEqual(string.Empty, block.Words);
+        }
+
         // ---- What the server says against an act ---------------------------------------------------------------------------
 
         private const string MoveFailed = ": the goods could not be moved; nothing moved.";

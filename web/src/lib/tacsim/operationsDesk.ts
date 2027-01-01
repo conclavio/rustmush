@@ -1,7 +1,8 @@
 // What the trade window shows of the declared operations (doc 53 unit CL.55a), from `operations` of `campaign`, as
 // `docs/interface/08-panel-feeds.md` describes them. The server decides what a player may do. A field that is not there
 // reads as "unknown", never as "no". The objective, the targets and the names of the sides are the declarer's own words:
-// they are shown, and nothing is read from them. The twin is `TacSimOperationsDesk.cs`, and both say the same words.
+// they are shown, and nothing is read from them. The twin is `TacSimOperationsDesk.cs`, and both say the same words, but
+// for one sentence that stands there alone so far: that an account with a signature is only asked for it.
 
 import { gateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { isOver, readsTerms, rosterOf } from "./campaignFeeds";

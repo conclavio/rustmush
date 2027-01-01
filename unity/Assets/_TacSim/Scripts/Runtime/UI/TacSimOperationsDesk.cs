@@ -12,7 +12,8 @@ namespace TacSim.UI
     /// What the trade window shows of the declared operations (doc 53 unit CL.55a), from `operations` of `campaign`. The
     /// server decides what a player may do. A field that is not there is unknown, never "no". The objective, the targets and
     /// the names of the sides are the declarer's own words: they are shown, and nothing is read from them. The twin is
-    /// `web/src/lib/tacsim/operationsDesk.ts`, and both say the same words.
+    /// `web/src/lib/tacsim/operationsDesk.ts`, and both say the same words, but for <see cref="OnlyAsks"/>, which the web
+    /// does not say yet, and the short times of the list.
     /// </summary>
     internal static partial class TacSimOperationsDesk
     {
@@ -137,7 +138,7 @@ namespace TacSim.UI
                     && (comesBack || (bond["forfeit_account_id"].IsNumber && (to["id"].IsNumber || IsText(to, "id")))));
         }
 
-        /// <summary>How a term stands, for whoever may set it.</summary>
+        /// <summary>How a term stands, for whoever may set it. The two that are hours are in <see cref="TermOf"/>.</summary>
         private static string Standing(JsonNode row, string term)
         {
             var terms = row["terms"];
@@ -156,8 +157,7 @@ namespace TacSim.UI
                     string word = Plain(terms, "visibility"), readers = ReadersWords(word);
                     var others = terms["other_readers"].AsArray() ?? new List<JsonNode>();
                     return $"{word}{(readers == null ? string.Empty : $", which is {readers}")}{(others.Count > 0 ? $"; and {string.Join(", ", others.Select(NamedParty))}" : string.Empty)}";
-                case "notice": return $"{Plain(terms, "notice_ic_hours")} IC hours";
-                default: return $"{Plain(terms, "window_ic_hours")} IC hours";
+                default: return null;
             }
         }
 

@@ -385,6 +385,12 @@ namespace TacSim.UI
         private RectTransform _at;
         private bool _missed;
         private (Vector2 Size, float Scale) _drawnFor;
+        /// <summary>The box over the rows (<see cref="Over"/>), and what goes into it.</summary>
+        private RectTransform _overBox;
+        private CanvasGroup _overFade;
+        private float _overHigh;
+        private Action<RectTransform, float> _putOver;
+        private bool _overIsNew;
 
         /// <param name="box">The panel that the list fills. Its size is that of the list, unless <see cref="Place"/> tells it.</param>
         /// <param name="again">Asks the server again.</param>
@@ -487,6 +493,20 @@ namespace TacSim.UI
         internal float Down => _content.anchoredPosition.y;
         /// <summary>What the second press of the act that waits does, and how high the list has to be to show that sentence whole, as far down as it is scrolled now. Null while none waits.</summary>
         internal (string Says, float Needs)? Deed => Table?.Deed is { } deed && IsUsed(_rowsBox) ? (deed.Says, _paneTop + _rowsAt + deed.Foot - Down) : ((string, float)?)null;
+        /// <summary>
+        /// Whether it says that nothing can be sent now, and that an answer is old. False for a list beside another one that says both. Its buttons are
+        /// off all the same.
+        /// </summary>
+        internal bool SaysNotices { get; set; } = true;
+
+        /// <summary>
+        /// A box over the rows that scrolls with them, also when there is no row, such as for bars. It is there whenever the server has answered. Its owner sets
+        /// it before each draw; until then the last one stays, and a height of 0 takes it away. A higher one never moves a row that the player has scrolled to.
+        /// It is for what is only read: the list does not hold the presses of a button in it.
+        /// </summary>
+        /// <param name="put">Lays out the parts at each draw: the box that they stand in, which is as wide as the list, and that width.</param>
+        internal void Over(float height, Action<RectTransform, float> put) => (_overHigh, _putOver, _overIsNew) = (put == null ? 0f : height, put, true);
+
         /// <summary>How many times it was drawn.</summary>
         internal int Drawings { get; private set; }
 
@@ -555,12 +575,12 @@ namespace TacSim.UI
         /// <summary>Draws one row of the table anew, which its owner has put in the place of the old one in the rows that it gave.</summary>
         /// <returns>False when more than this row changes, or the list has other reasons to draw. Then the owner draws all of it.</returns>
         internal bool DrawRow(TacSimKitTableRow row) =>
-            !_missed && _box.gameObject.activeInHierarchy && _drawnFor == (Size, Scale) && IsUsed(_rowsBox) && Table.DrawRow(row);
+            !_missed && !_overIsNew && _box.gameObject.activeInHierarchy && _drawnFor == (Size, Scale) && IsUsed(_rowsBox) && Table.DrawRow(row);
 
         private void Begin()
         {
             Drawings++;
-            _missed = false;
+            _missed = _overIsNew = false;
             _drawnFor = (Size, Scale);
             _width = Size.x;
             Remember();
@@ -575,7 +595,7 @@ namespace TacSim.UI
             // Once, and not under each act that it takes away. Over a table it does not scroll away: the buttons are off and nothing else would say why.
             _y = 0f;
             _at = pins ? _notices : _content;
-            string why = view.State == PortSectionState.NotHere ? null : _desk.WhyNot;
+            string why = !SaysNotices || view.State == PortSectionState.NotHere ? null : _desk.WhyNot;
             if (why != null)
             {
                 Rule();
@@ -583,7 +603,7 @@ namespace TacSim.UI
                 Put(_offline, _offline.Root, _side, _y + 9f);
                 _y += high + 18f;
             }
-            if (has && view.Trouble != null) OldNotice(view.Notice);
+            if (SaysNotices && has && view.Trouble != null) OldNotice(view.Notice);
             float pinned = pins ? _y : 0f;
             Switch(_notices, pins && pinned > 0f);
             TacSimPanelColumn.Stand(_notices, 0f, HeadHigh, _width, pinned);
@@ -631,6 +651,7 @@ namespace TacSim.UI
         private void End()
         {
             foreach (var one in new Component[] { _bar, _rowsBox, _says, _foot }) Switch(one, IsUsed(one));
+            if (_overBox != null) Switch(_overBox, IsUsed(_overBox));
             foreach (var one in new[] { _offline, _trouble, _pageFailed, _emptyLine })
                 if (!IsUsed(one)) one.Show(null, TacSimKitLine.Tone.Quiet, 0f);
             foreach (var one in new[] { _tryAgain, _emptyAct, _page, _pageOut })
@@ -658,6 +679,8 @@ namespace TacSim.UI
 
         private void ShowRows(PortSectionView view, int? count, string empty, TacSimAct emptyAct, TacSimKitPage page, Func<float> drawRows)
         {
+            if (_overHigh > 0f) PutOver(isOld: view.Trouble != null);
+            _rowsAt = _y;
             if (count == null || count == 0)
             {
                 Rule();
@@ -687,7 +710,6 @@ namespace TacSim.UI
             {
                 // The line under what is pinned, or none: the head of the columns has its own.
                 if (Table != null) Rule();
-                _rowsAt = _y;
                 float high = drawRows();
                 Stand(_rowsBox, _rowsBox, 0f, _y, _width, high);
                 _y += high;
@@ -719,6 +741,20 @@ namespace TacSim.UI
             }
             _page.Show(Asks(page.Label, page.Ask));
             PutWide(_page);
+        }
+
+        private void PutOver(bool isOld)
+        {
+            if (_overBox == null)
+            {
+                _overBox = TacSimBarParts.Box(_content, "OverRows");
+                _overBox.SetSiblingIndex(_rowsBox.GetSiblingIndex());
+                _overFade = _overBox.gameObject.AddComponent<CanvasGroup>();
+            }
+            Stand(_overBox, _overBox, 0f, _y, _width, _overHigh);
+            _overFade.alpha = isOld ? TacSimKitRows.OldAlpha : 1f;
+            _putOver(_overBox, _width);
+            _y += _overHigh;
         }
 
         private void PutWide(TacSimKitButton button)
@@ -819,11 +855,11 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(_title.rectTransform, _side, 0f, Mathf.Max(0f, _width - 2f * _side - (wide > 0f ? wide + 12f : 0f)), Head);
         }
 
-        private static string Aside(PortSectionView view, int rows, bool inPages)
+        private string Aside(PortSectionView view, int rows, bool inPages)
         {
             var read = view.Frame?["now_utc"] ?? JsonNode.Null;
             // The hour of the player's own time comes first there.
-            if (view.Trouble != null) return read.IsNumber ? $"read {TacSimOwnTime.Clock(read.AsLong()).Substring(0, 5)}" : string.Empty;
+            if (SaysNotices && view.Trouble != null) return read.IsNumber ? $"read {TacSimOwnTime.Clock(read.AsLong()).Substring(0, 5)}" : string.Empty;
             bool isCut = inPages || view.Data.IsObject && view.Data.Bool("truncated");
             if (!isCut || rows == 0) return string.Empty;
             return view.Data.IsObject && view.Data["total"].IsNumber ? $"{rows} of {view.Data.Long("total")}" : $"{rows} shown";

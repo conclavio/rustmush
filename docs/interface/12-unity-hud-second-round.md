@@ -578,7 +578,7 @@ The owner can overrule each.
 - **Not run against a real server:** the offer after `+helm/decouple`, a passenger in the ship of somebody else, a wreck on the line, a held clearance and the order of the two feeds at an arrival.
   Their frames are made by hand.
 
-## 14. The desk with a sidebar and the works (boards 9a, and 9b, 34 and 35 as plain tables) as it is built
+## 14. The desk with a sidebar, the works, the bay, the core shop and the operations (boards 9a, 9b, 34 and 35) as it is built
 
 What it does is in [07](07-unity-client.md#the-works). The pictures to put beside the boards:
 
@@ -588,8 +588,12 @@ What it does is in [07](07-unity-client.md#the-works). The pictures to put besid
 | 9a-2 | `works-orders`, `works-orders-goods`, `works-orders-finished`, `works-orders-settling`, `works-orders-move-failed`, `works-orders-elsewhere`, `works-quest-supply`, `works-quest-collect` |
 | 9a-3 | `trade-works-quote`, `works-org`, `works-refused`, `works-asking`, `works-heavy-away` |
 | 9a-4 | `trade-refit`, `refit-cargo`, `refit-dray-p`, `refit-away` |
-| 9b, 34, 35 (tables until their own slice) | `trade-bay`, `trade-bay-workshop`, `bay-whole`, `bay-elsewhere`, `bay-none`, `trade-cores`, `cores-away`, `trade-operations`, `operations-notice`, `operations-drop`, `operations-terms`, `operations-declare`, `trade-posture`, `trade-captives` |
-| Without a board | `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
+| 9b-1 | `trade-bay-workshop`, `bay-elsewhere`, `bay-armor`, `bay-scrap`, `bay-stow` |
+| 9b-2 | `bay-under-way`, `bay-field`, `trade-bay` |
+| 9b-3 | `bay-whole`, `bay-salvaged`, `bay-for-sale`, `bay-away`, `bay-aboard`, `bay-none` |
+| 34-1 | `trade-cores`, `cores-away`, `cores-working`, `cores-two`, `cores-none`, `cores-offer` |
+| 35-1 | `trade-operations`, `operations-notice`, `operations-terms`, `operations-bond`, `operations-people`, `operations-units`, `operations-drop`, `operations-declare`, `operations-settling`, `operations-none`, `operations-other` |
+| Without a board | `trade-posture`, `trade-captives`, `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
 | The parts alone | `kit-desk` |
 
 ### What differs from the boards
@@ -609,7 +613,26 @@ The owner can overrule each.
 | 9a-2 | A row of two lines | Three, with the fee on a line of its own | The fee that was fixed at the booking is on no board, and the player had it. About six orders show at 1600 by 900 |
 | 9a-2 | The price beside the button and on it | On the button, and the price of one in the text | The same sum stood there twice |
 | 9a-4 | Cards 285 high, `Confirm refit` | 320 high, `Confirm` | The sentence of the second press has its room from the start |
-| 35 | A list beside the details | One table whose row opens | Plain until its own slice |
+| 9b | `Order all` over the jobs | In the foot beside `Order 2 jobs` | Its second press and its refusal need a place, and the way to the workshop stands at the top right |
+| 9b | `Order` in each job, `2 of 7 jobs ticked`, `Yours, here` | None of them | A tick and the foot do it, and the button says how many. The pills need the room |
+| 9b | The time of a job alone | With its game time. In the row of a part from the hold the time stands under the words | The player's own time first, game time in brackets |
+| 9b | Intact parts in one line | A row for each part, with `Take off` | Any part can come off |
+| 9b | `Sell the loose material` | `Sell` under the head `Loose material` | The column is 330 wide |
+| 9b | The time left and its bar on one line | The bar under the time | It keeps its length while the time gets shorter |
+| 9b | `Order 1 in a workshop for 950.00cr: open, ...` | `In a workshop, for 950 cr.` | The line of the board is what `+bay` prints, and no field |
+| 9b | The reason of an open order over the other work | In the card, under `Cancel` | It is said once for the whole page |
+| 9b | Sentences under `Nothing needs doing.` | None | As the brief says |
+| 34 | The form between the cards and the offers, in a card | At the lower edge, without a card | At 1600 by 900 with the band of the quest the sentence of its second press would push its own button |
+| 34 | Three fields in one line, with their labels inside | Three rows | One form row in the whole client |
+| 34 | `Offer it`, a line of words | A button `Offer` that fills the form | Its reason is seen before anything is typed |
+| 34 | `Register as an end user` in the first card, under a line on its own | A row `Class III end user` with `Register` | The button stands beside its price |
+| 34 | All acts off away from the shop | Each follows its own flag | As the brief says |
+| 34 | `Every act of this section takes a second press ...` | Left out | The button says so |
+| 35 | `Declare` at the top right | The form stands at the right while none is open, and `Declare a new one` under the list brings it back | It is there where nothing stood |
+| 35 | The card sets a term alone, and a unit has no place | Two halves, `Set a term` and `Units` | Units are added and taken out by number too |
+| 35 | No labels beside the fields | `Term`, `Account`, `Amount`, `Who` and others | One form row in the whole client |
+| 35 | Nothing for a long name | Two lines and then `…`; all of it stands in the list | The terms need the room |
+| 35 | Nothing for a long sentence of the foot | The card is away while `Activate`, `Concede` or `Drop` waits and the terms would keep less than 64, and comes back as it was | Nobody confirms what they cannot read |
 
 ### What the player had at the works and finds elsewhere
 
@@ -618,17 +641,26 @@ The owner can overrule each.
 - **The corridor atlas, the world clock and the rules packs** are typed.
 - **A hull that is in no list** of the bay, an organization for which a player orders by rank, and a core or a ship of no list in a private offer are typed:
   `+bay #77`, `+works/order ...=org:<name>`, `+core/offer`. The boxes for a typed name are choosers now.
+- **In the terms of an operation** the readers are picked from five words. `staff` and `defenders`, which the server takes as other words for two of them, are typed with
+  `@op/terms`. A typed number for the bond, who gets it, a side or a defender stands behind `Type a number`, one press further than before.
 - **`Cancel`, `List it` and `Pay bill` on an order that a colleague booked** have no button. `+works/cancel` is typed.
 - **A quest that is ready in this room but not tracked** stands over the works only while the tracked one has nothing to say there, as over the Exchange. The Jobs tab and
   the quick bar always have it.
 
 ### Left
 
-- **The boards of the bay, the core shop and the operations** (9b, 34, 35), with the sections of the hull beside the work.
-- **Accounts and people in the terms of an operation** are typed still. They should be picked from a list.
+- **A rig in the bay of its carrier** has no way to a workshop and no figure of what lies aboard: the feed names neither.
+- **Which ship has a fitted core** is told nowhere, so every own ship stands in the box for a private offer and the server answers.
+- **The account of another person** is typed in the terms of an operation: the client has no feed of it.
+- **A buyer whose name has a space** cannot be named in a private offer: `+core/offer` ends the buyer at the first space. Unity says so and asks for the number of that
+  player, which it cannot look up. The web still sends the name and gets the usage line back. The server would have to split the price off at the end.
+- **The server takes the same defender, side, target or stake twice** (`apply_field` in `mush-campaign`), and then only all of them can be cleared. Unity empties its card
+  once the list has the entry.
+- **The web does not say** under `Activate` that an account with a signature is only asked for it, and that the operation stays declared until then. Unity does.
+- **At 1600 by 900 with the band of the quest** one whole private offer is in sight and the next ones scroll.
 - **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, in which room the Co-op yard signs a
   refit, and that a made good does not fit into the hold. The client works out the last one, has the yard and the room as constants that tests hold to the lane,
   and says what it knows of the others.
 - **The web and the terminal** still say `A colleague booked it.` of an order that the yard agent of an organization booked with the money of its treasury. Here it reads
   `Booked for Meridiani.`
-- **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character and an organization. Their frames are made by hand.
+- **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character, an organization, a signature and a stopped operation. Their frames are made by hand.

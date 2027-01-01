@@ -1,5 +1,7 @@
 #if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
+using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
 
@@ -7,7 +9,7 @@ namespace TacSim.Tests
 {
     /// <summary>
     /// The parts of the kit that the desks with a sidebar brought, in all their states: the sidebar, a row with a tick box, the amount box, rows of a form,
-    /// bars with their figure over them, a card with a place under its head and a small table, and the foot of a page. All of it is a sample.
+    /// bars with their figure over them, a card with a place under its head and a small table, the foot of a page, a list with a box over its rows, and a card that is a part of a page. All of it is a sample.
     /// </summary>
     internal static class KitDeskBoard
     {
@@ -29,7 +31,9 @@ namespace TacSim.Tests
             Amounts(board, 432f, 372f);
             Meters(board, 432f, 660f);
             Cards(board, 826f, 96f);
-            Feet(board, 826f, 690f);
+            Blocks(board, 826f, 520f);
+            Feet(board, 826f, 802f);
+            Over(board, 32f, 712f);
         }
 
         private static void Sidebars(RectTransform board)
@@ -144,7 +148,7 @@ namespace TacSim.Tests
                 card.Grid(new[] { "It takes", "Needed", "In hold", "Missing" }, rows, lossColumn: 2);
                 card.Values(new TacSimKitValue("It makes", "4 t of structural alloy stock", isWords: true), new TacSimKitValue("Fee of the work", "397 cr when the work starts", isWords: true));
                 card.FootOfPage(null, new TacSimAct { Id = $"kit:book:{at}", Label = "Book 5 runs", Price = "847 cr", Command = "example", Names = "books 5 runs of alloy refining" }, null, null, null);
-                card.End(x + at * 382f, y, 370f, 560f);
+                card.End(x + at * 382f, y, 370f, 400f);
             }
             Card(0, "Alloy refining", "kit-alloys", new TacSimKitGridRow("metal concentrate", "25 t", "3 t", "22 t"));
             Card(1, "Dray hull kit", "kit-dray",
@@ -153,15 +157,63 @@ namespace TacSim.Tests
                 new TacSimKitGridRow("carbon ore, run-of-mine", "1,250 t", "1,250 t", null), new TacSimKitGridRow("water ice", "8 t", "8 t", null), new TacSimKitGridRow("volatiles", "8 t", "8 t", null));
         }
 
+        private static void Blocks(RectTransform board, float x, float y)
+        {
+            Caption(board, "Cards of a page: one whose act waits, and one with its button under the label", x, y, 750f);
+            var desk = new TacSimKitDesk(_ => { }, () => null);
+            var wide = new TacSimKitBlock(board, "KitDeskBlockWide", TacSimFonts.Base, desk);
+            var narrow = new TacSimKitBlock(board, "KitDeskBlockNarrow", TacSimFonts.Base, desk);
+            var walk = new TacSimAct { Id = "kit:walk", Label = "Walk to the Dockmaster's Office", Local = Nowhere };
+            void Draw()
+            {
+                wide.Begin(432f);
+                wide.Label("Work to do");
+                wide.Beside(walk);
+                wide.Y += wide.Pen.Text("The button beside the label takes no height of its own, and the card has room for the sentence before the press.", TacSimKitBlock.Pad, wide.Y, wide.Room);
+                wide.Foot.Button(new TacSimAct { Id = "kit:order", Label = "Order 2 jobs", Price = "247.20 cr", Command = "example", Names = "orders unjam cannon and rearm cannon for 247.20 cr, about 6 min" }, "The rig is held until it is done.");
+                narrow.Begin(308f);
+                narrow.Label("Cores in your hands");
+                narrow.Beside(walk);
+                narrow.Y += narrow.Pen.Text("You hold no core.", TacSimKitBlock.Pad, narrow.Y, narrow.Room);
+                float high = Mathf.Max(wide.High(), narrow.High());
+                wide.Place(x, y + 24f, high);
+                narrow.Place(x + 444f, y + 24f, high);
+            }
+            desk.OnChanged += Draw;
+            Draw();
+        }
+
+        private static void Over(RectTransform board, float x, float y)
+        {
+            Caption(board, "A list with bars over its rows, which scroll with them", x, y);
+            var desk = new TacSimKitDesk(_ => { }, () => null);
+            var list = new TacSimKitList(TacSimKitChoices.Root(board, "KitDeskOver"), TacSimFonts.Base, desk, Nowhere, new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() }, TacSimKitTable.Low);
+            list.Place(x, y + 24f, 374f, 140f);
+            TacSimKitMeter[] meters = null;
+            list.Over(62f, (into, width) =>
+            {
+                meters ??= new[] { new TacSimKitMeter(into, TacSimFonts.Base), new TacSimKitMeter(into, TacSimFonts.Base) };
+                float wide = Mathf.Floor((width - 2f * TacSimKitTable.Side - 20f) / 2f);
+                meters[0].Show("Hull", "200 of 1,350", 0.15f, 1f, "with the ticked work 1,350", wide);
+                meters[1].Show("Turret", "80 of 80", 1f, null, null, wide);
+                for (int i = 0; i < 2; i++) meters[i].Root.anchoredPosition = new Vector2(TacSimKitTable.Side + i * (wide + 20f), -6f);
+            });
+            TacSimKitTableRow Row(string id, string name) => new TacSimKitTableRow
+            {
+                Key = id, Cells = new[] { new TacSimKitCell { Words = name } }, Acts = new[] { new TacSimAct { Id = $"kit:off:{id}", Label = "Take off", Command = "example" } },
+            };
+            list.Draw(new PortSectionView(PortSectionState.Data, JsonNode.Parse("[]"), JsonNode.Parse("{}")), new[] { Row("cannon", "Cannon"), Row("gun", "Machine gun"), Row("drive", "Drive") }, string.Empty);
+        }
+
         private static void Feet(RectTransform board, float x, float y)
         {
-            Caption(board, "The foot of a page, while an act waits", x, y);
+            Caption(board, "The foot of a page, with a reason", x, y);
             var desk = new TacSimKitDesk(_ => { }, () => null);
             var foot = new TacSimKitFoot(board, "KitDeskFoot_", TacSimFonts.Base, desk);
             void Draw()
             {
                 foot.Begin();
-                foot.Button(new TacSimAct { Id = "kit:order", Label = "Order 2 jobs", Price = "247.20 cr", Command = "example", Names = "orders unjam cannon and rearm cannon for 247.20 cr, about 6 min" }, "The rig is held until it is done.");
+                foot.Button(new TacSimAct { Id = "kit:one", Label = "Order 1 job", Price = "240 cr", Command = "example", Names = "orders unjam cannon" });
                 foot.Button(new TacSimAct { Id = "kit:all", Label = "Order all", Reason = "The workshop has no coaxial machine gun in its stores." });
                 foot.High(740f);
                 foot.Lay(x, y + 24f);
