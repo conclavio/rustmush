@@ -80,7 +80,7 @@ export const KEY_HELP = {
       row("u U", "leave the corridor for free flight", "U"),
       row("o O", "point the ship along her course", "O"),
       row("b B", "point the ship against her course", "B"),
-      row("j J", "point the ship at your lock, or ahead of a hostile one that moves", "J"),
+      row("j J", "point the ship at your lock", "J"),
       row("h H", "match speed with the rock, or with your lock in an encounter", "H"),
       row("y Y", "approach the rock or a locked derelict, or intercept your lock", "Y"),
       row("Tab", "lock the next contact, with Shift the previous one"),

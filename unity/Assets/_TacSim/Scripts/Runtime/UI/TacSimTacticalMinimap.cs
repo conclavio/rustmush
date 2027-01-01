@@ -769,7 +769,7 @@ namespace TacSim.UI
                             b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
                             b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
                             flightMs,
-                            out double leadXKm, out double leadYKm, out _, out _, out _))
+                            out double leadXKm, out double leadYKm, out _))
                     {
                         Vector2 leadNorm = ClampRadialRadar(leadYKm, leadXKm, rangeKm);
                         Vector2 leadPx = UvToPx(new Vector2(0.5f + leadNorm.x * 0.46f, 0.5f + leadNorm.y * 0.46f));
