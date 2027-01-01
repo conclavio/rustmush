@@ -14,7 +14,7 @@ namespace TacSim.UI
     internal sealed partial class TacSimGround
     {
         internal const string ScanId = "rig:scan", SoundId = "rig:sound", QuietId = "rig:sound-quiet", MineId = "rig:mine", DeeperId = "rig:deeper", LeaveId = "rig:leave", AskId = "rig:ask", ClaimsId = "rig:claims",
-            UnloadId = "rig:unload", HomeId = "rig:recover", LaunchId = "rig:launch", DriveId = "rig:drive:", PostureId = "rig:posture", PickId = "rig:pick:", CameraId = "rig:camera", BackId = "rig:back", CloseId = "rig:close";
+            UnloadId = "rig:unload", HomeId = "rig:recover", LaunchId = "rig:launch", DriveId = "rig:drive:", PostureId = "rig:posture", PickId = "rig:pick:", CameraId = "rig:camera", BackId = "rig:back", CloseId = "rig:close", FilePlanId = "plan:file";
 
         /// <summary>One desk for every act of the screen.</summary>
         internal TacSimKitDesk Acts { get; }
@@ -23,9 +23,19 @@ namespace TacSim.UI
 
         private void Send(string line)
         {
-            Refusals.Went(Acts.Pressing ?? string.Empty, line);
+            string id = Acts.Pressing ?? string.Empty;
+            _went = (id, Slot, RigNow(Slot).Ask?.Yes);
+            Refusals.Went(id, line);
             _hud.SendCommand(line);
         }
+
+        /// <summary>The last order of the screen: its act, the rig, and the question that stood there then.</summary>
+        private (string Id, int Slot, string Yes) _went;
+
+        /// <summary>The act that the server refused, or null. It holds until the next press.</summary>
+        internal string RefusedId => _went.Id != null && _went.Slot == Slot && Refusals.Of(_went.Id) != null ? _went.Id : null;
+        /// <summary>What the server said against the next core. It is about that question alone, so it goes with the frame that has another one.</summary>
+        internal string DrillRefusal => RefusedId == DeeperId && RigNow(Slot).Ask?.Yes == _went.Yes ? Refusals.Of(DeeperId) : null;
 
         private string Tv(string rest) => $"+tv/{Slot} {rest}";
 
@@ -46,15 +56,17 @@ namespace TacSim.UI
         /// <summary>What the rules of the rig board say against an order: a rig does one thing at a time, and an open field holds most of it.</summary>
         private string WhyHeld(string order) => Board?.Refuses(order) != null ? TacSimGroundWords.Holds(RigNow(Slot)) : Board?.FieldRefuses(order)?.Line;
 
+        private string WhyAway => RigNow(Slot).IsAway ? $"Rig {Slot} is not on this site." : null;
+
         /// <summary>Without any map the client does not know what it would order.</summary>
-        private string WhyBlind => Site != null ? null : string.IsNullOrEmpty(Refused) ? TacSimGroundState.AskingForMap : Refused;
+        internal string WhyBlind => Site != null ? null : string.IsNullOrEmpty(Refused) ? TacSimGroundState.AskingForMap : Refused;
 
         private static string First(params string[] reasons) => reasons.FirstOrDefault(reason => !string.IsNullOrEmpty(reason));
 
         private TacSimAct Act(string id, string label, string rest, string why = null, string names = null, TacSimKitKind kind = TacSimKitKind.Normal, string asks = null)
         {
             string order = Tv(rest);
-            why = First(WhyBlind, WhyHeld(order), why);
+            why = First(WhyBlind, WhyAway, WhyHeld(order), why);
             var act = new TacSimAct { Id = id, Label = label, Command = why == null ? order : null, Reason = why, GoesOnce = true, Names = why == null ? names : null, Kind = kind, IsOfQuest = id == StepId };
             if (asks != null) act.Asks = asks;
             return act;
@@ -91,7 +103,9 @@ namespace TacSim.UI
                     : rig?.ChargePct == 0 ? "The charge is 0%. The drill needs some."
                     : rig?.Ores?.Count == 0 ? $"Your reading{(at == null ? " here" : $" of {at}")} is barren: nothing to mine here."
                     : sentence ?? (ore == null ? "Pick an ore." : null);
-                return Act(MineId, IsCore ? "Core" : ore == null ? "Mine" : $"Mine {TacSimGroundWords.Ore(ore)}", $"mine {ore} go", why);
+                // While it drills the slot has the name of what it drills, whichever tab is open.
+                string words = now.IsRun && now.Doing.RunOre.Length > 0 ? now.Doing.RunOre : ore == null ? string.Empty : TacSimGroundWords.Ore(ore);
+                return Act(MineId, now.IsCore || IsCore && !now.IsRun ? "Core" : $"Mine {words}".TrimEnd(), $"mine {ore} go", why);
             }
         }
 
@@ -110,8 +124,22 @@ namespace TacSim.UI
         /// <summary>`82%` or `up to 82%`, and null where no percent holds: after somebody else has drilled there, and while the drill is cool.</summary>
         internal string Risk => RigNow(Slot).Ask is { } ask && ask.CrushPct > 0 && (ask.Yes.Length > 0 || ask.Full != null) ? $"{(ask.IsUpTo ? "up to " : string.Empty)}{ask.CrushPct}%" : null;
 
+        /// <summary>The ore that the next core of the hole brings, as `metals`, or null while nobody can say. It is that of the order of the server, and not that of the open tab.</summary>
+        internal string HoleGives
+        {
+            get
+            {
+                if (RigNow(Slot).Ask is not { } ask) return null;
+                if (ask.Yes.Length > 0) return Site?.Families.FirstOrDefault(family => ask.Yes.StartsWith(Tv($"mine {family} at="), StringComparison.Ordinal));
+                // With a full hopper there is a next core. After somebody else has drilled there, there is none.
+                return ask.Full != null && Rig?.Ores?.Count == 1 ? Rig.Ores[0] : null;
+            }
+        }
+
         internal TacSimAct LeaveIt => Here(LeaveId, "Leave it", Leave);
         internal TacSimAct ShowTheQuestion => Here(AskId, "Show the question", ShowQuestion);
+        /// <summary>A find of a core that left no question: it has been read.</summary>
+        internal TacSimAct CloseFind => Here(CloseId, "Close", Leave);
         internal TacSimAct Claims => Here(ClaimsId, "Claims", _hud.OpenClaims);
 
         internal TacSimAct Unload => Act(UnloadId, "Unload", "unload go", !RigNow(Slot).IsInBay ? TacSimGroundWords.InTheBay : Rig?.HopperKg == 0L ? "the hopper is empty" : null);
@@ -172,7 +200,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The ore that the quest still has to mine, or nothing.</summary>
-        private string NeedsOre => _hud.QuestJournal != null && _hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var quest) && quest.HasMineStep && !quest.MineDone ? quest.RecommendedFamily ?? string.Empty : string.Empty;
+        internal string NeedsOre => _hud.QuestJournal != null && _hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var quest) && quest.HasMineStep && !quest.MineDone ? quest.RecommendedFamily ?? string.Empty : string.Empty;
 
         /// <summary>
         /// The id of the act in sight that does the step, or null. That act has the diamond and keeps its look, and then no amber button stands anywhere.

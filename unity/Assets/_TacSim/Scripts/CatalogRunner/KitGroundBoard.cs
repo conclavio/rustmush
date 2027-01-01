@@ -45,7 +45,7 @@ namespace TacSim.Tests
         private static TacSimAct Quietly(bool on) => new TacSimAct { Id = "kit:quietly", Label = "quietly", Command = on ? "example" : null, Reason = on ? null : "It waits.", GoesOnce = true };
 
         /// <summary>The widths of the six of a rig: each name and each second line that it ever has stands whole.</summary>
-        internal static readonly float[] Shares = { 84f, 112f, 156f, 90f, 98f, 150f };
+        internal static readonly float[] Shares = TacSimRigSlots.Shares;
 
         private static void Slots(RectTransform board, float x, float y)
         {
@@ -59,11 +59,11 @@ namespace TacSim.Tests
                 y += 18f + TacSimSlotBar.Height + 8f;
             }
             const string waits = "It waits.";
-            Row("A rig at rest on a pocket, and the next step of the quest", Slot(84f, "Scan", "25 s"), Slot(112f, "Sound", "50 s", beside: Quietly(true)), Slot(156f, "Mine strategic ore", "as many as fit", isOfQuest: false), Slot(90f, "Claims", "the chart"),
-                Slot(98f, "Unload", "in the bay", waits), Slot(150f, "Bring the rig in", "the drive and 13 s", isOfQuest: true));
-            Row("All of them off, one on its way", Slot(84f, "Scan", "25 s", isOut: true), Slot(112f, "Sound", "50 s", waits, beside: Quietly(false)), Slot(156f, "Mine carbon ore", "the plan mines", waits), Slot(90f, "Claims", "the chart"),
-                Slot(98f, "Unload", "12 t · 25 s", waits), Slot(150f, "Bring the rig in", "0:20 left", waits));
-            Row("At the hole, and in the bay", Slot(84f, "Scan", "38 s"), Slot(112f, "Sound", "1:03", beside: Quietly(true)), Slot(156f, "Go deeper", "up to 82%"), Slot(90f, "Claims", "the chart"), Slot(98f, "Unload", "5 t · 25 s"), Slot(150f, "Launch", "13 s"));
+            Row("A rig at rest on a pocket, and the next step of the quest", Slot(80f, "Scan", "25 s"), Slot(112f, "Sound", "50 s", beside: Quietly(true)), Slot(156f, "Mine strategic ore", "as many as fit", isOfQuest: false), Slot(90f, "Claims", "the chart"),
+                Slot(102f, "Unload", "in the bay", waits), Slot(150f, "Bring the rig in", "the drive and 13 s", isOfQuest: true));
+            Row("All of them off, one on its way", Slot(80f, "Scan", "25 s", isOut: true), Slot(112f, "Sound", "50 s", waits, beside: Quietly(false)), Slot(156f, "Mine carbon ore", "the plan mines", waits), Slot(90f, "Claims", "the chart"),
+                Slot(102f, "Unload", "0.4 t · 25 s", waits), Slot(150f, "Bring the rig in", "0:20 left", waits));
+            Row("At the hole, and in the bay", Slot(80f, "Scan", "38 s"), Slot(112f, "Sound", "1:03", beside: Quietly(true)), Slot(156f, "Go deeper", "up to 82%"), Slot(90f, "Claims", "the chart"), Slot(102f, "Unload", "5 t · 25 s"), Slot(150f, "Launch", "13 s"));
             Row("Eight of a fight, seven of a replay", Enumerable.Range(1, 8).Select(n => Slot(1f, n == 8 ? "Exit" : $"Slot {n}", n == 1 ? "ready" : n == 2 ? "5.1 s" : string.Empty)).ToArray());
         }
 

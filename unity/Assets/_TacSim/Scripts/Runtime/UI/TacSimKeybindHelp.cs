@@ -137,6 +137,7 @@ namespace TacSim.UI
                 "<b>[LMB Unit]</b> Lock   <b>[Shift+LMB / Minimap]</b> Drive Cell\n" +
                 "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F/Shift+F]</b> Hold/Auto   <b>[Tab]</b> Cycle\n" +
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
+                "<b>Rig:</b> [1–6] Numbered Acts   [W A S D / LMB] Drive   [G] Claims in the Chart\n" +
                 "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
                 "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit\n" +
                 "[- / =] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";

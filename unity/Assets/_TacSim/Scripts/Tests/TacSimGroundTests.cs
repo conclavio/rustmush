@@ -29,10 +29,11 @@ namespace TacSim.Tests
             _coord.Hud.FollowGround();
         }
 
-        private void TheNewGround(JsonNode frame = null, double nowIc = 7_978, float width = 1600f, float height = 900f)
+        /// <param name="all">Boxes in every place, for the tests of the frame. Without it the parts that are there stand in theirs.</param>
+        private void TheNewGround(JsonNode frame = null, double nowIc = 7_978, float width = 1600f, float height = 900f, bool all = true)
         {
             OnSiteWithTwoRigs(opens: false);
-            _standIns = GroundStandIn.Fill(_coord.Hud);
+            _standIns = GroundStandIn.Fill(_coord.Hud, all);
             _coord.Hud.HudSizeForTests = new Vector2(width, height);
             Trade.Rigs.Clock.Clear();
             Trade.Rigs.Clock.Read(nowIc, 0);
@@ -60,7 +61,7 @@ namespace TacSim.Tests
             }
             Assert.AreEqual(12, System.Enum.GetValues(typeof(TacSimGroundPlace)).Length);
             Check(false, "no part");
-            _standIns = GroundStandIn.Fill(_coord.Hud);
+            _standIns = GroundStandIn.Fill(_coord.Hud, all: true);
             Check(true, "all parts");
             for (int i = 0; i < 5; i++)
             {
@@ -79,7 +80,7 @@ namespace TacSim.Tests
         public void APartMissing_KeepsTheOlderScreen()
         {
             OnSiteWithTwoRigs();
-            GroundStandIn.Fill(_coord.Hud);
+            GroundStandIn.Fill(_coord.Hud, all: true);
             var parts = (Dictionary<TacSimGroundPlace, ITacSimGroundPart>)typeof(TacSimGround).GetField("_parts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(NewGround);
             parts.Remove(TacSimGroundPlace.Hopper);
             Assert.IsFalse(NewGround.Stands);

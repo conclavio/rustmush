@@ -20,6 +20,8 @@ namespace TacSim.UI
         internal bool IsRed;
         /// <summary>One button at the right, or null.</summary>
         internal TacSimAct Act;
+        /// <summary>Nobody tells of it now, such as without a connection: it is dim, and stands still.</summary>
+        internal bool IsOld;
     }
 
     /// <summary>
@@ -30,7 +32,7 @@ namespace TacSim.UI
     {
         internal const float Width = TacSimSlotBar.Width, Least = 48f, WithSentence = 66f, SentenceLine = 18f, Between = 4f, OverSlots = 8f;
         internal const string Name = "GoesOnLine", RowName = "GoesOnRow", BarName = "GoesOnDone";
-        private const float Side = 14f, TextLine = 20f, TextTop = 9f, SentenceTop = 31f, BarHeight = 3f, BarFoot = 7f, AfterSign = 8f, BeforeTime = 16f;
+        private const float Side = 14f, TextLine = 20f, TextTop = 9f, SentenceTop = 31f, BarHeight = 3f, BarFoot = 7f, AfterSign = 8f, BeforeTime = 16f, OldBar = 0.6f;
 
         private sealed class View
         {
@@ -40,6 +42,8 @@ namespace TacSim.UI
             internal Image Track, Bar;
             internal TacSimKitButton Button;
             internal TacSimGoesOnRow Row;
+            internal float BarTop;
+            internal CanvasGroup Fade;
         }
 
         private readonly Font _font;
@@ -68,6 +72,7 @@ namespace TacSim.UI
                 Button = new TacSimKitButton(root, $"GoesOnAct_{_views.Count}", _font, _desk, TacSimKitButton.InRow, ownLine: false, listens: false),
             };
             TacSimFonts.Wear(view.Time, TacSimFace.Number);
+            view.Fade = view.Bar.gameObject.AddComponent<CanvasGroup>();
             view.Sentence.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(view.Sentence);
             return view;
@@ -118,6 +123,9 @@ namespace TacSim.UI
                 right -= Side;
             }
             view.Chrome.Wear(new TacSimSkin(row.IsRed ? TacSimPalette.HostileFill : TacSimPalette.PanelFill, row.IsRed ? TacSimPalette.Red : TacSimPalette.Hairline));
+            // The box stays as it is: the world behind it can be bright.
+            view.Words.color = view.Time.color = row.IsOld ? TacSimPalette.TextMuted : TacSimPalette.Text;
+            view.Fade.alpha = row.IsOld ? OldBar : 1f;
             view.Time.text = row.Time ?? string.Empty;
             float time = view.Time.text.Length == 0 ? 0f : Mathf.Ceil(view.Time.preferredWidth), left = Side;
             TacSimKitWords.Switch(view.Sign, row.IsRed);
@@ -145,11 +153,23 @@ namespace TacSim.UI
             }
             bool hasBar = row.Done01 != null;
             TacSimKitWords.Switch(view.Track, hasBar);
-            float done = Mathf.Round((Width - 2f * Side) * Mathf.Clamp01(row.Done01 ?? 0f));
-            TacSimKitWords.Switch(view.Bar, hasBar && done > 0f);
-            TacSimKitWords.Stand(view.Track.rectTransform, Side, height - BarFoot - BarHeight, Width - 2f * Side, BarHeight);
-            TacSimKitWords.Stand(view.Bar.rectTransform, Side, height - BarFoot - BarHeight, done, BarHeight);
+            view.BarTop = height - BarFoot - BarHeight;
+            TacSimKitWords.Stand(view.Track.rectTransform, Side, view.BarTop, Width - 2f * Side, BarHeight);
+            DrawBar(view, row.Done01);
             return height;
+        }
+
+        private static void DrawBar(View view, float? done01)
+        {
+            float done = Mathf.Round((Width - 2f * Side) * Mathf.Clamp01(done01 ?? 0f));
+            TacSimKitWords.Switch(view.Bar, done > 0f);
+            if (view.Bar.rectTransform.sizeDelta.x != done || done01 == null) TacSimKitWords.Stand(view.Bar.rectTransform, Side, view.BarTop, done, BarHeight);
+        }
+
+        /// <summary>Between two draws: how much is done of a row that has a bar.</summary>
+        internal void Move(int at, float? done01)
+        {
+            if (at < _views.Count && _views[at].Row?.Done01 != null && done01 != null) DrawBar(_views[at], done01);
         }
 
         internal string Words => string.Join("\n", _views.Where(view => view.Row != null).Select(view =>
