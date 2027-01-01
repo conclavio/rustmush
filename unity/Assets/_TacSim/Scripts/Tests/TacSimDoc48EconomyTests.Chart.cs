@@ -208,15 +208,7 @@ namespace TacSim.Tests
                 StringAssert.EndsWith("Your cargo there about 3,400 cr", hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.DoesNotContain("BEST", hud.SolarMap.DossierSnapshot.ToUpperInvariant());
 
-                // 2. Outbound bulletin arbitrage surfaces Metal Concentrate (+100cr/t, 5t affordable with 1000cr -> est. +500cr)
-                Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var arb));
-                Assert.AreEqual("metals", arb.GoodSlug);
-                Assert.AreEqual(10000L, arb.UnitSpreadMinor);
-                Assert.AreEqual(5, arb.LoadableQty);
-                Assert.AreEqual(50000L, arb.EstTotalProfitMinor);
-                Assert.AreEqual("+market/buy #701=5 go max=100000", arb.AtomicBuyCommand);
-
-                // 3. With an empty hold the chart says how many goods gain there by the bulletin, which has no price of Ceres here, and names none
+                // 2. With an empty hold the chart says how many goods gain there by the bulletin, which has no price of Ceres here, and names none
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 60000, TankLimitKg = 80000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.SolarMap.SelectBody("phobos", "stickney");

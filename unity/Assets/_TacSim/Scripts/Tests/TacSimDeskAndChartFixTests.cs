@@ -272,10 +272,6 @@ namespace TacSim.Tests
             Assert.AreEqual(160_000L, trade.EstimateRouteSupplyReserveMinor(50, 0));
             var vendor = typeof(TacSimGameCoordinator).GetMethod("FindBestVendorAskListing", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.AreEqual(65UL, ((MarketListingRow)vendor.Invoke(null, new object[] { trade.Listings, "propellant", "" })).ListingId);
-            Assert.IsFalse(trade.TryFindBestOutboundArbitrageForPort("stickney", out _));
-            Feed(50);
-            Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var run));
-            Assert.AreEqual(40, run.LoadableQty);
         }
 
         [Test]

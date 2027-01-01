@@ -143,8 +143,6 @@ namespace TacSim.World
         public string Reason = string.Empty;
         /// <summary>With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.</summary>
         public string Advice = string.Empty;
-        /// <summary>The throttle at which what is aboard is enough for a mining site and back, or null.</summary>
-        public int? ThrottleThatFits => ThrottleFit?.Throttle;
         /// <summary>The same with its figures, or null.</summary>
         public TacSimThrottleFit ThrottleFit;
         /// <summary>What the player can choose. It does not depend on the arrival that was asked for.</summary>
@@ -425,6 +423,13 @@ namespace TacSim.World
             var (via, throttle, arrive) = Picked(at);
             return View(at, via, throttle, arrive).Passage;
         }
+
+        /// <summary>
+        /// The passage of a departure that has picks of its own, such as one under "To file". With the picks of the sailing desk it is that of
+        /// <see cref="To"/>. Null for a place that this port does not clear her for: the server would only refuse the question.
+        /// </summary>
+        internal TacSimPassage For(TacSimDeparting voyage) =>
+            voyage == null || _trade.HasPassage || !CanClearFor(voyage.To) ? null : View(voyage.To, voyage.Via, voyage.Throttle, voyage.Arrive, voyage.FuelT).Passage;
 
         /// <summary>
         /// The line of figures under the question before <paramref name="voyage"/>, or nothing. A departure for the plan has them

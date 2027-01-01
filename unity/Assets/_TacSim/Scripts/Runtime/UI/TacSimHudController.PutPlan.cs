@@ -8,20 +8,8 @@ namespace TacSim.UI
 
         partial void PutPlan()
         {
-            PlanPage = new TacSimPlanView(this, Sailing.Into, _uiFont, new TacSimPlanPassages(() => _boundWs?.PortFeeds));
+            PlanPage = new TacSimPlanView(this, Sailing.Into, _uiFont);
             Sailing.Put(TacSimSailingPage.Plan, PlanPage);
         }
-
-        // ---- Names of the old half, which the tests of the runs still call -------------------------------------------
-        // Nobody picks the run that earns most any more, so there is nothing behind them. They go with those tests.
-
-        public string TopBulletinLoopLabelSnapshot => string.Empty;
-        public bool IsTopBulletinLoopInteractable => false;
-        public bool TriggerQueueTopBulletinLoopForTests() => false;
-        public string SailingBackhaulSummarySnapshot => string.Empty;
-        public bool IsSailingBackhaulButtonVisible => false;
-        public bool IsSailingBackhaulButtonInteractable => false;
-        public string SailingBackhaulButtonLabelSnapshot => string.Empty;
-        public bool TriggerQueueDestinationBackhaulForTests() => false;
     }
 }

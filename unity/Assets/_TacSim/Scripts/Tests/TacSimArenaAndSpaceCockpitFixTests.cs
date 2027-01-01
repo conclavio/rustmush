@@ -1110,7 +1110,7 @@ namespace TacSim.Tests
             var hud = BuildHud(null, null);
             var palette = hud.CommandPalette;
             var sent = new List<string>();
-            palette.OnCommandRequested += sent.Add;
+            palette.OnTypedLineRequested += sent.Add;
             const string History = "Simulator Match History (Replay IDs)";
             void Type(string line)
             {

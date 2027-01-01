@@ -31,12 +31,13 @@ namespace TacSim.UI
             (_passages, _redraw) = (passages, redraw);
             _head = TacSimKitChoices.Root(into, "ArrivalsHead");
             _into = TacSimKitChoices.Root(into, "ArrivalsRows");
-            TacSimKitColumn Column(string head, float least, bool isRight = false, bool grows = false) => new TacSimKitColumn { Head = head, Least = least, IsRight = isRight, Grows = grows };
+            // The figures have less air than other columns have: `10 crew-days` needs 73 of what is missing.
+            TacSimKitColumn Column(string head, float least, bool isRight = false, bool grows = false, float air = TacSimKitTable.Side) => new TacSimKitColumn { Head = head, Least = least, IsRight = isRight, Grows = grows, Air = air };
             Table = new TacSimKitTable(_head, _into, font, desk, TacSimKitTable.Low)
             {
                 Columns = new[]
                 {
-                    Column(null, 26f), Column("Arrival, by hour", 126f), Column("There", 210f, grows: true), Column("Fuel", 60f, true), Column("Crew-days", 76f, true), Column("Missing", 70f, true), Column("Drive off", 74f, true), new TacSimKitColumn(),
+                    Column(null, 26f), Column("Arrival, by hour", 126f), Column("There", 210f, grows: true), Column("Fuel", 60f, true, air: 5f), Column("Crew-days", 76f, true, air: 5f), Column("Missing", 70f, true, air: 5f), Column("Drive off", 74f, true), new TacSimKitColumn(),
                 },
                 PartColumn = 2, MakePart = on => new TacSimKitFieldPart(on, HourName, font, TypedField, FieldHeight, (_, words) => Type(words)),
             };
@@ -107,8 +108,9 @@ namespace TacSim.UI
             string picked = _passages().Arrive;
             var rows = _rows.Select(arrival => RowOf(arrival, picked == arrival.Arrive, now)).ToList();
             rows.Add(HourOf(passage, IsHour(picked), now));
-            TacSimKitChoices.Place(_head, x, y, width, TacSimKitTable.HeadHeight);
             float high = Table.Draw(rows, width, passage.IsOld);
+            // The table puts its head at the corner of the page, so this comes after it.
+            TacSimKitChoices.Place(_head, x, y, width, TacSimKitTable.HeadHeight);
             TacSimKitChoices.Place(_into, x, y + TacSimKitTable.HeadHeight, width, high);
             return TacSimKitTable.HeadHeight + high;
         }
@@ -122,10 +124,10 @@ namespace TacSim.UI
         {
             long there = (long)Math.Floor(now + arrival.IcSecs / TacSimIcRate.Now);
             var row = new TacSimKitTableRow { Key = arrival.Arrive ?? SoonestKey, Radio = isPicked, IsPicked = isPicked, Open = () => Pick(arrival.Arrive), Cells = new TacSimKitCell[7] };
-            row.Cells[1] = new TacSimKitCell { Words = NameOf(arrival) };
+            row.Cells[1] = new TacSimKitCell { Words = NameOf(arrival), IsWhole = true };
             // The figures of another route would be false ones, and the button under the pointer must not jump.
             if (IsStale) return row;
-            row.Cells[2] = new TacSimKitCell { Words = TacSimOwnTime.Clock(there), IsFigure = true, Unit = DayOf(there, now) };
+            row.Cells[2] = new TacSimKitCell { Words = TacSimOwnTime.Clock(there), IsFigure = true, Unit = DayOf(there, now), UnitIsWords = true };
             Figures(row, arrival.BurnT, arrival.CrewDays, arrival.TankShortT, arrival.StoresShortDays, arrival.DriveOff);
             return row;
         }

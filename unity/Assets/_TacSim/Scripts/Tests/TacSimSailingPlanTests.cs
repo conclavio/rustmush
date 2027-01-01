@@ -103,11 +103,8 @@ namespace TacSim.Tests
     {
         private const string Hulls = @"port.fleet {""sections"":[""hulls""]}";
         private string PlanPageWords => _coord.Hud.PlanPage.Words;
-        /// <param name="act">The id of an act, or what the test of the departures calls it.</param>
-        private void PressPlan(string act) => _coord.Hud.PressPlan(act == "Check" ? TacSimPlanFoot.CheckId : act == "Confirm Departure" ? TacSimPlanFoot.FileId : act);
-
-        /// <summary>For the test of the departures, which reads the plan too.</summary>
-        private (string Shown, int Lines) PlanRows => (PlanPageWords, PlanPageWords.Split('\n').Length);
+        /// <param name="act">The id of an act.</param>
+        private void PressPlan(string act) => _coord.Hud.PressPlan(act);
 
         /// <summary>The server has this sample of a plan from now on.</summary>
         private void Files(string file, string set = "{}")
@@ -184,13 +181,14 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             var page = hud.PlanPage;
             Assert.AreEqual(steps, page.Buttons.Count(button => button.Label == "Strike"));
-            Assert.AreEqual(617f, hud.Sailing.Size.y);
+            // The band of the quest takes 44 and 10 under it.
+            Assert.AreEqual(quest ? 563f : 617f, hud.Sailing.Size.y);
 
             // The list takes all that the card and the foot leave, and what it has no room for scrolls in it.
             var orders = (RectTransform)page.Root.Find("PlanOrders");
             float top = -orders.offsetMax.y, room = orders.sizeDelta.y;
             Assert.AreEqual(page.Card.sizeDelta.y + 10f, top);
-            Assert.Greater(top + room, 560f);
+            Assert.Greater(top + room, quest ? 506f : 560f);
             Assert.AreEqual(steps == 16, page.List.Needs > room);
         }
 

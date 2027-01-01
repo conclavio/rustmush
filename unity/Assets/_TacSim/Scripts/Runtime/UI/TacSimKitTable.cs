@@ -37,6 +37,10 @@ namespace TacSim.UI
         public string Words;
         /// <summary>Behind the figure, quieter, such as "cr a tonne".</summary>
         public string Unit;
+        /// <summary>The unit is a word and no part of the figure, such as "tomorrow" behind an hour.</summary>
+        public bool UnitIsWords;
+        /// <summary>Words that never wrap, as a figure does not: their column gets wider, and another one gives.</summary>
+        public bool IsWhole;
         /// <summary>A line under it, small and quiet. It wraps.</summary>
         public string Second;
         /// <summary>The line under it is a figure too, such as the fuel under a time: in the face of the figures, and it never wraps.</summary>
@@ -63,7 +67,7 @@ namespace TacSim.UI
 
         internal bool ReadsAs(TacSimKitCell other)
         {
-            if (other == null || Words != other.Words || Unit != other.Unit || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
+            if (other == null || Words != other.Words || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
                 Ink != other.Ink || Span != other.Span || IsStacked != other.IsStacked || (Parts?.Count ?? -1) != (other.Parts?.Count ?? -1)) return false;
             for (int i = 0; Parts != null && i < Parts.Count; i++)
                 if (Parts[i].Words != other.Parts[i].Words || (Parts[i].Open == null) != (other.Parts[i].Open == null)) return false;
@@ -195,7 +199,7 @@ namespace TacSim.UI
         /// <summary>The line under a figure widens the column up to this, and wraps beyond.</summary>
         private const float LongestSum = 140f;
         private const float DotSize = 9f, DotIndent = 6f, MarkGap = 7f;
-        private const float RadioSize = 14f, RadioDisk = 7f, BehindPart = 8f;
+        private const float RadioSize = 14f, RadioDisk = 7f, RadioColumn = 26f, BehindPart = 8f;
         /// <summary>Over and under the words of a row that hang from its upper edge, and of one that is only a text.</summary>
         private const float TopAir = 8f, SaysTop = 7f;
         /// <summary>The mark of the quest. It has this size wherever it stands in the terminal: in a row, in the band and in the line of the ship.</summary>
@@ -694,6 +698,8 @@ namespace TacSim.UI
                 if (view.Second != null && view.Second.horizontalOverflow != HorizontalWrapMode.Wrap) view.Second.horizontalOverflow = HorizontalWrapMode.Wrap;
                 WriteMarks(view);
                 if (view.Needs.Length > 0) view.Needs[view.Needs.Length - 1] = NeedOfActs(view);
+                // Its column has no words, and would give all its width to one that lacks some: the ring then stands on the name.
+                if (row.Radio != null && view.Needs.Length > 0) view.Needs[0] = Mathf.Max(view.Needs[0], RadioColumn);
             }
             view.Written = row.Copy();
             view.At = (scale, why);
@@ -794,7 +800,7 @@ namespace TacSim.UI
             var color = ColorOf(cell?.Ink ?? TacSimKitInk.Plain);
             float need = 0f;
             if (Say(ref on.Words, view.Root, parts ? null : cell?.Words, isSmall ? 12 : 13, face, color)) need = WidthOf(on.Words);
-            if (Say(ref on.Unit, view.Root, parts ? null : cell?.Unit, 13, TacSimFace.Number, TacSimPalette.TextMuted)) need += UnitGap + WidthOf(on.Unit);
+            if (Say(ref on.Unit, view.Root, parts ? null : cell?.Unit, 13, cell?.UnitIsWords == true ? TacSimFace.Body : TacSimFace.Number, TacSimPalette.TextMuted)) need += UnitGap + WidthOf(on.Unit);
             if (Say(ref on.First, view.Root, cell?.First, 12, TacSimFace.Body, TacSimPalette.TextMuted)) need = Mathf.Max(need, WidthOf(on.First));
             if (Say(ref on.Second, view.Root, cell?.Second, 12, cell?.SecondIsFigure == true ? TacSimFace.Number : TacSimFace.Body, cell?.SecondInk is { } quiet ? ColorOf(quiet) : TacSimPalette.TextMuted))
             {
@@ -830,7 +836,7 @@ namespace TacSim.UI
             return Mathf.Max(tag, cell != null && IsOneLine(cell) ? need : Mathf.Min(need, LeastWords));
         }
 
-        private static bool IsOneLine(TacSimKitCell cell) => cell.IsFigure || !string.IsNullOrEmpty(cell.Unit);
+        private static bool IsOneLine(TacSimKitCell cell) => cell.IsFigure || cell.IsWhole || !string.IsNullOrEmpty(cell.Unit);
 
         private PartView MakeWordPart(View view, int cell, int at)
         {

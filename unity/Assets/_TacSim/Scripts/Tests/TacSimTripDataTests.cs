@@ -54,7 +54,7 @@ namespace TacSim.Tests
                 Passage("port_passage", @"{ ""asked"": { ""arrive_ic"": 9, ""fuel_t"": null, ""is_met"": false } }").IsMet,
                 Passage("port_passage", @"{ ""asked"": null }").IsMet));
             var fit = Passage("port_passage_site", @"{ ""throttle_that_fits"": { ""throttle_permille"": 520, ""burn_t"": 3, ""crew_days"": 1, ""total_ic_secs"": 5000 } }");
-            Assert.AreEqual((520, (int?)3, (int?)1, (int?)520), (fit.ThrottleFit.Throttle, fit.ThrottleFit.BurnT, fit.ThrottleFit.CrewDays, fit.ThrottleThatFits));
+            Assert.AreEqual((520, (int?)3, (int?)1), (fit.ThrottleFit.Throttle, fit.ThrottleFit.BurnT, fit.ThrottleFit.CrewDays));
         }
 
         [Test]

@@ -49,16 +49,6 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>A button that spends, after its label at rest was written.</summary>
-        private void DrawSpending(Text label, List<string> buys, long totalMinor)
-        {
-            if (label == null) return;
-            buys.RemoveAll(string.IsNullOrEmpty);
-            string sends = OneAfterAnother(buys);
-            if (IsTradeOut(sends)) label.text = SentLabel;
-            else _twice.RedrawnToPay(sends, FormatTotal(totalMinor), label);
-        }
-
         private static string OneAfterAnother(List<string> commands) => string.Join("\n", commands);
         private static string FormatTotal(long minor) => string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr", minor / 100m);
 

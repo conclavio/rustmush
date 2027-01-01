@@ -194,7 +194,8 @@ namespace TacSim.Tests
             {
                 Frame(stage, screen);
                 RectTransform Part(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).First(part => part.name == name);
-                Assert.AreEqual(stage.Hud.Terminal.BodyHeight - 46f, stage.Hud.Sailing.Size.y);
+                // The band of the quest takes 44 and 10 under it.
+                Assert.AreEqual(stage.Hud.Terminal.BodyHeight - 46f - 54f, stage.Hud.Sailing.Size.y);
                 Assert.Greater(Part("PlanOrders").sizeDelta.y, 180f, $"the plan at {screen}");
             }
         });

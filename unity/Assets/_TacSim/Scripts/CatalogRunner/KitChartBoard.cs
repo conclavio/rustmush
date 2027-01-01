@@ -74,7 +74,7 @@ namespace TacSim.Tests
                 port.Rows(("Now", "5 h 21 min · 56 t", null), ("Fastest", "3 h 16 min · 36 t", TacSimChartWords.OnDay(270)), ("Slowest", "today", null));
                 port.Words("The text of the place stands here, and scrolls with all that is in the middle of the card.");
                 port.Foot(new[] { ("A sample of a reason: the server says it, and it stands whole over the buttons.", TacSimKitLine.Tone.Refused) }, _ => "5 h 21 min (5.4 game days), there about 14:05 (21:05 UTC) today.",
-                    new[] { Act("kit:departure", "Open the departure"), Act("kit:depart", "Queue depart", names: "leaves for Stickney Yards at once") }, new[] { Act("kit:supplies", "Top up", "1,800 cr") });
+                    new[] { Act("kit:departure", "Open the departure"), Act("kit:depart", "Add to the plan", names: "leaves for Stickney Yards at once") }, new[] { Act("kit:supplies", "Top up", "1,800 cr") });
                 port.End(0f, high + TacSimKitCard.Gap, Wide, under);
             }
             desk.OnChanged += DrawPort;

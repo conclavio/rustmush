@@ -66,6 +66,8 @@ namespace TacSim.Tests
                 _out.Clear();
                 _coord.ExecutePlayerCommand(line);
                 Assert.IsEmpty(_out, line);
+                // A new order waits under "To file", and nothing asks about it before the player files it there.
+                if (TacSimPlanDraft.IsNewOrder(line)) continue;
                 Assert.IsTrue(Callouts().Exists(text => text.Contains(act.Says)), line);
                 _coord.ExecutePlayerCommand(line);
                 CollectionAssert.AreEqual(new[] { line }, _out);

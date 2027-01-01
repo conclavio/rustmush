@@ -87,6 +87,7 @@ namespace TacSim.Tests
                 TypeIn(stage, "leaveHour", "07:10");
                 TypeIn(stage, "arriveHour", "15:10");
             }),
+            Planned("sailing-way-back", "by name".ToUpperInvariant(), ShortOfFuel, stage => stage.Hud.PickTripTo("stickney"), stage => PressPlanAct(stage, TacSimPlanActs.BackId)),
             Planned("sailing-form-places", "Shipyard on Phobos, Mars", ShortOfFuel, stage =>
             {
                 InForm(stage, TacSimOrderForm.Depart);

@@ -160,7 +160,7 @@ namespace TacSim.UI
             bool isOfQuest = place.Venue == state.QuestPort, isHop = place.IsSite && IsHop(state.Frame, place);
             var cells = new List<TacSimKitCell>
             {
-                new TacSimKitCell { Words = place.Name, IsStrong = true, Ink = isOfQuest ? TacSimKitInk.Quest : TacSimKitInk.Plain, Second = isHop ? null : place.About?.Kind },
+                new TacSimKitCell { Words = place.Name, IsStrong = true, Ink = isOfQuest ? TacSimKitInk.Quest : TacSimKitInk.Plain, Second = isHop || place.Route == null ? null : place.About?.Kind },
             };
             if (place.Route == null)
             {
@@ -177,6 +177,8 @@ namespace TacSim.UI
             return new TacSimKitTableRow
             {
                 Key = place.Venue, IsOfQuest = isOfQuest, IsPicked = state.Pick.Kind == TacSimChartPicks.Place && state.Pick.Port == place.Venue, Open = () => open(place), Cells = cells.ToArray(),
+                // Without figures beside it, what the place is has their columns too, and stays on one line.
+                Second = place.Route == null ? place.About?.Kind : null, SecondSpan = atLoad ? 3 : 2,
             };
         }
 

@@ -189,24 +189,32 @@ namespace TacSim.UI
             TacSimKitChoices.Place(_root, 0f, 0f, size.x, size.y);
             var trade = _hud.Trade;
             _top.Begin();
-            _flight.SetShown(false);
-            _card.Hide();
             Add = null;
-            bool isAtBerth = false;
+            bool isAtBerth = false, isFlight = false;
             var now = TacSimFlightPage.NowOf(_hud);
             bool hasShip = trade.ShipHullId.Length > 0 || trade.Passages.Ports?.Count > 0;
             // Until the market was read nobody knows whether there is a ship.
             if (!hasShip && !trade.KnowsPort) _card.Say(0f, 0f, Mathf.Min(CardWide, size.x), null, TacSimChartActs.Asked);
             else if (!hasShip) DrawNoShip(size);
             else if (trade.BerthState == "free_flight") _card.Say(0f, 0f, CardWide, FreeFlight, NoDeparture);
-            else if (trade.HasPassage && trade.IsVoyageDeparting) DrawCleared(size, now);
-            else if (trade.HasPassage || now?.IsStopped == true && now.HullId == trade.ShipHullId) _flight.Draw(size, now, isCleared: false);
+            else if (trade.HasPassage && trade.IsVoyageDeparting)
+            {
+                isFlight = true;
+                DrawCleared(size, now);
+            }
+            else if (trade.HasPassage || now?.IsStopped == true && now.HullId == trade.ShipHullId)
+            {
+                isFlight = true;
+                _flight.Draw(size, now, isCleared: false);
+            }
             else
             {
                 isAtBerth = true;
                 DrawBerth(size);
             }
             _top.End();
+            _card.End();
+            if (!isFlight) _flight.SetShown(false);
             TacSimKitWords.Switch(_view, isAtBerth);
             if (isAtBerth) return;
             TacSimKitWords.Switch(_box.Root, false);

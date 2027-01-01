@@ -957,6 +957,7 @@ namespace TacSim.Core
             if (Hud.CommandPalette != null)
             {
                 Hud.CommandPalette.OnCommandRequested += cmd => GivePanelCommand(cmd);
+                Hud.CommandPalette.OnTypedLineRequested += Hud.SendTyped;
                 Hud.CommandPalette.OnPrefillCommandRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.CommandPalette.OnPlotStationRoomRequested += roomId => PlotStationWayfinderRoute(roomId, autoWalk: true);
                 Hud.CommandPalette.OnPlotShipCompartmentRequested += compId => PlotShipWayfinderRoute(compId, autoWalk: true);
@@ -3153,9 +3154,14 @@ namespace TacSim.Core
             return true;
         }
 
+        /// <summary>A macro of the player goes out now. It is a command of their own, as a typed line is.</summary>
+        private bool _sendsMacro;
+
         public void ExecutePlayerCommand(string cmd)
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
+            // A new order of a quest, of a talk or of any button waits under "To file" like every other one (ruled on 2026-12-31).
+            if (!_sendsMacro && Hud != null && Hud.TakesNewOrder(cmd)) return;
 
             if (cmd.StartsWith(WalkToCommand + " ", StringComparison.Ordinal))
             {
@@ -5220,7 +5226,11 @@ namespace TacSim.Core
             if (inActiveArena)
                 HandleArenaCockpitVerb(trimmed);
             else
-                ExecutePlayerCommand(trimmed);
+            {
+                _sendsMacro = true;
+                try { ExecutePlayerCommand(trimmed); }
+                finally { _sendsMacro = false; }
+            }
             return true;
         }
 

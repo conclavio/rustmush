@@ -54,7 +54,7 @@ namespace TacSim.UI
             var add = new TacSimAct
             {
                 // The word of a wreck stands on the button over it already.
-                Id = AddId, Label = "Add to the plan", Reason = notAdded == stop ? null : notAdded,
+                Id = AddId, Label = TacSimRunWords.Add, Reason = notAdded == stop ? null : notAdded,
                 Local = notAdded != null ? (Action)null : () => hud.AddDeparture(trade.Passages.Command("+ship/order depart", venue), venue),
             };
             it.Add = add;
@@ -90,10 +90,7 @@ namespace TacSim.UI
         internal static string Flight(string name, TacSimPassage passage)
         {
             if (!(passage.IcSecs is { } secs)) return string.Empty;
-            var takes = new List<string>(2);
-            if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
-            if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days of provisions");
-            return TacSimTripActs.Joined($"{name}: {TacSimTripActs.There(TacSimChartWords.Flight(secs), passage)}", takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null);
+            return TacSimTripActs.Joined($"{name}: {TacSimTripActs.There(TacSimChartWords.Flight(secs), passage)}", TacSimTripActs.Takes(passage));
         }
 
         /// <summary>For an hour of the clock that is far off: another day can be meant, and the server asks once more for it.</summary>

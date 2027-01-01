@@ -45,7 +45,7 @@ namespace TacSim.UI
             public TacSimLogButton Button;
             public Text Aside, Second, Figure;
             public Image Mark, Diamond;
-            public float Top;
+            public float Top, High;
         }
 
         private sealed class Head
@@ -122,7 +122,7 @@ namespace TacSim.UI
             _sheet.Open();
             // Measured anew: a list that is not on the screen has a scale of 1.
             Draw(0f);
-            if (on != null && _shown.Contains(on) && _rows.TryGetValue(on, out var row)) ScrollTo(row.Top - (_view.sizeDelta.y - RowHeight) / 2f);
+            if (on != null && _shown.Contains(on) && _rows.TryGetValue(on, out var row)) ScrollTo(row.Top - (_view.sizeDelta.y - row.High) / 2f);
         }
 
         /// <summary>The same list with other figures, while it is open. It stays where the player reads it.</summary>
@@ -184,9 +184,8 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(group.Head)) at += LayHead(heads++, group, at, inner);
                 foreach (var pick in rows)
                 {
-                    Lay(pick, at, inner, isTall);
+                    at += Lay(pick, at, inner, isTall);
                     _shown.Add(pick.Id);
-                    at += RowHeight;
                 }
             }
             for (int i = heads; i < _heads.Count; i++) TacSimKitWords.Switch(_heads[i].Fill, false);
@@ -270,30 +269,33 @@ namespace TacSim.UI
             return LeftOf(pick) + row.Button.WordWidth + AsideGap + WidthOf(row.Aside) + (figure > 0f ? FigureGap + figure : 0f) + Right <= inner;
         }
 
-        private void Lay(TacSimKitPick pick, float y, float inner, bool isTall)
+        /// <returns>Its height. A row with no second line is low, also in a list where others have one.</returns>
+        private float Lay(TacSimKitPick pick, float y, float inner, bool isTall)
         {
             var row = _rows[pick.Id];
             row.Top = y;
-            TacSimPanelColumn.Stand(row.Button.Root, 0f, y, inner, RowHeight);
             float left = LeftOf(pick), figure = WidthOf(row.Figure), name = row.Button.WordWidth;
             string under = isTall ? string.Join(" · ", new[] { pick.Aside, pick.Second }.Where(words => !string.IsNullOrEmpty(words))) : string.Empty;
             bool two = under.Length > 0, beside = !isTall && !string.IsNullOrEmpty(pick.Aside);
-            float top = Mathf.Floor((RowHeight - NameLine - (two ? SmallLine : 0f)) / 2f);
+            float high = row.High = two ? Tall : Low;
+            TacSimPanelColumn.Stand(row.Button.Root, 0f, y, inner, high);
+            float top = Mathf.Floor((high - NameLine - (two ? SmallLine : 0f)) / 2f);
             TacSimPanelColumn.Stand(row.Button.Word.rectTransform, left, top, name, NameLine);
             TacSimKitWords.Switch(row.Aside, beside);
             if (beside)
             {
                 row.Aside.text = pick.Aside;
-                TacSimPanelColumn.Stand(row.Aside.rectTransform, left + name + AsideGap, 0f, WidthOf(row.Aside), RowHeight);
+                TacSimPanelColumn.Stand(row.Aside.rectTransform, left + name + AsideGap, 0f, WidthOf(row.Aside), high);
             }
             TacSimKitWords.Switch(row.Second, two);
             row.Second.text = under;
             TacSimPanelColumn.Stand(row.Second.rectTransform, left, top + NameLine, Mathf.Max(0f, inner - left - Right), SmallLine);
             // In the middle of the row, or beside the name alone when the line under it goes on below the figure.
             bool isAbove = two && figure > 0f && left + WidthOf(row.Second) + AsideGap > inner - Right - figure;
-            TacSimPanelColumn.Stand(row.Figure.rectTransform, inner - Right - figure, isAbove ? top : 0f, figure, isAbove ? NameLine : RowHeight);
-            TacSimPanelColumn.Stand(row.Mark.rectTransform, CheckAt - 1f, Mathf.Floor((RowHeight - Check) / 2f), Check, Check);
+            TacSimPanelColumn.Stand(row.Figure.rectTransform, inner - Right - figure, isAbove ? top : 0f, figure, isAbove ? NameLine : high);
+            TacSimPanelColumn.Stand(row.Mark.rectTransform, CheckAt - 1f, Mathf.Floor((high - Check) / 2f), Check, Check);
             TacSimPanelColumn.Stand(row.Diamond.rectTransform, Names, top + Mathf.Floor((NameLine - Diamond) / 2f), Diamond, Diamond);
+            return high;
         }
 
         private Row Make(string id)

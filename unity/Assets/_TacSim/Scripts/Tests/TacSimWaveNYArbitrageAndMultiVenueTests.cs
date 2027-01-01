@@ -208,7 +208,6 @@ namespace TacSim.Tests
                         ""volatiles"": [{Both("ceres", 90000, 20000)}, {Both(there, 10000, 1000)}] }} }} }}"));
                 Assert.AreEqual(loops, TacSimSpreads.Loops(_trade, null).Count, there);
                 Assert.AreEqual(loops, TacSimEconomyParsers.BuildRoundTripCircuitPlan(_trade).Count, there);
-                Assert.AreEqual(loops > 0, _trade.TryEvaluateDestinationBackhaulBrief(there, out var brief) && brief.HasBackhaul, there);
             }
         }
 

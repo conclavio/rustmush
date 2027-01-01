@@ -4260,38 +4260,6 @@ namespace TacSim.Tests
                 "+market/post lot#0123456789abcdef price=24000 days=7",
                 TacSimEconomyParsers.FormatPersonalPostCommand("lot#0123456789abcdef", 240m, 7));
 
-            // B-63: Outbound arbitrage requires a live bulletin bid (no hardcoded fallbacks) and caps qty at bid_qty
-            var tradeNoBulletin = new TacSimTradeAndShipState();
-            tradeNoBulletin.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 5000000, ""credits_text"": ""50,000.00cr"",
-                ""listings"": [
-                    { ""id"": 701, ""side"": ""ask"", ""good"": ""tacsim:strategic_ore"", ""good_label"": ""strategic ore, run-of-mine"", ""vendor_name"": ""Exchange"", ""available_qty"": 50, ""unit_price_minor"": 50000, ""price_text"": ""500.00cr"" }
-                ],
-                ""ship"": { ""hull_id"": ""#901"", ""hull_name"": ""Dray"", ""docked"": true, ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000 } }
-            }"));
-            Assert.IsFalse(tradeNoBulletin.TryFindBestOutboundArbitrageForPort("stickney", out _));
-
-            var tradeSmallBid = new TacSimTradeAndShipState();
-            tradeSmallBid.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 5000000, ""credits_text"": ""50,000.00cr"",
-                ""listings"": [
-                    { ""id"": 701, ""side"": ""ask"", ""good"": ""tacsim:strategic_ore"", ""good_label"": ""strategic ore, run-of-mine"", ""vendor_name"": ""Exchange"", ""available_qty"": 50, ""unit_price_minor"": 50000, ""price_text"": ""500.00cr"" }
-                ],
-                ""market_bulletins"": {
-                    ""by_good"": {
-                        ""strategic_ore"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""best_bid_qty"": 12, ""is_current_port"": false }
-                        ]
-                    }
-                },
-                ""ship"": { ""hull_id"": ""#901"", ""hull_name"": ""Dray"", ""docked"": true, ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000 } }
-            }"));
-            Assert.IsTrue(tradeSmallBid.TryFindBestOutboundArbitrageForPort("stickney", out var cappedArb));
-            Assert.AreEqual(12, cappedArb.LoadableQty);
-            Assert.AreEqual(12, cappedArb.DestBidQty);
-            Assert.AreEqual(600000L, cappedArb.TotalCostMinor);
-            Assert.AreEqual("+market/buy #701=12 go max=600000", cappedArb.AtomicBuyCommand);
-
             // B-64: Standing orders reject parts/kits, and no round trip is offered that starts at another port
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);

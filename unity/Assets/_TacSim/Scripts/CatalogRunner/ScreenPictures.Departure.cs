@@ -51,12 +51,17 @@ namespace TacSim.Tests
                 $"To be at Stickney Yards by {HourAt(stage, 691_200)} takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass. Nothing was burned.\nThe passage to Stickney Yards needs 8 crew-days of stores; the locker holds 4. Nothing was burned."),
                 "4 of 8 crew-days · 4 short", Arrives("+8h")),
             Departure("sailing-hour", "stickney", stage => Voyage(stage, "+8h", 30, 60), TacSimArrivalsTable.TypeIt, AnHour(null)),
-            Departure("sailing-hour-too-soon", "stickney", stage => Voyage(stage, null, 30, 60, more: row =>
+            // The hour is typed when the arrivals are there, in a step of its own.
+            new ScreenPicture
             {
-                foreach (string figure in new[] { "burn_t", "crew_days", "total_ic_secs", "coast_ic_secs", "tank_needed_t", "tank_short_t", "stores_needed_crew_days", "stores_short_crew_days", "can_depart" }) row[figure] = JsonNode.Null;
-                row["plan_blocked_text"] = JsonNode.FromString($"The Salt Moth cannot be at Stickney Yards by {HourAt(stage, 86_400 * 2)}. The soonest is {HourAt(stage, 282_547)}, on 36 t.");
-                row["asked"] = JsonNode.Parse(@"{""arrive_ic"":1,""fuel_t"":null,""is_met"":false}");
-            }), TacSimDepartureActs.TypeAnother, AnHour(stage => TacSimOwnTime.Now + 7_200L)),
+                Id = "sailing-hour-too-soon", Room = "bridge", At = "trade Sailing", Words = TacSimDepartureActs.TypeAnother,
+                Before = stage => Voyage(stage, null, 30, 60),
+                Go = Ways(Open("stickney"), stage =>
+                {
+                    TooSoon(stage);
+                    AnHour(_ => TacSimOwnTime.Now + 7_200L)(stage);
+                }),
+            },
             new ScreenPicture
             {
                 Id = "sailing-hour-armed", Room = "bridge", At = "trade Sailing", Words = "from now.",
@@ -204,6 +209,15 @@ namespace TacSim.Tests
             stage.Server.Frames[PortFeedStore.PassageFeed] = frame;
         }
 
+        /// <summary>The server answers for an hour that the ship cannot keep: no figures, and the soonest one in words.</summary>
+        private static void TooSoon(ScreenStage stage)
+        {
+            var row = stage.Server.Frames[PortFeedStore.PassageFeed]["passage"];
+            foreach (string figure in new[] { "burn_t", "crew_days", "total_ic_secs", "coast_ic_secs", "tank_needed_t", "tank_short_t", "stores_needed_crew_days", "stores_short_crew_days", "can_depart" }) row[figure] = JsonNode.Null;
+            row["plan_blocked_text"] = JsonNode.FromString($"The Salt Moth cannot be at Stickney Yards by {HourAt(stage, 86_400 * 2)}. The soonest is {HourAt(stage, 282_547)}, on 36 t.");
+            row["asked"] = JsonNode.Parse(@"{""arrive_ic"":1,""fuel_t"":null,""is_met"":false}");
+        }
+
         /// <summary>The flight to a landing site. The server says what is held back for the way home, and what that takes with a full hold.</summary>
         private static void Site(ScreenStage stage, string venue, int tank, int stores, int burn, int days, int needsFuel, int needsDays, long secs, int homeBurn, int homeDays, string laden, string blocked = null)
         {
@@ -236,15 +250,15 @@ namespace TacSim.Tests
         private static void TwoLegs(ScreenStage stage)
         {
             var hull = HullsOf(stage);
-            long now = stage.Server.Frames["port.fleet"].Long("now_ic"), left = 4L * 3_600L * GameRate;
+            long now = stage.Server.Frames["port.fleet"].Long("now_ic"), left = (4L * 3_600L + 30L) * GameRate;
             var phases = JsonNode.Parse(@"[{""kind"":""burn"",""until_ic_secs"":40000},{""kind"":""coast"",""until_ic_secs"":150000},{""kind"":""brake"",""until_ic_secs"":190000},
                 {""kind"":""burn"",""until_ic_secs"":240000},{""kind"":""coast"",""until_ic_secs"":610000},{""kind"":""brake"",""until_ic_secs"":691200}]");
             var voyage = hull["voyage"];
             voyage["legs"] = JsonNode.Parse($@"[{{""due_ic"":null,""ic_secs"":190000,""is_done"":true,""to_name"":""Kirkwood""}},{{""due_ic"":{now + left},""ic_secs"":501200,""is_done"":false,""to_name"":""Stickney Yards""}}]");
             voyage["departed"].MergeObjectDelta(JsonNode.Parse(@"{""burn_t"":31,""crew_days"":8}"));
-            voyage["passage"].MergeObjectDelta(JsonNode.Parse($@"{{""leg"":2,""legs"":2,""to_port_name"":""Stickney Yards"",""progress_permille"":500,""remaining_utc_secs"":{4 * 3_600}}}"));
+            voyage["passage"].MergeObjectDelta(JsonNode.Parse($@"{{""leg"":2,""legs"":2,""to_port_name"":""Stickney Yards"",""progress_permille"":500,""remaining_utc_secs"":{4 * 3_600 + 30}}}"));
             voyage["passage"]["phases"] = phases;
-            stage.Server.Frames["port.trade"]["ship"]["voyage"].MergeObjectDelta(JsonNode.Parse($@"{{""destination"":""Stickney Yards"",""leg"":2,""legs"":2,""progress_permille"":500,""eta_real_seconds"":{4 * 3_600}}}"));
+            stage.Server.Frames["port.trade"]["ship"]["voyage"].MergeObjectDelta(JsonNode.Parse($@"{{""destination"":""Stickney Yards"",""leg"":2,""legs"":2,""progress_permille"":500,""eta_real_seconds"":{4 * 3_600 + 30}}}"));
             stage.Server.Frames["port.trade"]["ship"]["voyage"]["phases"] = phases.Clone();
             Orders(stage, hull);
         }

@@ -183,6 +183,8 @@ namespace TacSim.Tests
             picker.Open(Vector2.zero, 490f, Window, groups, null);
             Assert.AreEqual(TacSimKitPicker.Tall, picker.RowHeight);
             Assert.AreEqual("Ports\nAitken | Moon | 1 t\nVoltaire Anchorage | Bonded anchorage on Deimos, Mars | 1 t\nCeres | the ship lies here", picker.Shown);
+            // A row with nothing under its name stays low.
+            CollectionAssert.AreEqual(new[] { 44f, 44f, 32f }, new[] { "a", "v", "c" }.Select(id => ((RectTransform)Named($"Goods_{id}")).sizeDelta.y));
             picker.Search.Input.text = "aitken";
             Assert.AreEqual(TacSimKitPicker.Tall, picker.RowHeight, "the rows do not change their height while the player types");
             Assert.IsFalse(Named("Goods_c").GetComponent<Button>().interactable);

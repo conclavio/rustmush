@@ -207,7 +207,7 @@ namespace TacSim.UI
 
             var (order, why) = Made();
             string stop = why != null && why == _hud.ShipStop ? why : null;
-            _add.Show(new TacSimAct { Id = TacSimPlanActs.AddId, Label = stop ?? "Add to the plan", Local = why == null && order != null ? AddIt : (Action)null }, Wide);
+            _add.Show(new TacSimAct { Id = TacSimPlanActs.AddId, Label = stop ?? TacSimRunWords.Add, Local = why == null && order != null ? AddIt : (Action)null }, Wide);
             float foot = page.y - TacSimKitButton.Primary;
             _add.Root.anchoredPosition = new Vector2(0f, -foot);
             foot -= OverAdd;

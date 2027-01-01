@@ -38,6 +38,8 @@ namespace TacSim.UI
     public sealed class TacSimCommandPalette : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
+        /// <summary>A line that the player typed here goes to the server as it is.</summary>
+        public event Action<string> OnTypedLineRequested;
         public event Action<string> OnPrefillCommandRequested;
         public event Action<string> OnPlotStationRoomRequested;
         public event Action<string> OnPlotShipCompartmentRequested;
@@ -1564,11 +1566,7 @@ namespace TacSim.UI
             string typed = (query ?? string.Empty).Trim();
             if (typed.Length > 0 && !MushProtocol.ContainsControlChars(typed))
             {
-                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () =>
-                {
-                    TacSimSecondPress.LetGo(typed);
-                    OnCommandRequested?.Invoke(typed);
-                });
+                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () => OnTypedLineRequested?.Invoke(typed));
                 bool held = scored.Count > 0 && !scored[0].loose;
                 _filteredIndices.Insert(held ? Mathf.Min(scored.Count, MaxVisibleRows - 1) : 0, SendAsTyped);
             }

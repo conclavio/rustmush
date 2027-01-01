@@ -108,8 +108,10 @@ namespace TacSim.UI
             return root;
         }
 
+        /// <summary>Puts a part so far right of and under the upper left corner of what it stands in, wherever it hung before.</summary>
         internal static void Place(RectTransform root, float x, float y, float width, float height)
         {
+            if (root.anchorMin != Vector2.up || root.anchorMax != Vector2.up || root.pivot != Vector2.up) root.anchorMin = root.anchorMax = root.pivot = Vector2.up;
             var (at, size) = (new Vector2(x, -y), new Vector2(width, height));
             if (root.anchoredPosition != at) root.anchoredPosition = at;
             if (root.sizeDelta != size) root.sizeDelta = size;

@@ -130,13 +130,10 @@ namespace TacSim.UI
         {
             if (passage == null || passage.State == PortSectionState.Loading || passage.State == PortSectionState.NotHere) return new Figure(warning);
             if (!(passage.IcSecs is { } secs)) return new Figure(TacSimTripActs.Joined(passage.Reason, warning), isWrong: passage.State != PortSectionState.NoAnswer);
-            var takes = new List<string>(2);
-            if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
-            if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days of provisions");
             var lacks = new List<string>(2);
             if (passage.TankShortT > 0) lacks.Add($"{passage.TankShortT} t of fuel");
             if (passage.StoresShortDays > 0) lacks.Add($"{TacSimChartWords.CrewDays(passage.StoresShortDays.Value)} of provisions");
-            return new Figure(TacSimTripActs.Joined($"At the load now: {TacSimChartWords.Flight(secs)}.", takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null, TacSimTripActs.Duty(passage),
+            return new Figure(TacSimTripActs.Joined($"At the load now: {TacSimChartWords.Flight(secs)}.", TacSimTripActs.Takes(passage), TacSimTripActs.Duty(passage),
                 lacks.Count > 0 ? $"{string.Join(" and ", lacks)} short." : null, warning), isWrong: lacks.Count > 0);
         }
 
@@ -149,89 +146,6 @@ namespace TacSim.UI
             string first = before.Order is int order ? $"Order {order} leaves only at" : !DepartsBefore(hud, at) ? "The ship docks only at" : "An order before it leaves only at";
             string port = ahead.PortNameAt(at);
             return $"{first} {TacSimOwnTime.Clock(before.Utc)} {TacSimOwnTime.Day(before.Utc, nowUtc)}, so the ship cannot be at {(string.IsNullOrEmpty(port) ? "the next port" : port)} by then.";
-        }
-    }
-
-    /// <summary>
-    /// The passages of departures that are no trip of the sailing desk, such as one under "To file" with an arrival of its own. What the desk has
-    /// picked it takes from there. What nobody has read at the last draw is not asked for any more.
-    /// </summary>
-    internal sealed class TacSimPlanPassages
-    {
-        private sealed class Asked
-        {
-            internal readonly PortFeedPane Pane = new PortFeedPane(PortFeedStore.PassageFeed, PortFeedStore.WholeFrame);
-            internal JsonNode Params;
-            internal PortSectionView View;
-            internal TacSimPassage Passage;
-            internal bool IsRead;
-        }
-
-        private readonly System.Func<PortFeedStore> _store;
-        private readonly Dictionary<string, Asked> _asked = new Dictionary<string, Asked>();
-
-        internal TacSimPlanPassages(System.Func<PortFeedStore> store) => _store = store;
-
-        internal void Begin()
-        {
-            foreach (var asked in _asked.Values) asked.IsRead = false;
-        }
-
-        internal void End()
-        {
-            foreach (string key in _asked.Keys.Where(key => !_asked[key].IsRead).ToList())
-            {
-                _asked[key].Pane.Close();
-                _asked.Remove(key);
-            }
-        }
-
-        /// <summary>Null for a place that this port does not clear the ship for: the server would only refuse the question.</summary>
-        internal TacSimPassage Of(TacSimTradeAndShipState trade, TacSimDeparting voyage)
-        {
-            if (trade == null || voyage == null || trade.HasPassage || !trade.Passages.CanClearFor(voyage.To)) return null;
-            var (arrive, via, throttle) = trade.Passages.PickedFor(voyage.To) ?? (null, null, 1000);
-            if (voyage.FuelT == null && arrive == voyage.Arrive && (via ?? string.Empty) == (voyage.Via ?? string.Empty) && throttle == voyage.Throttle) return trade.Passages.To(voyage.To);
-            string key = $"{voyage.To} {voyage.Via} {voyage.Throttle} {voyage.Arrive} {voyage.FuelT}";
-            if (!_asked.TryGetValue(key, out var asked))
-            {
-                var query = JsonNode.NewObject();
-                query["to"] = JsonNode.FromString(voyage.To);
-                if (!string.IsNullOrEmpty(voyage.Via)) query["via"] = JsonNode.FromString(voyage.Via);
-                if (voyage.Throttle < 1000) query["throttle"] = JsonNode.FromLong(voyage.Throttle);
-                if (!string.IsNullOrEmpty(voyage.Arrive)) query["arrive"] = JsonNode.FromString(voyage.Arrive);
-                if (voyage.FuelT is int most) query["fuel"] = JsonNode.FromLong(most);
-                _asked.Add(key, asked = new Asked { Params = query });
-            }
-            asked.IsRead = true;
-            Read(asked, trade);
-            return asked.Passage;
-        }
-
-        private bool Read(Asked asked, TacSimTradeAndShipState trade)
-        {
-            var made = TacSimPassages.AnswersForTests?.Invoke(trade, asked.Params);
-            if (made == null) asked.Pane.Follow(true, _store?.Invoke(), asked.Params);
-            var view = made != null ? new PortSectionView(PortSectionState.Data, made, made) : asked.Pane.View(PortFeedStore.WholeFrame);
-            if (made == null && ReferenceEquals(view, asked.View)) return false;
-            asked.View = view;
-            asked.Passage = TacSimPassage.Read(view);
-            return made == null;
-        }
-
-        /// <summary>In each frame.</summary>
-        /// <returns>Whether an answer has come, so that the page draws again.</returns>
-        internal bool TakeNews(TacSimTradeAndShipState trade)
-        {
-            bool news = false;
-            foreach (var asked in _asked.Values) news |= Read(asked, trade);
-            return news;
-        }
-
-        internal void Close()
-        {
-            Begin();
-            End();
         }
     }
 }

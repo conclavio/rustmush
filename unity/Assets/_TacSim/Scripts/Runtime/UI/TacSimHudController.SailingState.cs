@@ -73,13 +73,6 @@ namespace TacSim.UI
         /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, or the only one. Null while nobody has said, and without a pick.</summary>
         internal string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
         internal string SailVia => _boundTradeState?.Passages.Via(SailTo);
-        /// <summary>The voyage as it is on the sailing desk.</summary>
-        internal TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
-
-        /// <summary>The text of the place over the figures of that voyage. Null for a place without one, and while she is under way.</summary>
-        internal TacSimPlaceAbout SailAbout =>
-            _boundTradeState == null || _boundTradeState.HasPassage ? null : _boundTradeState.Passages.Ports?.Find(at => at.Venue == SailTo)?.About;
-
         private bool IsSailingPlanBlocked(out string blockedLabel)
         {
             if (_boundSpaceStage != null && _boundSpaceStage.IsHullWrecked)
@@ -107,15 +100,6 @@ namespace TacSim.UI
             }
             blockedLabel = string.Empty;
             return false;
-        }
-
-        private string ResolveCurrentOriginPortForSailing()
-        {
-            if (!string.IsNullOrEmpty(_boundTradeState?.ActiveVenue))
-                return _boundTradeState.ActiveVenue;
-            if (!string.IsNullOrEmpty(_boundTradeState?.AboardDockedPortHint))
-                return _boundTradeState.AboardDockedPortHint;
-            return SolarMap?.CurrentFrame?.Vantage?.Port ?? string.Empty;
         }
 
         private void SelectDestinationPort(string portCode)

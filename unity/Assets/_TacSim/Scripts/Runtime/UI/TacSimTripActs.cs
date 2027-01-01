@@ -74,6 +74,15 @@ namespace TacSim.UI
             return $"{span}, there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, now)}.";
         }
 
+        /// <summary>`Takes 9 of 30 t of fuel and 8 of 60 crew-days of provisions.`, or null while nobody has said it.</summary>
+        internal static string Takes(TacSimPassage passage)
+        {
+            var takes = new List<string>(2);
+            if (passage.BurnT.HasValue && passage.TankT.HasValue) takes.Add($"{passage.BurnT} of {passage.TankT} t of fuel");
+            if (passage.CrewDays.HasValue && passage.StoresDays.HasValue) takes.Add($"{passage.CrewDays} of {passage.StoresDays} crew-days of provisions");
+            return takes.Count > 0 ? $"Takes {string.Join(" and ", takes)}." : null;
+        }
+
         internal static string Duty(TacSimPassage passage) => string.IsNullOrEmpty(passage?.DutyText) ? string.Empty : $"Duty about {passage.DutyText}.";
 
         /// <summary>

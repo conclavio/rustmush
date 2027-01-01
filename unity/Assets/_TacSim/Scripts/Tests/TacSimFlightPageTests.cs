@@ -48,7 +48,10 @@ namespace TacSim.Tests
             var bar = stage.Hud.Departure.Flight.Bar;
             Assert.AreEqual(6, TacSimKitFlightBar.LegsOf(stage.Hud.Trade.VoyageFlight.Parts).Count == 2 ? stage.Hud.Trade.VoyageFlight.Parts.Count : 0);
             Assert.AreEqual((new Vector2(431f, -54f), 612f), (bar.Root.anchoredPosition, bar.Root.sizeDelta.x));
-            Assert.AreEqual(new Vector2(1066f, 252f), ((RectTransform)Named(stage, TacSimFlightPage.CardName)).sizeDelta);
+            var card = (RectTransform)Named(stage, TacSimFlightPage.CardName);
+            Assert.AreEqual(new Vector2(1066f, 252f), card.sizeDelta);
+            // It hangs from the upper left corner of the page, and the orders begin under it.
+            Assert.AreEqual((Vector2.up, Vector2.up, Vector2.up, Vector2.zero), (card.anchorMin, card.anchorMax, card.pivot, card.anchoredPosition));
 
             // The orders for the port ahead: each waits for the one before it, and none has an act.
             StringAssert.Contains("\n1 | buy structural alloy stock, 2 t, not over 500.00cr/t | at Stickney Yards · waits for the docking | next\n", says);

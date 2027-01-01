@@ -22,7 +22,6 @@ namespace TacSim.UI
 
         private readonly TacSimHudController _hud;
         private readonly TacSimKitDesk _desk;
-        private readonly TacSimPlanPassages _passages;
         private readonly TacSimPlanRows _rows;
         private readonly TacSimPlanForm _form;
         private readonly TacSimKitList _list;
@@ -41,11 +40,11 @@ namespace TacSim.UI
         private float _lookAt, _listTop;
         private string _drawnFor;
 
-        internal TacSimPlanView(TacSimHudController hud, RectTransform into, Font font, TacSimPlanPassages passages)
+        internal TacSimPlanView(TacSimHudController hud, RectTransform into, Font font)
         {
-            (_hud, _desk, _passages) = (hud, hud.PlanActs, passages);
+            (_hud, _desk) = (hud, hud.PlanActs);
             _root = TacSimKitChoices.Root(into, "PlanView");
-            TacSimPassage PassageOf(TacSimDeparting voyage) => _passages.Of(_hud.Trade, voyage);
+            TacSimPassage PassageOf(TacSimDeparting voyage) => _hud.Trade?.Passages.For(voyage);
             _rows = new TacSimPlanRows(hud, PassageOf, _desk.RowsMoved, OpenWayBack);
 
             _card = TacSimLogPanel.Framed(_root, "PlanCard", 5f, TacSimPalette.Raised(0.07f), TacSimPalette.Hairline);
@@ -126,7 +125,6 @@ namespace TacSim.UI
             {
                 _form.Leave();
                 _wayBack.Leave();
-                _passages.Close();
             }
             TacSimKitWords.Switch(_root, on);
         }
@@ -136,7 +134,6 @@ namespace TacSim.UI
             _desk.Forget();
             _form.Reset();
             _wayBack.Leave();
-            _passages.Close();
             _showNew = null;
             _list.ToTop();
         }
@@ -145,18 +142,17 @@ namespace TacSim.UI
 
         public void ShowNew(int first) => _showNew = first;
 
-        /// <summary>An hour passes, a ship docks and an answer comes without a press.</summary>
+        /// <summary>An hour passes and a ship docks without a press. An answer of the server draws the page by itself.</summary>
         public void Follow()
         {
             if (!_isShown || _hud.Trade == null || _size.x <= 0f) return;
-            bool news = _passages.TakeNews(_hud.Trade);
-            if (!news && Time.unscaledTime < _lookAt) return;
+            if (Time.unscaledTime < _lookAt) return;
             _lookAt = Time.unscaledTime + LookEverySeconds;
-            if (news || Standing != _drawnFor) DrawAgain();
+            if (Standing != _drawnFor) DrawAgain();
         }
 
-        /// <summary>What the clock and the ship change by themselves.</summary>
-        private string Standing => $"{_hud.ShipStop} {_hud.PlanDraft.HasPast} {_hud.PlanDraft.IsOut} {_hud.WhyNothingGoes} {_form.Made().Why}";
+        /// <summary>What the clock and the ship change by themselves. Each minute the figures are read anew, or nobody would ask for them any more.</summary>
+        private string Standing => $"{TacSimOwnTime.Now / 60L} {_hud.ShipStop} {_hud.PlanDraft.HasPast} {_hud.PlanDraft.IsOut} {_hud.WhyNothingGoes} {_form.Made().Why}";
 
         private void Changed()
         {
@@ -178,7 +174,6 @@ namespace TacSim.UI
             try
             {
                 _size = size;
-                _passages.Begin();
                 TacSimKitChoices.Place(_root, 0f, 0f, size.x, size.y);
                 float left = size.x - TacSimPlanForm.Wide - Gap, top = DrawCard(left), foot = DrawFoot(left, size.y);
                 _wayBackRows = TacSimWayBack.Of(_hud);
@@ -187,7 +182,6 @@ namespace TacSim.UI
                 _list.Place(0f, top, left, Mathf.Max(0f, foot - top));
                 DrawList();
                 _form.Draw(left + Gap, size);
-                _passages.End();
                 _drawnFor = Standing;
             }
             finally

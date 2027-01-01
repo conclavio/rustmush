@@ -64,8 +64,6 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(_root, 0f, 0f, size.x, size.y);
             _drawnWith = Untold;
             string picked = state.Pick.Kind == TacSimChartPicks.Place ? state.Pick.Port : null;
-            // The act has one number for all places. That a departure for the last one is on its way says nothing of this one.
-            if (picked != _picked) _map.Desk.WasRead(TacSimChartActs.DepartId);
             var stand = TacSimShipStand.Of(state);
             var trades = new TacSimChartTrades(state);
             Quest = TacSimChartQuest.Of(state);

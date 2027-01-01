@@ -216,6 +216,21 @@ namespace TacSim.Tests
             rig.KeepsTheRules(rig.Passage.Str("depart_blocked_text").Split('\n'));
         });
 
+        /// <summary>The ring is 14 wide at 8, and the names begin behind it, also where the other columns need more than there is.</summary>
+        [Test]
+        public void NoNameStandsOnItsRing_AndTheHeadStandsOverItsColumns() => With(rig =>
+        {
+            foreach (var row in rig.Passage["arrivals"].AsArray()) row["stores_short_crew_days"] = JsonNode.FromLong(16);
+            rig.Open();
+            RectTransform Part(string name) => rig.Hud.GetComponentsInChildren<RectTransform>(true).First(part => part.name == name);
+            var rows = Part("ArrivalsRows");
+            foreach (string name in new[] { "Soonest", "8 h", "On the fuel aboard", "At an hour" })
+                Assert.AreEqual(34f, rows.GetComponentsInChildren<Text>().First(text => text.text == name).rectTransform.offsetMin.x, name);
+            var head = Part("ArrivalsHead");
+            Assert.AreEqual(rows.anchoredPosition + new Vector2(0f, TacSimKitTable.HeadHeight), head.anchoredPosition);
+            Assert.AreEqual(34f, head.GetComponentsInChildren<Text>().First(text => text.text == "ARRIVAL, BY HOUR").rectTransform.offsetMin.x);
+        });
+
         [Test]
         public void AnotherDayIsSaid_AndProvisionsThatLackHaveALineOfTheirOwn() => With(rig =>
         {

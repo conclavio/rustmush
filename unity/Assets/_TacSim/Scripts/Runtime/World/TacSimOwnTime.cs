@@ -60,10 +60,6 @@ namespace TacSim.World
                 return $"{Clock(at)} {(days == 0 ? "today" : days == 1 ? "tomorrow" : $"on {At(Own(at)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}")}";
             });
 
-        /// <summary>What the player typed for `at=`, such as `daily 07:10`, with its hour in UTC.</summary>
-        public static string TokenAsUtc(string token, long nowUtc) =>
-            Regex.Replace(token ?? string.Empty, "[0-9]{1,2}:[0-9]{2}$", hour => TypedAsUtc(hour.Value, nowUtc) ?? hour.Value);
-
         /// <summary>An hour that the player typed in their own time, such as `07:10`, as `arrive=` takes it, or null when it is none. It is the next such hour, by the clock of its own day.</summary>
         public static string TypedAsUtc(string typed, long nowUtc) =>
             MomentOf(typed, 0, nowUtc) is long today ? Hour(today >= nowUtc ? today : MomentOf(typed, 1, nowUtc).Value) : null;

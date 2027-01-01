@@ -19,6 +19,7 @@ namespace TacSim.UI
         private readonly RectTransform _note;
         private readonly TacSimPagePen _pen;
         private readonly TacSimKitButton _act;
+        private bool _isUsed;
 
         internal TacSimDepartureCard(RectTransform into, Font font, TacSimKitDesk desk)
         {
@@ -33,6 +34,13 @@ namespace TacSim.UI
         internal TacSimKitButton NoteAct => _act;
         internal bool IsNote => _note.gameObject.activeSelf;
         internal string Shown => _card.Root.gameObject.activeSelf ? _card.Shown : !IsNote ? string.Empty : string.Join("\n", _pen.Says.Append(_act.Says).Where(line => line.Length > 0));
+
+        /// <summary>At the end of a draw: what it did not use goes off the screen. What stays is never switched off for it, since a pane that comes back shows its bar for a frame.</summary>
+        internal void End()
+        {
+            if (!_isUsed) Hide();
+            _isUsed = false;
+        }
 
         internal void Hide()
         {
@@ -60,6 +68,7 @@ namespace TacSim.UI
 
         private void Begin(string venue, string name, string kind, TacSimPlaceAbout about, bool isOfQuest)
         {
+            _isUsed = true;
             TacSimKitWords.Switch(_note, false);
             _act.Show(null);
             TacSimKitWords.Switch(_card.Root, true);
@@ -73,6 +82,7 @@ namespace TacSim.UI
         /// <param name="title">Over it in larger letters, or null.</param>
         internal void Say(float x, float y, float width, string title, string words, TacSimAct act = null)
         {
+            _isUsed = true;
             TacSimKitWords.Switch(_card.Root, false);
             TacSimKitWords.Switch(_note, true);
             _pen.Begin();

@@ -117,6 +117,20 @@ namespace TacSim.UI
         /// <summary>The same for orders that are only text, such as `+ship/order buy propellant fill`. An hour of the clock in one becomes the next such hour.</summary>
         internal bool AddToPlan(string label, IReadOnlyList<string> orders, string trip = null) => AddToPlan(label, orders?.Select(order => TacSimDraftOrder.Of(order)).ToList(), trip);
 
+        /// <summary>
+        /// Takes a line of the server's command language that would file a new order, such as the next step of a quest, and puts that order under
+        /// "To file". A typed line is not taken: it is a command of the player.
+        /// </summary>
+        /// <returns>Whether the line was such an order. Then nothing is to be sent, also when it could not be added and a note says why.</returns>
+        internal bool TakesNewOrder(string line)
+        {
+            if (SendsTypedLine || !TacSimPlanDraft.IsNewOrder(line)) return false;
+            string order = line.Trim();
+            if (TacSimDraftOrder.Of(order).To is { Length: > 0 } venue) AddDeparture(order, venue);
+            else AddToPlan(order.Substring(TacSimPlanDraft.OrderVerb.Length).Trim(), new[] { order });
+            return true;
+        }
+
         /// <summary>A departure from a window beside the terminal, such as a chart.</summary>
         internal bool AddDeparture(string order, string venue) => AddToPlan($"Depart for {TacSimTradeAndShipState.FormatArrivalPortDisplayName(venue)}", new[] { order }, venue);
     }

@@ -473,11 +473,13 @@ namespace TacSim.UI
 
         internal bool HasDeparture => Orders.Exists(order => order.Kind == "depart");
 
+        internal const string OrderVerb = "+ship/order";
+
         /// <summary>Whether a line of the server's command language puts a new order on the plan. Each button puts such an order here instead.</summary>
         internal static bool IsNewOrder(string line)
         {
             var words = (line ?? string.Empty).ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            return words.Length > 1 && words[0] == "+ship/order" && (words[1] == "buy" || words[1] == "sell" || words[1] == "depart" || words[1] == "await" || words[1] == "stop");
+            return words.Length > 1 && words[0] == OrderVerb && (words[1] == "buy" || words[1] == "sell" || words[1] == "depart" || words[1] == "await" || words[1] == "stop");
         }
 
         // ---- What goes out, and what comes back ---------------------------------------------------------------------
