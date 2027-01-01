@@ -533,7 +533,7 @@ namespace TacSim.UI
             get
             {
                 if (Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
-                if (Overlays != null && Overlays.IsSurfaceActionBarActive) return "Surface Rig";
+                if (IsOnGround || Overlays != null && Overlays.IsSurfaceActionBarActive) return "Surface Rig";
                 if ((_lastQuickActionSeated ?? false) || (Overlays != null && Overlays.IsSpaceHelmActionBarActive)) return "Space Helm";
                 string k = _lastQuickActionKey ?? string.Empty;
                 if (k.StartsWith("interior:", StringComparison.OrdinalIgnoreCase)) return "Ship Deck";

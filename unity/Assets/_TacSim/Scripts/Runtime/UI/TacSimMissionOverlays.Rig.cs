@@ -106,6 +106,13 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The quiet screen of the ground has all its parts, so nothing of this one is ever shown.</summary>
+        internal bool IsGroundQuiet { get; set; }
+
+        /// <summary>The row of a rig in `port.operations`, by its mark, or null while nobody has said it.</summary>
+        internal JsonNode RigRowOf(string mark) => TacSimFeedWords.Rows(_rigsFeed.View("rigs").Data).Find(row => row.Str("mark") == mark);
+        internal void AskForRigsAgain() => _rigsFeed.Refresh();
+
         private void ReadRigs()
         {
             var rigs = _rigsFeed.View("rigs").Data;
@@ -601,7 +608,7 @@ namespace TacSim.UI
         public void RefreshSurfaceHud()
         {
             if (_surfaceHudRoot == null) return;
-            bool show = _surface != null && _surface.IsExcursionActive && (_arena == null || !_arena.IsArenaActive);
+            bool show = _surface != null && _surface.IsExcursionActive && (_arena == null || !_arena.IsArenaActive) && !IsGroundQuiet;
             _surfaceHudRoot.SetActive(show);
             if (!show) return;
             RefreshSurfacePostureLabel();

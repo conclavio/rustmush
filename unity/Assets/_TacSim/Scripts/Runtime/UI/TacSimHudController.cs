@@ -495,6 +495,7 @@ namespace TacSim.UI
             ResetPlace();
             ResetQuickBar();
             ResetHelm();
+            ResetGround();
             ResetNotices();
             ResetLog();
             if (_passwordInput != null) _passwordInput.text = string.Empty;
@@ -771,6 +772,7 @@ namespace TacSim.UI
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
             BuildHelm();
+            BuildGround();
 
             BuildLog();
 
@@ -1036,6 +1038,7 @@ namespace TacSim.UI
                 FollowPeople();
                 FollowQuickBar();
                 FollowHelm();
+                FollowGround();
                 FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
                 PanelBar.Refresh();
@@ -1099,7 +1102,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !(Ground?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }
@@ -1577,7 +1580,9 @@ namespace TacSim.UI
             if (Time.unscaledTime < HelmKeysRestUntil) return false;
             string stance = ActiveActionBarContext;
             bool fired = false;
-            if (Overlays != null && Overlays.IsSurfaceActionBarActive)
+            if (IsOnGround)
+                fired = Ground.Press(slotIndex + 1);
+            else if (Overlays != null && Overlays.IsSurfaceActionBarActive)
                 fired = Overlays.TriggerSurfaceActionSlot(slotIndex);
             else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
                 fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);

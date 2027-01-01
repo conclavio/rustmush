@@ -65,6 +65,8 @@ namespace TacSim.UI
         private const float OpenAtControls = 430f;
 
         /// <summary>Whether the log is the high one now. The walk and the controls each have a choice of their own, for as long as the client runs.</summary>
+        /// <summary>How far up from the lower edge of the screen the log reaches.</summary>
+        internal float LogTop { get; private set; } = TacSimFrameLayout.BottomMargin + TacSimFrameLayout.LogCollapsed;
         internal bool IsLogOpen => OnFoot ? _openOnFoot : _openAtControls;
 
         /// <summary>Makes the log high, for what has no room in the low one.</summary>
@@ -493,6 +495,7 @@ namespace TacSim.UI
             float low = foot + TacSimFrameLayout.LogCollapsed;
             float top = OnFoot ? _openOnFoot ? Mathf.Max(low, height - TacSimFrameLayout.LogTop) : low
                 : _openAtControls ? foot + OpenAtControls : Room?.ChatTop(height) ?? low;
+            LogTop = top;
             _log.ShowSize(IsLogOpen);
             _log.ShowTrouble(WhyTheLineStays());
             CommsLog.Rows.CanAsk = WhyNothingGoes == null;

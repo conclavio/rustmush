@@ -460,7 +460,8 @@ namespace TacSim.Core
             TradeState.Rigs.OnTreasure += what =>
             {
                 Audio?.PlayMarketChime();
-                Hud?.FloatingCallouts?.ShowMilestoneBanner(what, new Color(1f, 0.84f, 0.28f, 1f), 5f);
+                // The card of the drill tells the whole story of it. Gold would read as the quest.
+                if (Hud?.Ground?.ShowsFind(what) != true) Hud?.FloatingCallouts?.ShowMilestoneBanner(what, TacSim.UI.TacSimPalette.Text, 5f);
             };
 
             ArenaStage.OnLiveCockpitVerbRequested += verb =>
@@ -1139,6 +1140,7 @@ namespace TacSim.Core
                 // Here, and not where a button sends: a step through a door and the look at a plaque go out as well, and without a connection nothing does.
                 Hud?.Panels.Sent(line);
                 Hud?.Exchange?.Refusals.Sent(line);
+                Hud?.Ground?.Refusals.Sent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
@@ -2980,6 +2982,17 @@ namespace TacSim.Core
                 LeaveTheGround();
                 return;
             }
+            if (cmd == TacSim.UI.TacSimGround.AskWhole)
+            {
+                AskForTheWholeSite();
+                return;
+            }
+            if (cmd == TacSim.UI.TacSimGround.Camera)
+            {
+                Audio?.PlayUiClick();
+                ToggleGroundVehicleCameraMode();
+                return;
+            }
             if (cmd == "ui:show_rig")
             {
                 Audio?.PlayUiClick();
@@ -4256,6 +4269,7 @@ namespace TacSim.Core
             {
                 Hud.Panels.Hear(line);
                 Hud.Exchange?.Refusals.Hear(line);
+                Hud.Ground?.Refusals.Hear(line);
                 Hud.SocialModal?.Hear(line);
             }
 

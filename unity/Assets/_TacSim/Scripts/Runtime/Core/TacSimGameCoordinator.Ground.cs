@@ -317,6 +317,7 @@ namespace TacSim.Core
         {
             Hud?.QuestJournal?.ObserveRigStatus(data);
             ShowRigsInTheBay();
+            if (data != null && data["rig"].IsObject && TradeState != null && TradeState.Rigs.IsOfThisShip(data["rig"])) Hud?.Ground?.HearStatus(data["rig"].Int("slot"));
             if (SurfaceStage != null)
             {
                 SurfaceStage.ApplyTvStatusFrame(data);

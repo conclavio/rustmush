@@ -36,6 +36,7 @@ namespace TacSim.UI
 
         private Font _font;
         private SurfaceMiningController _surface;
+        internal SurfaceMiningController Surface => _surface;
         private OocArenaController _arena;
         private SpaceFlightController _space;
         private TacSimQuestJournal _questJournal;

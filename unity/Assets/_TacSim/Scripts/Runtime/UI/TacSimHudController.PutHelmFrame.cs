@@ -39,16 +39,19 @@ namespace TacSim.UI
             Ops = new TacSimOpsMenu(this, _quickBar, _uiFont);
         }
 
-        /// <summary>What a quiet helm does not have: nobody is out there to look for, and the panel, the header and the tracker say the rest.</summary>
+        /// <summary>
+        /// What a quiet helm does not have: nobody is out there to look for, and the panel, the header and the tracker say the rest. Nor has the ground,
+        /// whose map, readings and line of what goes on say all of it.
+        /// </summary>
         private void StepOldPartsBack()
         {
-            bool isQuiet = HelmState.IsQuiet;
+            bool isQuiet = HelmState.IsQuiet || IsOnGround;
             if (Minimap != null) Minimap.StepsBack = isQuiet;
             if (TacticalOverview != null) TacticalOverview.StepsBack = isQuiet;
             if (TacticalBrackets != null) TacticalBrackets.StepsBack = isQuiet;
             if (isQuiet) UnitFrames?.ClearTarget();
             // On a pad the panel has a row for each rig that works.
-            if (RigProgress != null) RigProgress.StepsBack = HelmState.Board == TacSimHelmBoard.Pad;
+            if (RigProgress != null) RigProgress.StepsBack = HelmState.Board == TacSimHelmBoard.Pad || IsOnGround;
             QuestJournal?.StandAtHelm(HelmState.Board, HelmHasFlight, port => TacSimHelmTrip.VenueOf(this) is { } trip && trip.Venue == port);
         }
 
