@@ -101,7 +101,9 @@
           "away": false,
           "class": "workshop",
           "facility_id": "#111",
-          "multiplier_permille": 1200
+          "multiplier_permille": 1200,
+          "room_entry": "room.c14_dockmaster",
+          "workshop_name": "Dockmaster's Office"
         },
         "facility_blocked_text": null,
         "held_for": null,

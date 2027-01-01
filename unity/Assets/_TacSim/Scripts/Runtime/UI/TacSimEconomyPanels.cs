@@ -290,42 +290,6 @@ namespace TacSim.UI
         private InputField _treasuryReasonInput;
         public bool IsTreasuryDeskOpen => _treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf;
         public bool IsMindAboardOpen { get; private set; }
-        /// <summary>Launches a rig with a mind. The posture and the captives stand on the cards below.</summary>
-        private GameObject _posturePanel;
-        private int _autonomyRigSlot = 1;
-        private Text _autonomyRigSlotBtnLbl;
-        private InputField _autonomyLaunchMindInput;
-        private InputField _autonomyLaunchOrgInput;
-        private Button _autonomyLaunchMindBtn;
-        // Wave OK: The corridor atlas, the world clock and the rules packs
-        private GameObject _corridorAtlasPanel;
-        private int _corridorPresetIndex;
-        private InputField _corridorRouteInput;
-        private InputField _rulesPackRefInput;
-        private Button _corridorShowBtn;
-        private Button _corridorRulesBtn;
-        private Button _corridorDomainBtn;
-        private Button _worldTimeBtn;
-        private Button _rulesPackListBtn;
-        private Button _rulesPackShowBtn;
-        public bool IsCorridorAtlasOpen => _corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf;
-        // The proving bench, with the doctrine library
-        private GameObject _benchPanel;
-        private InputField _mindDraftInput;
-        private InputField _mindOpponentInput;
-        private int _mindProveScenarioIndex = 1; // MUSTER
-        private int _mindProveGames = 30;
-        private int _mindProveTeamSize = 1;
-        private int _mindDoctrineIndex;
-        private Text _mindProveScenarioBtnLbl;
-        private Text _mindDoctrineBtnLbl;
-        private Button _mindProveBtn;
-        private Button _mindDoctrineReadBtn;
-        private Button _mindProvingReportNextBtn;
-        private readonly Dictionary<string, Button> _mindProvingCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _mindProvingForgetBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        public bool IsBenchOpen => _benchPanel != null && _benchPanel.activeSelf;
-        public int ParsedMindProvingRunCount => ProvingRuns.Count;
         private ParsedPersonalMarketDesk _lastPersonalMarketDesk;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -362,20 +326,6 @@ namespace TacSim.UI
         private string _jobsQuestReadyCommand = string.Empty;
         private bool _jobsQuestIsWayfinder;
         private bool _jobsQuestClosesTradeModal;
-        private Transform _industryOrderCardsRoot;
-        private GameObject _industryOrderCardsPanel;
-        private Text _industryOutputText;
-        private GameObject _industryCatalogPanel;
-        private Transform _industryCatalogRoot;
-        private InputField _industryBatchQtyInput;
-        private InputField _industryOrgInput;
-        private TacSimEconomyParsers.IndustryCatalogCategory _selectedIndustryCategory =
-            TacSimEconomyParsers.IndustryCatalogCategory.Refining;
-        private readonly Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Button> _industryCatButtons =
-            new Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Button>();
-        private readonly Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image> _industryCatButtonImgs =
-            new Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image>();
-        private Button _firstCatalogQuoteBtn;
         private int _firstRepriceSuggestedCr;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
         private readonly List<string> _openQuoteAcceptCmds = new List<string>();
@@ -392,21 +342,6 @@ namespace TacSim.UI
         private InputField _salvageWhoOrPortInput;
         private InputField _salvageFeeInput;
         public int RenderedChartBarCount { get; private set; }
-        private RectTransform _industryViewportRect;
-        private GameObject _industryQuestBanner;
-        private Image _industryQuestBannerBg;
-        private Text _industryQuestLabel;
-        private Text _industryQuestBtnLabel;
-        private string _industryQuestCommand = string.Empty;
-        private bool _industryQuestIsWayfinder;
-        private bool _industryQuestIsClearHold;
-        /// <summary>The button shows what the Co-op's yard would do with her.</summary>
-        private bool _industryQuestIsYard;
-        private bool _industryQuestClosesTradeModal;
-
-        public event Action OnIndustryQuestWayfinderRequested;
-        public event Action OnIndustryQuestTurnInDispatched;
-        public event Action OnIndustryQuestClearHoldRequested;
         public event Action<string, bool> OnJumpToExchangeRequested;
         /// <summary>A button of the works opens a tab of the World window.</summary>
         public event Action<SceneIntelTab> OnWorldTabRequested;
@@ -506,7 +441,6 @@ namespace TacSim.UI
             _emitCommand?.Invoke(cmd);
             return true;
         }
-        private InputField _bayHullInput;
         private readonly List<Image> _goodBtnImages = new List<Image>();
 
         public string QuestHistoryCommodityForTests => _questHistorySlug;
@@ -670,40 +604,6 @@ namespace TacSim.UI
             _withdrawAllStaleBtn.onClick.Invoke();
             return true;
         }
-        public TacSimEconomyParsers.IndustryCatalogCategory SelectedIndustryCategory => _selectedIndustryCategory;
-        public int VisibleIndustryCatalogCountSnapshot { get; private set; }
-        public string IndustryCatalogSummarySnapshot { get; private set; } = string.Empty;
-        public void SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory category)
-        {
-            if (_industryCatButtons.TryGetValue(category, out var btn) && btn != null)
-            {
-                btn.onClick.Invoke();
-                return;
-            }
-            _selectedIndustryCategory = category;
-            RebuildIndustryCatalogCards();
-        }
-
-        public void SetIndustryBatchQtyForTests(int qty)
-        {
-            if (_industryBatchQtyInput != null)
-                _industryBatchQtyInput.text = Math.Max(1, Math.Min(99, qty)).ToString(CultureInfo.InvariantCulture);
-            RebuildIndustryCatalogCards();
-        }
-
-        public void SetIndustryOrgForTests(string orgName)
-        {
-            if (_industryOrgInput != null)
-                _industryOrgInput.text = orgName ?? string.Empty;
-            RebuildIndustryCatalogCards();
-        }
-
-        public bool TriggerFirstCatalogQuoteForTests()
-        {
-            if (_firstCatalogQuoteBtn == null || !_firstCatalogQuoteBtn.interactable) return false;
-            _firstCatalogQuoteBtn.onClick.Invoke();
-            return true;
-        }
 
         public bool IsJobsTakeableOnly => _jobsTakeableOnly;
         public void SetJobsTakeableOnlyForTests(bool takeableOnly)
@@ -833,98 +733,6 @@ namespace TacSim.UI
             BringUp(IndustryDesk.Mind, open);
             FollowMind(_bayFeed.IsShown, _feedsHere);
             RefreshIndustryCards();
-        }
-
-        public void SetCorridorAtlasOpen(bool open)
-        {
-            if (_corridorAtlasPanel == null) return;
-            _corridorAtlasPanel.SetActive(open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public void SetBenchOpen(bool open)
-        {
-            if (_benchPanel == null) return;
-            _benchPanel.SetActive(open);
-            BringUp(IndustryDesk.Bench, open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public void SetBenchInputsForTests(
-            string draftName = "",
-            string opponent = "Standard/Line",
-            int proveGames = 30,
-            int proveScenarioIndex = 1,
-            int proveTeamSize = 1,
-            int doctrineIndex = 0)
-        {
-            if (_mindDraftInput != null) _mindDraftInput.text = draftName ?? string.Empty;
-            if (_mindOpponentInput != null) _mindOpponentInput.text = opponent ?? string.Empty;
-            _mindProveGames = Mathf.Clamp(proveGames, 10, 100);
-            _mindProveScenarioIndex = Mathf.Clamp(proveScenarioIndex, 0, TacSimEconomyParsers.MindProvingScenarios.Length - 1);
-            _mindProveTeamSize = Mathf.Clamp(proveTeamSize, 1, 6);
-            if (_mindProveScenarioBtnLbl != null)
-                _mindProveScenarioBtnLbl.text = $"{TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex]} {_mindProveTeamSize}v{_mindProveTeamSize}";
-            _mindDoctrineIndex = Mathf.Clamp(doctrineIndex, 0, TacSimEconomyParsers.MindDoctrinePresets.Length - 1);
-            if (_mindDoctrineBtnLbl != null)
-                _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
-        }
-
-        public bool TriggerBenchActionForTests(string action, string runId = "")
-        {
-            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
-            Button btn = key switch
-            {
-                "mind_prove" => _mindProveBtn,
-                "mind_doctrine" => _mindDoctrineReadBtn,
-                "report_next" => _mindProvingReportNextBtn,
-                "run_cancel" => _mindProvingCancelBtns.TryGetValue(runId ?? string.Empty, out var cb) ? cb : null,
-                "run_forget" => _mindProvingForgetBtns.TryGetValue(runId ?? string.Empty, out var fb) ? fb : null,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        private string ResolveEffectiveMindDraft()
-        {
-            if (_mindDraftInput != null && !string.IsNullOrWhiteSpace(_mindDraftInput.text))
-                return _mindDraftInput.text.Trim();
-            return string.Empty;
-        }
-
-        public void SetCorridorAtlasInputsForTests(
-            string routeId = "ceres_stickney",
-            string packRef = "")
-        {
-            if (_corridorRouteInput != null) _corridorRouteInput.text = routeId ?? string.Empty;
-            if (_rulesPackRefInput != null) _rulesPackRefInput.text = packRef ?? string.Empty;
-        }
-
-        public bool TriggerCorridorAtlasActionForTests(string action)
-        {
-            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "show" => _corridorShowBtn,
-                "rules" => _corridorRulesBtn,
-                "domain" => _corridorDomainBtn,
-                "time" => _worldTimeBtn,
-                "pack_list" => _rulesPackListBtn,
-                "pack_show" => _rulesPackShowBtn,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public void SetAutonomyInputsForTests(int rigSlot = 1, string launchMind = "", string launchOrg = "")
-        {
-            _autonomyRigSlot = Mathf.Clamp(rigSlot, 1, 4);
-            if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = $"Rig {_autonomyRigSlot}";
-            if (_autonomyLaunchMindInput != null) _autonomyLaunchMindInput.text = launchMind ?? string.Empty;
-            if (_autonomyLaunchOrgInput != null) _autonomyLaunchOrgInput.text = launchOrg ?? string.Empty;
         }
 
         public bool TriggerMindLaunchForTests()
@@ -1096,10 +904,6 @@ namespace TacSim.UI
             return true;
         }
         public string HistoryQuestBannerTextForTests => _historyQuestLabel != null ? _historyQuestLabel.text : string.Empty;
-        public bool IsIndustryQuestBannerVisible => _industryQuestBanner != null && _industryQuestBanner.activeSelf;
-        public string IndustryQuestBannerTextForTests => _industryQuestLabel != null ? _industryQuestLabel.text : string.Empty;
-        public string IndustryQuestButtonLabelForTests => _industryQuestBtnLabel != null ? _industryQuestBtnLabel.text : string.Empty;
-        public Color IndustryQuestBannerColorSnapshot => _industryQuestBannerBg != null ? _industryQuestBannerBg.color : Color.clear;
         public bool IsJobsQuestBannerVisible => _jobsQuestBanner != null && _jobsQuestBanner.activeSelf;
         public string JobsQuestBannerTextForTests => _jobsQuestLabel != null ? _jobsQuestLabel.text : string.Empty;
         public string JobsQuestButtonLabelForTests => _jobsQuestBtnLabel != null ? _jobsQuestBtnLabel.text : string.Empty;
@@ -1129,31 +933,6 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(_questHistorySlug)) return false;
             SelectQuestHistoryCommodityIfAvailable();
-            return true;
-        }
-
-        public bool TriggerIndustryQuestActionForTests()
-        {
-            if (!IsIndustryQuestBannerVisible) return false;
-            if (_industryQuestIsClearHold)
-            {
-                OnIndustryQuestClearHoldRequested?.Invoke();
-                return true;
-            }
-            if (_industryQuestIsYard)
-            {
-                ShowYard();
-                return true;
-            }
-            if (_industryQuestIsWayfinder)
-            {
-                OnIndustryQuestWayfinderRequested?.Invoke();
-                return true;
-            }
-            if (string.IsNullOrEmpty(_industryQuestCommand)) return false;
-            _emitCommand?.Invoke(_industryQuestCommand);
-            if (_industryQuestClosesTradeModal)
-                OnIndustryQuestTurnInDispatched?.Invoke();
             return true;
         }
 
@@ -2022,51 +1801,6 @@ namespace TacSim.UI
                 _postMatchBidBtnLbl.text = _cachedPostMatchBidCr > 0 ? $"MATCH BID ({_cachedPostMatchBidCr}cr)" : "MATCH BID";
         }
 
-        private void UpdateIndustryVerticalLayout()
-        {
-            float y = -132f;
-            if (_industryQuestBanner != null && _industryQuestBanner.activeSelf)
-            {
-                var rt = _industryQuestBanner.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
-                y -= 42f;
-            }
-            if (IsPostureOpen)
-            {
-                var rt = _posturePanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
-                y -= 42f;
-            }
-            if (_corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf)
-            {
-                var rt = _corridorAtlasPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
-            }
-            if (_benchPanel != null && _benchPanel.activeSelf)
-            {
-                var rt = _benchPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
-                y -= 42f;
-            }
-            // The operations take the height down to the server's words, and the lists of the works wait behind them.
-            foreach (var list in new[] { _industryOrderCardsPanel, _industryCatalogPanel })
-                if (list != null) TacSimWindowRoom.StepBack(list, IsOperationsOpen);
-            bool orders = !IsOperationsOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
-            bool catalog = !IsOperationsOpen && _industryCatalogPanel != null && _industryCatalogPanel.activeSelf;
-            var last = IsOperationsOpen ? _operationsPanel : catalog ? _industryCatalogPanel : orders ? _industryOrderCardsPanel : null;
-            float reply = ReplyHeight(_industryOutputText, LeastReply, last);
-            // Where the lower one begins does not go by the words, or its rows would move with each answer.
-            if (orders && catalog)
-            {
-                float high = Mathf.Floor((BodyHeight + y - LeastReply - OverReply) * 0.5f);
-                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - high + 4f), new Vector2(0f, y - 2f));
-                y -= high;
-            }
-            if (last != null) Stretch(last, IsOperationsOpen ? y : y - 2f, reply);
-            PlaceReply(_industryViewportRect, last != null, reply, y);
-        }
-
         public void BuildSubPanels(Transform tradePanelTransform)
         {
             BuildHistoryTab(tradePanelTransform);
@@ -2171,14 +1905,6 @@ namespace TacSim.UI
                 return escortCandidate.Trim();
             string candidate = _resolveActiveHullRef != null ? _resolveActiveHullRef() : null;
             return IsValidHullDbref(candidate) ? candidate.Trim() : null;
-        }
-
-        private string ResolveBayTarget()
-        {
-            if (_bayHullInput != null && !string.IsNullOrWhiteSpace(_bayHullInput.text))
-                return _bayHullInput.text.Trim();
-            string active = ResolveEscortHullDbref();
-            return !string.IsNullOrEmpty(active) ? active : "ship";
         }
 
         private int ResolveHaulQuantity()
@@ -2600,256 +2326,6 @@ namespace TacSim.UI
             JobsTabBody.SetActive(false);
         }
 
-        private void BuildIndustryTab(Transform parent)
-        {
-            IndustryTabBody = CreatePanel(parent, "IndustryTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
-
-            var topRow = CreateRow(IndustryTabBody.transform, "WorksStatusRow", -38f, 0f);
-            _bayHullInput = CreateMiniInput(topRow, "Ship", string.Empty);
-            CreateButton(topRow, "Ship Bay", new Color(0.18f, 0.42f, 0.36f), () => ShowBay(_bayHullInput != null ? _bayHullInput.text : string.Empty));
-            CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => SetCoreShopOpen(!_coreShopOpen));
-            CreateButton(topRow, "Ship Mind", new Color(0.28f, 0.30f, 0.50f), () => SetMindAboardOpen(!IsMindAboardOpen));
-            CreateButton(topRow, "Posture", new Color(0.20f, 0.38f, 0.50f), () => SetPostureOpen(!IsPostureOpen));
-            CreateButton(topRow, "Atlas/Clock", new Color(0.26f, 0.34f, 0.52f), () => SetCorridorAtlasOpen(!IsCorridorAtlasOpen));
-            CreateButton(topRow, "Mind Market", new Color(0.32f, 0.24f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Market));
-            CreateButton(topRow, "Mind Workshop", new Color(0.26f, 0.26f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Workshop));
-            CreateButton(topRow, "Mind Bench", new Color(0.24f, 0.32f, 0.52f), () => SetBenchOpen(!IsBenchOpen));
-            CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () => SetOperationsOpen(!IsOperationsOpen));
-
-            var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Munitions, "Munitions");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Parts, "Parts");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Modules, "Modules");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.LightYard, "Light Yard");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.HeavyYard, "Heavy Yard");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Drydock, "Co-op Yard");
-
-            var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
-            _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
-            _industryBatchQtyInput.onValueChanged.AddListener(_ => RebuildIndustryCatalogCards());
-            _industryOrgInput = CreateMiniInput(orderRow, "Org (opt)", string.Empty);
-            _industryOrgInput.onEndEdit.AddListener(_ => RefreshIndustryCards());
-            CreateButton(orderRow, "Refresh Works", new Color(0.16f, 0.36f, 0.48f), RefreshWorks);
-
-            _industryQuestBanner = CreatePanel(IndustryTabBody.transform, "IndustryQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.32f, 0.24f, 0.08f, 0.94f));
-            _industryQuestBannerBg = _industryQuestBanner.GetComponent<Image>();
-            _industryQuestLabel = CreateText(_industryQuestBanner.transform, "[QUEST] REFIT DRAY-P", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.72f));
-            SetRect(_industryQuestLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-216f, -2f));
-            var iqBtn = CreateButton(_industryQuestBanner.transform, "Refit to Prospector", new Color(0.56f, 0.39f, 0.10f), () => TriggerIndustryQuestActionForTests());
-            SetRect(iqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-8f, -4f));
-            _industryQuestBtnLabel = iqBtn.GetComponentInChildren<Text>();
-            _industryQuestBanner.SetActive(false);
-
-            _posturePanel = CreatePanel(IndustryTabBody.transform, "PostureAndRigLaunchPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
-            var cabRow = CreateRow(_posturePanel.transform, "RigLaunchRow", -32f, -4f);
-            CreateButton(cabRow, "Rigs & Cabs", new Color(0.16f, 0.44f, 0.40f), () => OnWorldTabRequested?.Invoke(SceneIntelTab.FieldRigs));
-            var slotCycleBtn = CreateButton(cabRow, "Rig 1", new Color(0.26f, 0.30f, 0.44f), () =>
-            {
-                _autonomyRigSlot = (_autonomyRigSlot % 4) + 1;
-                if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = $"Rig {_autonomyRigSlot}";
-            });
-            _autonomyRigSlotBtnLbl = slotCycleBtn.GetComponentInChildren<Text>();
-            _autonomyLaunchMindInput = CreateMiniInput(cabRow, "Mind", string.Empty);
-            _autonomyLaunchOrgInput = CreateMiniInput(cabRow, "Org", string.Empty);
-            _autonomyLaunchMindBtn = CreateConfirmButton(
-                cabRow,
-                "Launch Mind",
-                "CONFIRM GO",
-                new Color(0.14f, 0.48f, 0.36f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatTvLaunchMindCommand(
-                        _autonomyRigSlot,
-                        _autonomyLaunchMindInput != null ? _autonomyLaunchMindInput.text : string.Empty,
-                        _autonomyLaunchOrgInput != null ? _autonomyLaunchOrgInput.text : string.Empty,
-                        commit: false);
-                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter filed:<lic> or draft:<name>" : cmd);
-                },
-                sends: () => TacSimEconomyParsers.FormatTvLaunchMindCommand(
-                        _autonomyRigSlot,
-                        _autonomyLaunchMindInput != null ? _autonomyLaunchMindInput.text : string.Empty,
-                        _autonomyLaunchOrgInput != null ? _autonomyLaunchOrgInput.text : string.Empty,
-                        commit: true));
-            _posturePanel.SetActive(false);
-
-            // Wave OK: The atlas, the world clock and the rules packs are read, and the tab shows the server's words.
-            _corridorAtlasPanel = CreatePanel(IndustryTabBody.transform, "CorridorAtlasAndClockPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.23f, 0.96f));
-            var corRow = CreateRow(_corridorAtlasPanel.transform, "CorridorAtlasRow", -32f, -4f);
-            CreateButton(corRow, "Cycle Route", new Color(0.24f, 0.30f, 0.46f), () =>
-            {
-                _corridorPresetIndex = (_corridorPresetIndex + 1) % TacSimEconomyParsers.ShippedCorridorPresetIds.Length;
-                if (_corridorRouteInput != null)
-                    _corridorRouteInput.text = TacSimEconomyParsers.ShippedCorridorPresetIds[_corridorPresetIndex];
-            });
-            _corridorRouteInput = CreateMiniInput(corRow, "Route", "ceres_stickney");
-            _corridorShowBtn = CreateButton(corRow, "Show", new Color(0.18f, 0.36f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatCorridorShowCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _corridorRulesBtn = CreateButton(corRow, "Hazard", new Color(0.46f, 0.28f, 0.16f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatCorridorRulesCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _corridorDomainBtn = CreateButton(corRow, "Domains", new Color(0.28f, 0.26f, 0.48f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatCorridorDomainCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _worldTimeBtn = CreateButton(corRow, "Clock", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatWorldTimeShowCommand()));
-            _rulesPackListBtn = CreateButton(corRow, "Packs", new Color(0.20f, 0.36f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRulesPackListCommand()));
-
-            var packRow = CreateRow(_corridorAtlasPanel.transform, "RulesPackRow", -66f, -36f);
-            _rulesPackRefInput = CreateMiniInput(packRow, "Pack@v [from]", string.Empty);
-            _rulesPackShowBtn = CreateButton(packRow, "Show Pack", new Color(0.22f, 0.38f, 0.48f), () =>
-            {
-                // The pack, and after it the entry to go on from, as the server's own words name them.
-                string[] typed = (_rulesPackRefInput != null ? _rulesPackRefInput.text : string.Empty).Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
-                string cmd = TacSimEconomyParsers.FormatRulesPackShowCommand(typed.Length > 0 ? typed[0] : string.Empty, typed.Length > 1 ? typed[1] : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _corridorAtlasPanel.SetActive(false);
-
-            // The proving bench, with the doctrine library
-            _benchPanel = CreatePanel(IndustryTabBody.transform, "MindBenchPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.22f, 0.96f));
-            var benchRow = CreateRow(_benchPanel.transform, "MindProveDoctrineRow", -34f, -4f);
-            _mindDraftInput = CreateMiniInput(benchRow, "Your mind", string.Empty);
-            _mindOpponentInput = CreateMiniInput(benchRow, "Opponent", "Standard/Line");
-            var scenBtn = CreateButton(benchRow, "MUSTER 1v1", new Color(0.22f, 0.34f, 0.48f), () =>
-            {
-                _mindProveScenarioIndex = (_mindProveScenarioIndex + 1) % TacSimEconomyParsers.MindProvingScenarios.Length;
-                if (_mindProveScenarioBtnLbl != null)
-                    _mindProveScenarioBtnLbl.text = $"{TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex]} {_mindProveTeamSize}v{_mindProveTeamSize}";
-            });
-            _mindProveScenarioBtnLbl = scenBtn.GetComponentInChildren<Text>();
-            _mindProveBtn = CreateConfirmButton(
-                benchRow,
-                "Prove",
-                "CONFIRM RUN",
-                new Color(0.16f, 0.46f, 0.40f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindProveCommand(
-                    ResolveEffectiveMindDraft(),
-                    _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
-                    _mindProveGames,
-                    TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
-                    _mindProveTeamSize)),
-                sends: () => TacSimEconomyParsers.FormatMindProveCommand(
-                        ResolveEffectiveMindDraft(),
-                        _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
-                        _mindProveGames,
-                        TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
-                        _mindProveTeamSize),
-                onSent: () => _provingFeed.Refresh());
-            var docCycBtn = CreateButton(benchRow, "Doc: Line", new Color(0.24f, 0.30f, 0.46f), () =>
-            {
-                _mindDoctrineIndex = (_mindDoctrineIndex + 1) % TacSimEconomyParsers.MindDoctrinePresets.Length;
-                if (_mindDoctrineBtnLbl != null)
-                    _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
-            });
-            _mindDoctrineBtnLbl = docCycBtn.GetComponentInChildren<Text>();
-            _mindDoctrineReadBtn = CreateButton(benchRow, "Read Doc", new Color(0.20f, 0.36f, 0.50f), () =>
-            {
-                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindDoctrineCommand(TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]));
-            });
-            _benchPanel.SetActive(false);
-
-            BuildOperations();
-
-            _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
-            _industryOrderCardsPanel.SetActive(false);
-
-            _industryCatalogPanel = BuildCardSection(IndustryTabBody.transform, "IndustryCatalogPanel", -432f, -286f, out _industryCatalogRoot);
-            _industryCatalogPanel.SetActive(true);
-
-            _industryOutputText = BuildScrollOutput(IndustryTabBody.transform, "IndustryViewport", -286f, out _industryViewportRect);
-            RebuildIndustryCatalogCards();
-            UpdateIndustryVerticalLayout();
-            IndustryTabBody.SetActive(false);
-        }
-
-        private void AddIndustryCategoryButton(Transform parent, TacSimEconomyParsers.IndustryCatalogCategory cat, string label)
-        {
-            int count = TacSimEconomyParsers.GetIndustryCatalogEntries(cat).Count;
-            if (count > 0) label = $"{label} ({count})";
-            var btn = CreateButton(parent, label, new Color(0.14f, 0.28f, 0.40f), () =>
-            {
-                _selectedIndustryCategory = cat;
-                RebuildIndustryCatalogCards();
-            });
-            _industryCatButtons[cat] = btn;
-            _industryCatButtonImgs[cat] = btn.GetComponent<Image>();
-        }
-
-        private int ResolveIndustryBatchQty()
-        {
-            if (_industryBatchQtyInput != null &&
-                int.TryParse(_industryBatchQtyInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int q))
-            {
-                return Math.Max(1, Math.Min(MostRuns, q));
-            }
-            return 1;
-        }
-
-        private string ResolveIndustryOrg()
-        {
-            return _industryOrgInput != null ? (_industryOrgInput.text ?? string.Empty).Trim() : string.Empty;
-        }
-
-        public void RebuildIndustryCatalogCards()
-        {
-            if (_industryCatalogRoot == null || _industryCatalogPanel == null) return;
-            ClearCardsContainer(_industryCatalogRoot, _industryCatalogPanel);
-            _firstCatalogQuoteBtn = null;
-            VisibleIndustryCatalogCountSnapshot = 0;
-            IndustryCatalogSummarySnapshot = string.Empty;
-
-            foreach (var kv in _industryCatButtonImgs)
-            {
-                if (kv.Value != null)
-                {
-                    kv.Value.color = kv.Key == _selectedIndustryCategory
-                        ? new Color(0.14f, 0.50f, 0.66f)
-                        : new Color(0.14f, 0.28f, 0.40f);
-                }
-            }
-
-            int batchQty = ResolveIndustryBatchQty();
-            var summaryLines = new List<string>();
-
-            _industryCatalogPanel.SetActive(true);
-            if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
-            {
-                DrawYard();
-            }
-            else
-            {
-                var entries = TacSimEconomyParsers.GetIndustryCatalogEntries(_selectedIndustryCategory);
-                VisibleIndustryCatalogCountSnapshot = entries.Count;
-                for (int i = 0; i < entries.Count; i++)
-                {
-                    var e = entries[i];
-                    var row = CreateCardRow(_industryCatalogRoot, $"IndCat_{e.Id}",
-                        IsAsked(e.Id) ? AskedRow : e.HeavyYardOnly ? new Color(0.18f, 0.14f, 0.24f, 0.94f) : new Color(0.08f, 0.16f, 0.24f, 0.94f), 44f);
-                    string heavyTag = e.HeavyYardOnly ? " [HEAVY]" : string.Empty;
-                    string txt = $"{e.Label}{heavyTag} ({WorkWords(e.WorkUnits)})\n{e.InputsSummary} -> {e.OutputSummary}";
-                    summaryLines.Add(txt);
-
-                    var lbl = CreateText(row.transform, GoodsByName(txt), 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-100f, -2f));
-
-                    int runs = e.IsYard ? 1 : RunsOf(e.Id, batchQty);
-                    var qBtn = CreateButton(row.transform, IsAsked(e.Id) ? "SHOWN" : runs > 1 ? $"QUOTE {runs}x" : "QUOTE", new Color(0.18f, 0.34f, 0.48f), () => AskQuote(e.Id, runs));
-                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
-                    if (_firstCatalogQuoteBtn == null) _firstCatalogQuoteBtn = qBtn;
-                }
-            }
-
-            IndustryCatalogSummarySnapshot = string.Join(" | ", summaryLines);
-            UpdateIndustryVerticalLayout();
-        }
-
         private static readonly Regex GoodId = new Regex("[a-z][a-z0-9_]+", RegexOptions.Compiled);
 
         /// <summary>The same words with the catalog's name of a good where they have its id.</summary>
@@ -2966,88 +2442,14 @@ namespace TacSim.UI
             img.raycastTarget = false;
         }
 
-        // ---- The proving bench (`mind.bulk`). Nothing tells when a run is over, so there is a button to ask.
-
-        private List<JsonNode> ProvingRuns => _provingFeed.View(PortFeedStore.WholeFrame).Data?["runs"].AsArray() ?? new List<JsonNode>();
-
-        /// <summary>Opens a page of the report on this run.</summary>
-        private void ShowReport(long run, long page)
-        {
-            _reportOf = JsonNode.NewObject();
-            _reportOf["run"] = JsonNode.FromLong(run);
-            _reportOf["page"] = JsonNode.FromLong(page);
-            FollowFeeds(_feedsHere, TradeTerminalTab.Industry);
-            RefreshIndustryCards();
-        }
-
-        private void DrawProvingBench()
-        {
-            Text Row(string name, string words, float right)
-            {
-                var card = CreateCardRow(_industryOrderCardsRoot, name, new Color(0.10f, 0.20f, 0.30f, 0.95f), 38f);
-                var text = CreateText(card.transform, words, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(right, -2f));
-                return text;
-            }
-            void Place(Button btn, float left, float right) =>
-                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(left, 4f), new Vector2(right, -4f));
-
-            var view = _provingFeed.View(PortFeedStore.WholeFrame);
-            string line = view.Notice ?? (!view.Data["runs"].IsArray ? TacSimFeedWords.UnknownList : ProvingRuns.Count == 0 ? "No retained proving runs." : "Proving runs");
-            var head = Row("ProvingHeadCard", line, -100f);
-            Place(CreateButton(head.transform.parent, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => _provingFeed.Refresh()), -88f, -6f);
-            foreach (var run in ProvingRuns)
-            {
-                string rid = run.Str("run");
-                string minutes = run["charged_unit_ms"].IsNumber ? string.Format(CultureInfo.InvariantCulture, "{0:0.0}", run.Long("charged_unit_ms") / 60_000.0) : TacSimFeedWords.Unknown;
-                var card = Row($"ProvingRunCard_{rid}", $"[PROVE #{rid}] {run.Str("state", TacSimFeedWords.Unknown).Replace('_', ' ')} · {run.Str("games", TacSimFeedWords.Unknown)} games · {minutes} unit-min", -260f).transform.parent;
-                if (run.Str("state") == "complete")
-                    Place(CreateButton(card, "REPORT", new Color(0.16f, 0.44f, 0.38f), () => ShowReport(run.Long("run"), 1)), -254f, -180f);
-                if (run.Bool("can_cancel") && run.Str("state") != "cancel_requested")
-                {
-                    string cancel = $"@mind/cancel {rid}";
-                    var btn = CreateConfirmButton(card, "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f), () => NotifyIndustryConfirm(cancel), () => cancel, () => _provingFeed.Refresh());
-                    Place(btn, -174f, -94f);
-                    _mindProvingCancelBtns[rid] = btn;
-                }
-                if (run.Bool("can_forget"))
-                {
-                    string forget = $"@mind/forget {rid}";
-                    var btn = CreateConfirmButton(card, "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f), () => NotifyIndustryConfirm(forget), () => forget, () => _provingFeed.Refresh());
-                    Place(btn, -88f, -6f);
-                    _mindProvingForgetBtns[rid] = btn;
-                }
-            }
-
-            if (_reportOf == null) return;
-            var asked = _reportFeed.View(PortFeedStore.WholeFrame);
-            var report = asked.Data?["report"] ?? JsonNode.Null;
-            string title = $"[REPORT #{_reportOf.Str("run")} P{_reportOf.Str("page")}";
-            if (!report.IsObject)
-            {
-                Row("ProvingReportCard", $"{title}] {asked.Notice ?? TacSimFeedWords.Unknown}", -10f);
-                return;
-            }
-            var lines = report["lines"].AsArray() ?? new List<JsonNode>();
-            long page = report.Long("page"), pages = report.Long("pages");
-            var body = Row("ProvingReportCard", $"{title}/{pages}] {(lines.Count > 0 ? string.Join("\n", lines.ConvertAll(l => l.AsString(string.Empty))) : "(empty page)")}", -106f);
-            body.transform.parent.GetComponent<LayoutElement>().minHeight = body.transform.parent.GetComponent<LayoutElement>().preferredHeight = Math.Max(38f, 8f + 13f * lines.Count);
-            if (page >= pages) return;
-            _mindProvingReportNextBtn = CreateButton(body.transform.parent, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => ShowReport(report.Long("run"), page + 1));
-            Place(_mindProvingReportNextBtn, -100f, -6f);
-        }
-
         // ---- The books: what the feeds brought for the History tab
 
         private readonly PortFeedPane _booksFeed = new PortFeedPane(TacSimMarketBooks.Feed, BookSections);
         private static readonly string[] BookSections = { "obligations", "my_listings", "my_orders", "my_sales" };
         private readonly PortFeedPane _pricesFeed = new PortFeedPane(TacSimMarketBooks.Feed, "market_history", "order_depth");
-        private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
-        private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         /// <summary>When a time in each list has passed, and the frame that it was reckoned from.</summary>
         private readonly Dictionary<string, (JsonNode Frame, float At)> _askBooksAt = new Dictionary<string, (JsonNode Frame, float At)>(StringComparer.Ordinal);
         private JsonNode _pricesOf;
-        private JsonNode _reportOf;
         private GameObject _bookCardsPanel;
         private Transform _bookCardsRoot;
         /// <summary>The views that the tab was last drawn from.</summary>
@@ -3574,57 +2976,6 @@ namespace TacSim.UI
             Line("SalesLine", "my_sales", "No sale of yours waits for its goods.");
         }
 
-        /// <summary>The digest of what the cards of the Industry tab show now. Null when they show nothing.</summary>
-        private ulong? _drawnIndustryData;
-        /// <summary>How often the Industry tab has drawn its cards.</summary>
-        public int IndustryDrawCount { get; private set; }
-
-        /// <summary>Draws the cards of the Industry tab, and leaves them alone when nothing that they draw has changed: a pose in the room is a line too.</summary>
-        public void RefreshIndustryCards()
-        {
-            if (IsShown(IndustryTabBody)) RebuildIndustryOrderCards(onlyIfChanged: true);
-        }
-
-        /// <summary>What the bench shows of a feed: the line in its place, and what is in it.</summary>
-        private static string DrawnFrom(PortFeedPane feed)
-        {
-            var view = feed.View(PortFeedStore.WholeFrame);
-            return $"{view.Notice}\n{view.Data?.ToJson()}";
-        }
-
-        private void RebuildIndustryOrderCards(bool onlyIfChanged = false)
-        {
-            SettleBooking();
-            ulong data = TacSimDrawnData.Digest(
-                BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), YardDrawnFrom(), FieldDrawnFrom(),
-                IsBenchOpen ? DrawnFrom(_provingFeed) : null, IsBenchOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
-                _selectedIndustryCategory, ResolveIndustryOrg(), ResolveIndustryBatchQty(), ResolveBayTarget());
-            if (onlyIfChanged && data == _drawnIndustryData) return;
-            _drawnIndustryData = data;
-            IndustryDrawCount++;
-            ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
-            _mindProvingReportNextBtn = null;
-            _mindProvingCancelBtns.Clear();
-            _mindProvingForgetBtns.Clear();
-
-            if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (!_bayFeed.IsShown && !IsPostureOpen && !IsBenchOpen)
-            {
-                UpdateIndustryVerticalLayout();
-                return;
-            }
-
-            _industryOrderCardsPanel.SetActive(true);
-            UpdateIndustryVerticalLayout();
-
-            _bayActBtns.Clear();
-            _bayPickBtns.Clear();
-            _bayTexts.Clear();
-            if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
-                RebuildIndustryCatalogCards();
-            DrawIndustryDesks();
-        }
-
         private GameObject CreateCardRow(Transform parent, string name, Color bg, float height)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
@@ -3635,12 +2986,6 @@ namespace TacSim.UI
             le.preferredHeight = height;
             le.minHeight = height;
             return go;
-        }
-
-        private void NotifyIndustryConfirm(string command)
-        {
-            if (_industryOutputText != null)
-                _industryOutputText.text = $"<color=#FFCC66>Click again to confirm order: <b>{MushProtocol.EscapeUnityRichText(command)}</b></color>";
         }
 
         private void HighlightGoodButtons(int selectedIdx)

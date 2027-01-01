@@ -116,6 +116,14 @@ async fn port_feed_gates_match_the_commands() {
         assert!(seen["condition"].is_string(), "{seen}");
         assert!(seen["facility"].is_object(), "{seen}");
     }
+    // The ship is worked on in the port's workshop, which has a name and a place. Her escort is in
+    // her bay, which is no room of the port.
+    let office = [json!("Dockmaster's Office"), json!("room.c14_dockmaster")];
+    let at =
+        |seen: &Value| ["workshop_name", "room_entry"].map(|key| seen["facility"][key].clone());
+    assert_eq!(at(first), office);
+    assert_eq!(first["berthed"], Value::Null, "{first}");
+    assert_eq!(at(second), [Value::Null, Value::Null]);
     // The dear parts are the first row's alone.
     assert!(first["sections"].is_array() && first["quote"].is_object());
     for dear in [
@@ -157,6 +165,7 @@ async fn port_feed_gates_match_the_commands() {
     assert!(said.contains("berthed in the workshop"), "{said}");
     // Back and forth again.
     let (seen, _) = agree(&mut rig.tw, captain, escort);
+    assert_eq!(at(&seen), office);
     assert_eq!(seen["stow_targets"][0]["hull_id"], ship.to_string());
     let stow = offered(&mut rig.tw, captain, escort, "stow");
     let said = run(&mut rig.tw, captain, &stow);

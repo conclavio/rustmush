@@ -175,6 +175,15 @@ namespace TacSim.World
             return ids;
         }
 
+        /// <summary>The markets that have such a facility, such as `works`, `yard` or `workshop`, in the order of their ids.</summary>
+        public static List<string> PortsWith(string facility)
+        {
+            var found = new List<string>();
+            foreach (string port in MarketPortIds)
+                if (At("ports", port, "facilities").ContainsKey(facility)) found.Add(port);
+            return found;
+        }
+
         public static bool HasPort(string id) => id != null && At("ports").ContainsKey(id);
         public static string PortName(string id) => Text("ports", id, "name");
         /// <summary>The body that a port or a site is on, which can be a moon.</summary>

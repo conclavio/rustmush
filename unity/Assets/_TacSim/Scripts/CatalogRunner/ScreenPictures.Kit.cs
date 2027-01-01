@@ -45,6 +45,14 @@ namespace TacSim.Tests
                 }),
             },
             new ScreenPicture { Id = "kit-helm", At = "StationWalk", Words = "Sim bay: Hull wrecked", Go = Ways(KitHelmBoard.Helm) },
+            new ScreenPicture
+            {
+                Id = "kit-desk", At = "StationWalk", Words = "Press again to send: orders unjam cannon and rearm cannon", Go = Ways(KitDeskBoard.Desk, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.PressAct("kit:order");
+                }),
+            },
             new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },
         };
     }

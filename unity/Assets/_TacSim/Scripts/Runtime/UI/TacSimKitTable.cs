@@ -96,6 +96,8 @@ namespace TacSim.UI
         public bool? Dot;
         /// <summary>One of several of which one is always in force: picked or not. It stands in the first column, which needs 26 for it, and whose cell is null.</summary>
         public bool? Radio;
+        /// <summary>One of several that can be picked beside each other. The box stands where the disk of <see cref="Radio"/> does, in a first column of 26 whose cell is null. The whole row is its target: give it <see cref="Open"/> while it can be picked.</summary>
+        public TacSimTick? Tick;
         /// <summary>A diamond before the name. The words of the row say it too.</summary>
         public bool IsOfQuest;
         /// <summary>For a press anywhere on the row beside its links and its acts, or null.</summary>
@@ -143,7 +145,7 @@ namespace TacSim.UI
         /// <summary>Whether it looks the same. What a press calls does not count.</summary>
         internal bool ReadsAs(TacSimKitTableRow other)
         {
-            if (other == null || Key != other.Key || Group != other.Group || Aside != other.Aside || Dot != other.Dot || Radio != other.Radio || Set != other.Set || FromTop != other.FromTop || IsNew != other.IsNew || LeastHeight != other.LeastHeight || Says != other.Says || LineFrom != other.LineFrom || IsOfQuest != other.IsOfQuest || IsPicked != other.IsPicked || (Open == null) != (other.Open == null) || Second != other.Second || SecondSpan != other.SecondSpan ||
+            if (other == null || Key != other.Key || Group != other.Group || Aside != other.Aside || Dot != other.Dot || Radio != other.Radio || Tick != other.Tick || Set != other.Set || FromTop != other.FromTop || IsNew != other.IsNew || LeastHeight != other.LeastHeight || Says != other.Says || LineFrom != other.LineFrom || IsOfQuest != other.IsOfQuest || IsPicked != other.IsPicked || (Open == null) != (other.Open == null) || Second != other.Second || SecondSpan != other.SecondSpan ||
                 Then != other.Then || Under != other.Under || IsRefused != other.IsRefused || !Equals(Part, other.Part)) return false;
             return Same(Cells, other.Cells, (a, b) => a.ReadsAs(b)) && Same(Acts, other.Acts, (a, b) => a.ReadsAs(b)) && Same(Widest, other.Widest, (a, b) => a.ReadsAs(b));
         }
@@ -199,7 +201,7 @@ namespace TacSim.UI
         /// <summary>The line under a figure widens the column up to this, and wraps beyond.</summary>
         private const float LongestSum = 140f;
         private const float DotSize = 9f, DotIndent = 6f, MarkGap = 7f;
-        private const float RadioSize = 14f, RadioDisk = 7f, RadioColumn = 26f, BehindPart = 8f;
+        private const float RadioSize = 14f, RadioDisk = 7f, RadioColumn = 26f, TickAt = 6f, BehindPart = 8f;
         /// <summary>Over and under the words of a row that hang from its upper edge, and of one that is only a text.</summary>
         private const float TopAir = 8f, SaysTop = 7f;
         /// <summary>The mark of the quest. It has this size wherever it stands in the terminal: in a row, in the band and in the line of the ship.</summary>
@@ -234,6 +236,7 @@ namespace TacSim.UI
             public TacSimKitTableRow Row;
             public RectTransform Root;
             public Image Fill, Rule, Dot, Diamond, Radio, RadioDisk;
+            public TacSimKitTick Tick;
             public Button Open;
             public bool IsOver;
             public readonly List<CellView> Cells = new List<CellView>();
@@ -701,7 +704,7 @@ namespace TacSim.UI
                 WriteMarks(view);
                 if (view.Needs.Length > 0) view.Needs[view.Needs.Length - 1] = NeedOfActs(view);
                 // Its column has no words, and would give all its width to one that lacks some: the ring then stands on the name.
-                if (row.Radio != null && view.Needs.Length > 0) view.Needs[0] = Mathf.Max(view.Needs[0], RadioColumn);
+                if ((row.Radio != null || row.Tick != null) && view.Needs.Length > 0) view.Needs[0] = Mathf.Max(view.Needs[0], RadioColumn);
             }
             view.Written = row.Copy();
             view.At = (scale, why);
@@ -765,6 +768,12 @@ namespace TacSim.UI
                 view.Diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
             }
             if (view.Diamond != null) TacSimKitWords.Switch(view.Diamond, row.IsOfQuest);
+            if (row.Tick is { } tick)
+            {
+                view.Tick ??= new TacSimKitTick(view.Root);
+                view.Tick.Show(tick);
+            }
+            if (view.Tick != null) TacSimKitWords.Switch(view.Tick.Root, row.Tick != null);
             if (row.Radio != null && view.Radio == null)
             {
                 view.Radio = TacSimPanelShapes.Put(view.Root, TacSimPanelShape.Ring, RadioSize, TacSimPalette.ControlBorder);
@@ -1025,6 +1034,8 @@ namespace TacSim.UI
                 TacSimPanelColumn.Stand(view.Radio.rectTransform, Side, ring, RadioSize, RadioSize);
                 TacSimPanelColumn.Stand(view.RadioDisk.rectTransform, Side + (RadioSize - RadioDisk) / 2f, ring + (RadioSize - RadioDisk) / 2f, RadioDisk, RadioDisk);
             }
+
+            if (row.Tick != null) TacSimPanelColumn.Stand(view.Tick.Root, TickAt, Mathf.Floor((height - TacSimKitTick.Size) / 2f), TacSimKitTick.Size, TacSimKitTick.Size);
 
             float last = width - (columns > 0 ? set.Widths[columns - 1] : 0f) + (set.KeepsPart ? BeforePartOf(view) : 0f);
             if (view.Part != null)
@@ -1387,6 +1398,7 @@ namespace TacSim.UI
             }
             string Of(Text text) => text != null && text.gameObject.activeSelf ? text.text : string.Empty;
             Add(Of(view.Group));
+            if (view.Tick != null && view.Tick.Root.gameObject.activeSelf) Add(TacSimKitTick.WordsOf(view.Tick.State));
             for (int i = 0; i < view.Cells.Count; i++)
             {
                 var cell = view.Cells[i];

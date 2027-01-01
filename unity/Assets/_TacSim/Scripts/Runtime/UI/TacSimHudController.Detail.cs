@@ -214,6 +214,8 @@ namespace TacSim.UI
         {
             if (ActiveTradeTab == TradeTerminalTab.Sailing)
                 DrawSailing();
+            else if (ActiveTradeTab == TradeTerminalTab.Industry && WorksStands)
+                Works.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.History ||
                      ActiveTradeTab == TradeTerminalTab.Jobs ||
                      ActiveTradeTab == TradeTerminalTab.Industry)

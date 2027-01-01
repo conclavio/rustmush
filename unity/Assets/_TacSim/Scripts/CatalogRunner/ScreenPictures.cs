@@ -242,27 +242,7 @@ namespace TacSim.Tests
                 stage.Take("port.operations", "port_operations_salvage.json", "salvage");
                 stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
             }),
-            Works("trade-bay", "[SHIP BAY & ORDNANCE]", "[SHIP BAY & ORDNANCE]", Take("port.industry", "port_industry_bay.json", "bay", "orders")),
-            Works("trade-bay-workshop", "[SHIP BAY & ORDNANCE]", "[SHIP BAY & ORDNANCE]", stage =>
-            {
-                stage.Server.Frames["port.industry hull_id"] = RecordedPortServer.Sample("port_industry_workshop.json");
-                stage.Take("port.industry", "port_industry_workshop.json", "bay");
-            }),
-            Works("trade-works", "[WORKS & YARD]", "[WORKS & YARD]", null),
-            Works("trade-works-quote", "What an order takes", "What an order takes", stage => stage.Server.Frames["port.industry recipe"] = RecordedPortServer.Sample("port_industry_recipe.json"), "QUOTE"),
-            Works("trade-cores", "[GOVERNED CORE SHOP]", "[GOVERNED CORE SHOP]", stage =>
-            {
-                stage.Take("port.industry", "port_industry_core_shop.json", "core_shop");
-                stage.Take("port.operations", "port_operations_end_user.json", "end_user");
-            }, "Core Shop"),
-            Works("trade-mind-berth", "[MIND ABOARD]", "[MIND ABOARD]", Take("port.fleet", "port_fleet_held.json", "hulls"), "Ship Mind"),
-            Works("trade-refit", "[CO-OP YARD]", "[CO-OP YARD]", null, "Co-op Yard"),
-            Works("trade-posture", "a mind flies her on RETURN.", "[POSTURE & CAPTIVES]", null, "Posture"),
-            Works("trade-captives", "Yara has no way off this ground", "Cedar (#894)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
-            Works("trade-atlas", "Cycle Route", null, null, "Atlas/Clock"),
-            Works("trade-bench", "Win rate 19 of 30", "[PROVE #9]", null, "Mind Bench", "REPORT"),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
-            Works("trade-operations", "hold the refinery", null, null, "Operations"),
             new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Named("Nav_Cargo")) },
             new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
             new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
@@ -360,7 +340,7 @@ namespace TacSim.Tests
             Studio("studio-workspace", ContentStudioTab.Workspace, "Workspace", "Source Tree Workspace & Audit"),
         };
 
-        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow)
+        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())

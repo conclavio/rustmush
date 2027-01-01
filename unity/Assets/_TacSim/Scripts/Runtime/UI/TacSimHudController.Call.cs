@@ -1,3 +1,4 @@
+using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
 
@@ -85,6 +86,25 @@ namespace TacSim.UI
             QuestJournal?.TriggerWayfinderToRoom(roomEntry);
         }
 
+        /// <summary>
+        /// The act that walks to a room of this station and closes the window, or null when there is none: the player is in that room, it is at another
+        /// port, or nobody knows the way. It goes by the entry of the room alone, since rooms of two stations can have one name.
+        /// </summary>
+        /// <param name="entry">As the server sends it, such as `room_entry` of a facility. Null for a place that is no room of a port.</param>
+        /// <param name="name">What the button calls it.</param>
+        internal TacSimAct WalkTo(string entry, string name)
+        {
+            if (string.IsNullOrEmpty(entry) || !(QuestJournal?.WayTo?.Invoke(entry) is { IsHere: false, Rooms: { } rooms }) || rooms <= 0) return null;
+            return new TacSimAct
+            {
+                Id = $"walk:{entry}", Label = $"Walk to {name}", Local = () =>
+                {
+                    CloseTradeTerminal();
+                    SendCommand($"{TacSimGameCoordinator.WalkToCommand} {entry}");
+                },
+            };
+        }
+
         /// <summary>The page has the closing words and the last press. The window steps back behind it.</summary>
         internal void OpenQuestPage(MushActiveQuest quest)
         {
@@ -97,18 +117,10 @@ namespace TacSim.UI
             return ApplyQuestDestinationPort();
         }
 
-        public void JumpFromExchangeToRefitYard()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            EconomyPanels?.ShowYard();
-        }
+        public void JumpFromExchangeToRefitYard() => OpenWorks(TacSimWorksSection.CoopYard);
 
         /// <summary>The desk that the button of the tracker opens.</summary>
-        internal void ShowTheWorks()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Industry);
-            EconomyPanels?.ShowWorks();
-        }
+        internal void ShowTheWorks() => OpenWorks();
 
         // ---- For the tests ------------------------------------------------------------------------------------
 
