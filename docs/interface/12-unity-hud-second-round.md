@@ -615,7 +615,7 @@ The owner can overrule each.
 | 9a-4 | Cards 285 high, `Confirm refit` | 320 high, `Confirm` | The sentence of the second press has its room from the start |
 | 9b | `Order all` over the jobs | In the foot beside `Order 2 jobs` | Its second press and its refusal need a place, and the way to the workshop stands at the top right |
 | 9b | `Order` in each job, `2 of 7 jobs ticked`, `Yours, here` | None of them | A tick and the foot do it, and the button says how many. The pills need the room |
-| 9b | The time of a job alone | With its game time, and under the words when the row has no room | The player's own time first, game time in brackets |
+| 9b | The time of a job alone | With its game time. In the row of a part from the hold the time stands under the words | The player's own time first, game time in brackets |
 | 9b | Intact parts in one line | A row for each part, with `Take off` | Any part can come off |
 | 9b | `Sell the loose material` | `Sell` under the head `Loose material` | The column is 330 wide |
 | 9b | The time left and its bar on one line | The bar under the time | It keeps its length while the time gets shorter |
@@ -652,6 +652,11 @@ The owner can overrule each.
 - **A rig in the bay of its carrier** has no way to a workshop and no figure of what lies aboard: the feed names neither.
 - **Which ship has a fitted core** is told nowhere, so every own ship stands in the box for a private offer and the server answers.
 - **The account of another person** is typed in the terms of an operation: the client has no feed of it.
+- **A buyer whose name has a space** cannot be named in a private offer: `+core/offer` ends the buyer at the first space. Unity says so and asks for the number of that
+  player, which it cannot look up. The web still sends the name and gets the usage line back. The server would have to split the price off at the end.
+- **The server takes the same defender, side, target or stake twice** (`apply_field` in `mush-campaign`), and then only all of them can be cleared. Unity empties its card
+  once the list has the entry.
+- **The web does not say** under `Activate` that an account with a signature is only asked for it, and that the operation stays declared until then. Unity does.
 - **At 1600 by 900 with the band of the quest** one whole private offer is in sight and the next ones scroll.
 - **Not from the server:** how long an order waits for its place, every condition of a refit at once, which yard is heavy, in which room the Co-op yard signs a
   refit, and that a made good does not fit into the hold. The client works out the last one, has the yard and the room as constants that tests hold to the lane,

@@ -14,12 +14,13 @@ namespace TacSim.UI
 
         /// <summary>
         /// How much of a good lies in the hold of this ship, sold and held goods too, as the workshop counts it, and how much of that is free. Null when
-        /// nobody has told what is in there: it is not the ship of the player, it is not docked here, or its hold is not theirs to read.
+        /// nobody has told what is in there: it is not the ship of the player, it is not docked here, its hold is not theirs to read, or the last try to read it
+        /// failed. A figure of before would have them buy twice what they have bought since.
         /// </summary>
         /// <param name="hull">The number of its hull, such as `#411`.</param>
         internal (long All, long Free)? AboardOf(string hull, string good)
         {
-            if (string.IsNullOrEmpty(hull) || !(Trade is { IsShipDockedHere: true, HasAuthoritativeStowage: true } trade) || trade.ShipHullId != hull) return null;
+            if (string.IsNullOrEmpty(hull) || !(Trade is { IsShipDockedHere: true, HasAuthoritativeStowage: true } trade) || trade.ShipHullId != hull || trade.ShipView.Trouble != null) return null;
             bool isPart = TacSimTradeAndShipState.IsPartGood(good);
             return (TacSimTradeAndShipState.UnitsOf(trade.HoldStock, good, lot => lot.Quantity),
                 TacSimTradeAndShipState.UnitsOf(trade.HoldStock, good, lot => System.Math.Max(0, (isPart ? lot.Quantity : lot.MovableQuantity) - lot.HandingOverQuantity)));

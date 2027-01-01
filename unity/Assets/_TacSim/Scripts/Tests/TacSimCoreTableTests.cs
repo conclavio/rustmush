@@ -7,6 +7,7 @@ using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.UI;
+using static TacSim.Tests.TacSimOnPage;
 
 namespace TacSim.Tests
 {
@@ -255,6 +256,23 @@ namespace TacSim.Tests
             var shop = Shop();
             (shop["cores"][0]["can_offer"], shop["cores"][0]["offer_blocked_text"]) = (JsonNode.FromBool(false), JsonNode.FromString("That core is on loan."));
             Assert.AreEqual((false, "That core is on loan."), (TacSimCoreTable.OfferOf(shop, core, "Vex", "90").IsOn, TacSimCoreTable.OfferOf(shop, core, "Vex", "90").Reason));
+            // The reason of the server stands before that of the client.
+            Assert.AreEqual("That core is on loan.", TacSimCoreTable.OfferOf(shop, core, "Core Buyer", "90").Reason);
+        }
+
+        /// <summary>Names of players can have spaces, and `+core/offer` ends the buyer at the first one. So such a name is never sent, and the page says what goes.</summary>
+        [Test]
+        public void ABuyerWithASpaceInTheName_IsNamedByNumber()
+        {
+            var core = TacSimCoreTable.Targets(Shop(), null)[0];
+            foreach (string price in new[] { "90", "" })
+            {
+                var off = TacSimCoreTable.OfferOf(Shop(), core, " Core Buyer ", price);
+                Assert.AreEqual((TacSimCoreTable.OfferId, false, TacSimCoreTable.NoSpace), (off.Id, off.IsOn, off.Reason), price);
+            }
+            Assert.AreEqual("+core/offer #902=#12 price=9000", TacSimCoreTable.OfferOf(Shop(), core, " #12 ", "90").Command);
+            string file = ShippedLane.Rust("tacsim/src/hardware/sale/resale.rs");
+            StringAssert.Contains("let mut words = rest.split_whitespace();\n    let who = words", file.Replace("\r\n", "\n"), "when the server takes such a name, this reason goes");
         }
 
         // ---- On the screen ----------------------------------------------------------------------------------------------
@@ -279,23 +297,8 @@ namespace TacSim.Tests
 
         private static RectTransform PageOf(ScreenStage stage) => (RectTransform)stage.Hud.Works.Host.Into.Find(TacSimCoreView.PageName);
 
-        /// <summary>Where a part lies on the page, from its upper left corner, and its size.</summary>
-        private static Rect On(ScreenStage stage, Transform part)
-        {
-            float x = 0f, y = 0f;
-            var size = ((RectTransform)part).sizeDelta;
-            for (var at = (RectTransform)part; at != PageOf(stage); at = (RectTransform)at.parent)
-            {
-                // Without an engine only the one of the two is set by which a part was put in its place.
-                bool byEdges = at.offsetMin != at.offsetMax;
-                (x, y) = (x + (byEdges ? at.offsetMin.x : at.anchoredPosition.x), y - (byEdges ? at.offsetMax.y : at.anchoredPosition.y));
-            }
-            return new Rect(x, y, size.x, size.y);
-        }
-
-        private static Rect On(ScreenStage stage, string name) => On(stage, PageOf(stage).GetComponentsInChildren<Transform>().First(one => one.name == name));
-        private static int Count(string words, string of) => words.Split(new[] { of }, StringSplitOptions.None).Length - 1;
-
+        private static Rect On(ScreenStage stage, Transform part) => TacSimOnPage.On(PageOf(stage), part);
+        private static Rect On(ScreenStage stage, string name) => TacSimOnPage.On(PageOf(stage), name);
         /// <summary>The page with the band of the quest, as the player has it most of the time: 850 wide and 575 high.</summary>
         private static void PutBand(ScreenStage stage)
         {
@@ -459,7 +462,7 @@ namespace TacSim.Tests
 
         /// <summary>The sentence of the second press has its room from the start: neither the button nor a list moves, with the longest names too.</summary>
         [TestCase("Vex", false)]
-        [TestCase("Bartholomea Oduya-Brandt of the Registry", true)]
+        [TestCase("Bartholomea-Oduya-Brandt-of-the-Registry", true)]
         public void ThePressOnTheForm_MovesNothing(string buyer, bool isLong) => With((stage, view) =>
         {
             PutBand(stage);

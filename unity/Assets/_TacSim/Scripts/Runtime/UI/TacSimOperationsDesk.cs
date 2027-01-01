@@ -12,7 +12,8 @@ namespace TacSim.UI
     /// What the trade window shows of the declared operations (doc 53 unit CL.55a), from `operations` of `campaign`. The
     /// server decides what a player may do. A field that is not there is unknown, never "no". The objective, the targets and
     /// the names of the sides are the declarer's own words: they are shown, and nothing is read from them. The twin is
-    /// `web/src/lib/tacsim/operationsDesk.ts`, and both say the same words.
+    /// `web/src/lib/tacsim/operationsDesk.ts`, and both say the same words, but for <see cref="OnlyAsks"/>, which the web
+    /// does not say yet, and the short times of the list.
     /// </summary>
     internal static partial class TacSimOperationsDesk
     {

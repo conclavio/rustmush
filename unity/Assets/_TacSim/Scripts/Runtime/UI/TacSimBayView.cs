@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -30,13 +31,15 @@ namespace TacSim.UI
         /// <summary>The list, whose first hull alone has everything, and the whole row of another one.</summary>
         private readonly PortFeedPane _hulls = new PortFeedPane(TacSimBayDesk.Feed, TacSimBayDesk.Section), _other = new PortFeedPane(TacSimBayDesk.Feed, TacSimBayDesk.Section);
         private readonly List<string> _ticks = new List<string>();
-        private JsonNode _asks, _readFrom, _hold;
+        /// <summary>When each answer was first seen, so that one that stands again after another hull is as old as it is.</summary>
+        private readonly ConditionalWeakTable<JsonNode, object> _readAt = new ConditionalWeakTable<JsonNode, object>();
+        private JsonNode _asks, _hold;
         /// <summary>The number of the hull that the player picked, or null for the first of the list.</summary>
         private string _hull;
         /// <summary>The hull that was drawn last.</summary>
         private string _openThen;
         private bool _isShown, _counts;
-        private float _readAt, _looksAt;
+        private float _looksAt;
         private Vector2 _size, _menuAt;
 
         internal TacSimBayView(TacSimHudController hud, TacSimWorksTab works, Font font)
@@ -71,13 +74,19 @@ namespace TacSim.UI
             string open = _hull ?? Hulls.FirstOrDefault()?.Str("hull_id");
             if (hull == open) return;
             _hull = hull;
+            Turned();
+            FollowFeeds();
+            _works.Draw();
+        }
+
+        /// <summary>Another hull stands on the page. What was ticked and pressed was about the one before.</summary>
+        private void Turned()
+        {
             _ticks.Clear();
             // A first press on the work of one hull does not wait beside that of another.
             _works.Acts.Disarm();
             ToTop();
             _works.Acts.RowsMoved();
-            FollowFeeds();
-            _works.Draw();
         }
 
         private void ToTop()
@@ -140,7 +149,7 @@ namespace TacSim.UI
         public void Reset()
         {
             Leaves();
-            (_hull, _openThen, _asks, _readFrom, _hold, Sheet) = (null, null, null, null, null, null);
+            (_hull, _openThen, _asks, _hold, Sheet) = (null, null, null, null, null);
             _ticks.Clear();
             ToTop();
         }
@@ -154,6 +163,9 @@ namespace TacSim.UI
             act.WaitForNews(View);
         }
 
+        /// <summary>Real seconds since an answer was first seen here.</summary>
+        private float AgeOf(JsonNode answer) => answer == null ? 0f : Mathf.Max(0f, Time.unscaledTime - (float)_readAt.GetValue(answer, _ => Time.unscaledTime));
+
         public void Draw(Vector2 size)
         {
             _size = size;
@@ -166,15 +178,21 @@ namespace TacSim.UI
                 _ticks.Clear();
             }
             string open = _hull ?? hulls.FirstOrDefault()?.Str("hull_id");
-            // What the server has against the work of one hull does not stand under that of another.
-            if (open != null && open != _openThen) _works.State.Refusals.Turned("bay:");
+            if (open != null && open != _openThen)
+            {
+                // What the server has against the work of one hull does not stand under that of another.
+                _works.State.Refusals.Turned("bay:");
+                // Without a pick the first hull of the list stands here, and the server can put another one first. The same work has the same name on each.
+                if (_openThen != null) Turned();
+            }
             _openThen = open ?? _openThen;
             var view = View;
             var row = TacSimFeedWords.Rows(view.Data).FirstOrDefault();
-            if (row != null && !ReferenceEquals(view.Data, _readFrom)) (_readFrom, _readAt) = (view.Data, Time.unscaledTime);
+            // An answer about the first hull can come while another one stands here, and its time runs from then on.
+            AgeOf(ListView.Data);
             Sheet = row == null ? null : TacSimBayTable.Of(row, new TacSimBayAsks
             {
-                Ticks = _ticks, Tick = Tick, IsOut = _works.Acts.IsOut, Refused = _works.State.Refusals.Of, Passed = Math.Max(0d, Time.unscaledTime - _readAt) * TacSimIcRate.Now, Wire = Wire,
+                Ticks = _ticks, Tick = Tick, IsOut = _works.Acts.IsOut, Refused = _works.State.Refusals.Of, Passed = AgeOf(view.Data) * TacSimIcRate.Now, Wire = Wire,
                 Ship = (_hud.Trade?.ShipHullId, _hud.Trade?.ShipHullName), Aboard = _hud.AboardOf, OpenGood = _hud.FindOnExchange,
             });
             _counts = Sheet?.UnderWay != null;

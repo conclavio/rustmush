@@ -448,17 +448,19 @@ what the hull is, and a line on where the work is done and by what right. At the
 loose material (`TacSimBayHull`), and under them `Scrap`. At the right, and growing with the window, stand the jobs with boxes to tick, what they cost and take, and the foot
 with both orders (`TacSimBayWork`). While the bay works on an order, a card over the other work has the time left and `Cancel` (`TacSimBayOrderCard`). What all of it says is
 worked out by `TacSimBayTable`, which knows no window. What lies aboard is counted by the client (`AboardOf`), only for the hold of the ship that `port.trade` tells of, docked
-here. `missing` is said only when less lies there than the work takes, since the server counts sold goods too. The name of each good opens the Exchange with that name in
-its search.
+here, and only while the last try to read it did not fail. `missing` is said only when less lies there than the work takes, since the server counts sold goods too. The name of each good opens the Exchange with that name in
+its search. Ticks and a first press are about one hull: they go when another one stands on the page, also when the server puts another one first. The time left runs from when
+the answer about that hull came.
 
 **`Core shop`** (`TacSimCoreView`) has two cards beside each other: the cores to order with the registration, and the cores in hand with `Fit`, `Sell` and `Offer`. Under them stand
 the private offers, which keep at least 100 in height, and at the lower edge the form for an offer. Its height counts the sentence of the second press from the start, so
-nothing moves at the press. `Offer` beside a core fills the form and sends nothing. The register is a feed of its own, and what it lacks is said in its row.
+nothing moves at the press. `Offer` beside a core fills the form and sends nothing. A buyer with a space in the name has to be
+named by number, and the form says so. The register is a feed of its own, and what it lacks is said in its row.
 
 **`Operations`** (`TacSimOperationsView`) is a list, and beside it the open operation: its name with its state, its times, its terms and units, one card that sets one term or moves one
 unit (`TacSimOperationCard`), and the acts that move it on. With none open the form for a new one stands there. Accounts, people, organizations and readers are picked by name from
 what the client knows (`TacSimOperationPicks`), and the last entry, `Type a number`, takes what the command takes. Credits are typed as credits. The parties of the player are
-asked for only when somebody is to be picked. The page knows nothing of the tab, since it can move to another window.
+asked for only when somebody is to be picked. A term that adds an entry leaves the card empty once the list has that entry. The page knows nothing of the tab, since it can move to another window.
 
 **What the three have in common:** before the first answer, without one and after a refusal one list stands over the whole page, with one `Try again`. While the last try to read a
 page failed, it says once that it may be out of date, and no act goes out until there is news (`TacSimAct.WaitForNews`). The other sections and windows leave their acts on then, and

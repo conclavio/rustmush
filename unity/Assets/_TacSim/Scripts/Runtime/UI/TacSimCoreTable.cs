@@ -49,7 +49,7 @@ namespace TacSim.UI
         internal const string BuyId = "core:buy:", RegisterId = "core:register", SellId = "core:sell:", PickId = "core:pick:", FitId = "core:fit:", WithdrawId = "core:withdraw:", AcceptId = "core:accept:", OfferId = "core:offer";
         internal const string NoHullHere = "No hull of yours stands at the shop. A ship on charter is the Co-op's.", KeepsTheFit = "The Co-op yard refits no ship with a fitted core.";
         internal const string OrderLabel = "Order a core", OffersLabel = "Private offers", FormLabel = "Offer a core to one player", HandKey = "core:hand:", Unreadable = "The shop's records cannot be read.";
-        internal const string NameAll = "Name the core, the buyer and a price.";
+        internal const string NameAll = "Name the core, the buyer and a price.", NoSpace = "A name with a space in it cannot be sent. Type the number of that player, such as #12.";
         internal const string WhereTheBuyerIs = "To take it, the buyer has to be at the same port or in the same room as you.", WhereTheShipLies = "A ship with its core passes where it lies.";
         internal const string WhoPays = "The buyer pays it. The venue's cut and the levy are taken from it.";
         private const string Unknown = TacSimFeedWords.Unknown;
@@ -333,11 +333,14 @@ namespace TacSim.UI
         {
             string who = (buyer ?? string.Empty).Trim();
             var minor = MinorOf(credits);
-            if (!(target is { } what) || who.Length == 0 || minor == null) return new TacSimAct { Id = OfferId, Label = "Offer", Reason = NameAll };
+            // The server ends the buyer at the first space (`offer` in `hardware/sale/resale.rs`).
+            bool hasSpace = who.Any(char.IsWhiteSpace);
+            if (!(target is { } what) || who.Length == 0 || minor == null) return new TacSimAct { Id = OfferId, Label = "Offer", Reason = hasSpace ? NoSpace : NameAll };
             var core = (ListOf(shop["cores"]) ?? new List<JsonNode>()).Find(row => row.Str("core_id") == what.Id);
             string price = TacSimKitWords.Credits(minor.Value), command = $"+core/offer {what.Id}={who} price={minor}";
             string replaces = OfferOn(shop, what.Id) is { } before ? $" It replaces the offer to {Other(before)} for {Credits(before, "price")}." : string.Empty;
             var act = TacSimAct.From("Offer", core != null ? PortGateButton.From(core, "can_offer") : new PortGateButton(true, true, null), command, $"offers {(what.IsShip ? "the " : string.Empty)}{what.Name}, to {who} for {price}.{replaces}");
+            if (hasSpace && act.IsOn) act = TacSimAct.Off("Offer", NoSpace);
             (act.Id, act.Price) = (OfferId, price);
             return act;
         }

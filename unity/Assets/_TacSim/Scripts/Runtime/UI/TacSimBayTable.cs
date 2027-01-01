@@ -341,7 +341,8 @@ namespace TacSim.UI
             asks.Ticks.RemoveAll(tick => jobs == null || !jobs.Exists(job => Said(job, "selector") == tick && CanTick(job, it.IsAway)));
             void Say(string key, string words) => sheet.Work.Add(new TacSimKitTableRow { Key = key, Says = words });
             if (!it.HasWork || it.IsOpen && (jobs == null || jobs.Count == 0)) return;
-            sheet.WorkLabel = it.IsOpen ? OtherWork : Work;
+            // Its jobs can stand among these when nobody has told them, so the list does not claim to be other work.
+            sheet.WorkLabel = it.IsOpen && TacSimFeedWords.PlainRows(row["last_order"]["jobs"]).Count > 0 ? OtherWork : Work;
             if (jobs == null)
             {
                 // The one reason stands over the table.

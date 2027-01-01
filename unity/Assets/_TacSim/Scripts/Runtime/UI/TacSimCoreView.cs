@@ -323,7 +323,7 @@ namespace TacSim.UI
             _target.LayOut(0f, 0f, TargetWide);
             float box = y + TacSimKitBox.Height;
             y += _targetRow.LayOut("Core", _target.Root, TargetWide, null, 0f, y, FieldsWide) + RowGap;
-            _buyer.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitFormRow.ControlHeight, Hint = "a name", Words = _who, OnEdit = typed => Typed(ref _who, typed) }, BuyerWide);
+            _buyer.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitFormRow.ControlHeight, Hint = "a name or a number", Words = _who, OnEdit = typed => Typed(ref _who, typed) }, BuyerWide);
             y += _buyerRow.LayOut("Buyer", _buyer.Root, BuyerWide, null, 0f, y, FieldsWide) + RowGap;
             _price.LayOut(new TacSimKitFieldLook { IsInForm = true, Height = TacSimKitFormRow.ControlHeight, Unit = "cr", Words = _credits, OnEdit = typed => Typed(ref _credits, typed) }, PriceWide);
             y += _priceRow.LayOut("Price", _price.Root, PriceWide, TacSimCoreTable.WhoPays, 0f, y, FieldsWide);

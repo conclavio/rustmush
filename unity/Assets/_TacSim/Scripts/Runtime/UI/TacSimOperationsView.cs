@@ -48,6 +48,8 @@ namespace TacSim.UI
         private readonly TacSimAskAgain _again = new TacSimAskAgain();
         private readonly TacSimSentWords _declaring = new TacSimSentWords(TacSimOperationsDesk.DeclaredAs);
 
+        /// <summary>An entry of a term that went out, how many there were before it, and what empties the card when it is in the list.</summary>
+        private (string Field, int Before, Action Empty)? _adds;
         private string _open, _objectiveWords = string.Empty, _scrollTo;
         private bool _isShown, _moved, _isDrawing, _showsOpen;
         private JsonNode _readFrame;
@@ -153,6 +155,7 @@ namespace TacSim.UI
         public void Reset()
         {
             _card.Forget();
+            _adds = null;
             (_open, _scrollTo, _objectiveWords, _moved) = (null, null, string.Empty, false);
             _declaring.Forget();
             foreach (var field in new[] { _objective, Value, Unit }) field.Empty();
@@ -171,6 +174,7 @@ namespace TacSim.UI
             _scrollTo = null;
             // The button under the list takes some of its room, perhaps that of this row.
             _showsOpen = _open != null;
+            _adds = null;
             _card.Forget();
             _parts.ToTop();
             _desk.Disarm();
@@ -203,8 +207,26 @@ namespace TacSim.UI
         private TacSimAct Wired(TacSimAct act)
         {
             (act.Reads, act.After) = (() => View, _operations.Refresh);
+            if (act.Id == TacSimOperationsDesk.TermId) act.After = TermWent;
             act.WaitForNews(View);
             return act;
+        }
+
+        private JsonNode OpenRow => View.Data == null ? null : TacSimOperationsDesk.OpenIn(View.Data, _open);
+
+        private void TermWent()
+        {
+            string field = _card.Field;
+            _adds = OpenRow is { } row && TacSimOperationsDesk.EntriesOf(row, field) is { } before ? (field, before, _card.EmptyLater()) : ((string, int, Action)?)null;
+            _operations.Refresh();
+        }
+
+        /// <summary>The list can have the entry later than with its first answer, so this waits for it.</summary>
+        private void SettleEntry(JsonNode row)
+        {
+            if (!(_adds is { } adds) || row == null || !(TacSimOperationsDesk.EntriesOf(row, adds.Field) > adds.Before)) return;
+            _adds = null;
+            adds.Empty();
         }
 
         public void Draw(Vector2 size)
@@ -229,7 +251,8 @@ namespace TacSim.UI
             {
                 Operations = View.Data, Frame = View.Frame, Hulls = _hulls.View(Hulls).Data, Open = _open, Turn = Turn, PickTerm = PickTerm, PassedIcSecs = PassedIcSecs, RefusalOf = _refusalOf,
             };
-            var row = View.Data == null ? null : TacSimOperationsDesk.OpenIn(View.Data, _open);
+            var row = OpenRow;
+            SettleEntry(row);
             // One that is no longer there, or that nobody may read any more, closes by itself. An old answer still has it.
             if (View.Data != null && row == null) _open = look.Open = null;
             _pen.Begin();

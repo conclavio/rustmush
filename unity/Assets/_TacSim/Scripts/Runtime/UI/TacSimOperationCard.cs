@@ -162,6 +162,19 @@ namespace TacSim.UI
             _changed();
         }
 
+        /// <summary>
+        /// For a term that goes out now and adds an entry: empties the pick and the field once the list has the entry, so that the next press does not add it
+        /// a second time. What the player picked or typed since then stays.
+        /// </summary>
+        internal Action EmptyLater()
+        {
+            var (term, pick, typed) = (_term, _term.Pick, _term.Typed);
+            return () =>
+            {
+                if (_term == term && term.Pick == pick && term.Typed == typed) (term.Pick, term.Typed) = (null, string.Empty);
+            };
+        }
+
         private void TypedUnit(string words)
         {
             words ??= string.Empty;

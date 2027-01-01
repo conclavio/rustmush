@@ -183,6 +183,11 @@ namespace TacSim.Tests
             jobs.Add(BayJob("magazine", "mount", "pdc_dorsal", 12, 1_800, @",""good"":""ammo_pd"",""rounds"":400"));
             jobs.Add(BayJob("magazine", "mount", "decoys", 6, 900, @",""good"":""decoy_canister"",""rounds"":3"));
             ship["quote"]["jobs"] = jobs;
+            // As `build_quote_json` of the server does: a total whenever there is work, and what the work takes.
+            ship["quote"]["total"] = JsonNode.Parse($@"{{""fee_minor"":{jobs.AsArray().Sum(job => job.Long("cost_minor") + job.Long("part_minor"))},""duration_ic_secs"":{jobs.AsArray().Sum(job => job.Long("duration_ic_secs"))},""can_order"":true,""order_blocked_text"":null}}");
+            ship["quote"]["draws"] = JsonNode.Parse(@"[{""good"":""structural_alloys"",""good_label"":""structural alloy stock"",""units"":1,""source"":""hold""},{""good"":""industrial_parts"",""good_label"":""yard fittings, crated"",""units"":1,""source"":""hold""},
+                {""good"":""ammo_pd"",""good_label"":""point-defense rounds"",""units"":400,""source"":""stores""},{""good"":""decoy_canister"",""good_label"":""decoy canister, crated"",""units"":3,""source"":""stores""}]");
+            ship["quote"]["bale_after"] = JsonNode.Parse(@"{""alloys_kg"":820,""fittings_kg"":640}");
             ShutAll(ship, BayHeld, BayHeld);
             ship["last_order"] = BayOrder("workshop", 95_000, left: 7_100, paused: null, BayJob("armor", "section", "hull", 288, 8_640), BayJob("mend", "component", "power", 662, 3_600));
             OpenBay(ship, "cancel");

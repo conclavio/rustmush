@@ -7,6 +7,7 @@ using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.UI;
+using static TacSim.Tests.TacSimOnPage;
 
 namespace TacSim.Tests
 {
@@ -285,6 +286,11 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimBayTable.OtherWork, Of(row).WorkLabel);
             foreach (string gone in new[] { "Armor the hull", "Unjam the cannon", "Rearm the cannon", "All the work" }) StringAssert.DoesNotContain(gone, all);
             StringAssert.Contains("Armor the turret | 1,116 cr", all);
+            // One who is not told its jobs is not told either that these are others (`ORDER_TOLD` in `bay.rs`).
+            var hidden = row.Clone();
+            hidden["last_order"]["jobs"] = JsonNode.Null;
+            Assert.AreEqual((TacSimBayTable.Work, true), (Of(hidden).WorkLabel, Lines(Of(hidden).Work).Exists(line => line.StartsWith("Armor the hull"))));
+            StringAssert.Contains(TacSimBayTable.NotToldWhat, Of(hidden).UnderWay.Line);
             Assert.IsNull(Of(row).Order);
             Assert.IsFalse(Of(row).Work.Any(one => one.Tick != null || one.Open != null), "no box of it can be ticked");
             row["quote"]["jobs"] = JsonNode.NewArray();
@@ -817,21 +823,8 @@ namespace TacSim.Tests
 
         private static RectTransform PageOf(ScreenStage stage) => (RectTransform)stage.Hud.Works.Host.Into.Find(TacSimBayView.PageName);
 
-        /// <summary>A part by its name on the page: its edges from the upper left corner of the page.</summary>
-        private static Rect On(ScreenStage stage, Transform part)
-        {
-            float x = 0f, y = 0f;
-            var size = ((RectTransform)part).sizeDelta;
-            for (var at = (RectTransform)part; at != PageOf(stage); at = (RectTransform)at.parent)
-            {
-                // Without an engine only the one of the two is set by which a part was put in its place.
-                bool byEdges = at.offsetMin != at.offsetMax;
-                (x, y) = (x + (byEdges ? at.offsetMin.x : at.anchoredPosition.x), y - (byEdges ? at.offsetMax.y : at.anchoredPosition.y));
-            }
-            return new Rect(x, y, size.x, size.y);
-        }
-
-        private static Rect On(ScreenStage stage, string name) => On(stage, PageOf(stage).GetComponentsInChildren<Transform>().First(one => one.name == name));
+        private static Rect On(ScreenStage stage, Transform part) => TacSimOnPage.On(PageOf(stage), part);
+        private static Rect On(ScreenStage stage, string name) => TacSimOnPage.On(PageOf(stage), name);
 
         /// <summary>The page with the band of the quest, as the player has it most of the time.</summary>
         private static void PutBand(ScreenStage stage, float band)
@@ -840,8 +833,6 @@ namespace TacSim.Tests
             host.PutBand(new DeskStandIn.Band(host.BandInto) { High = _ => band });
             stage.Hud.Works.Draw();
         }
-
-        private static int Count(string words, string of) => words.Split(new[] { of }, StringSplitOptions.None).Length - 1;
 
         /// <summary>The two columns beside each other, each with a head and a foot that stand, and the two feet on the lower edge.</summary>
         [TestCase(0f)]
@@ -1035,6 +1026,79 @@ namespace TacSim.Tests
             Assert.LessOrEqual(On(stage, TacSimBayOrderCard.Name).yMax, On(stage, TacSimBayWork.ListName).y);
             Assert.AreEqual(1, Count(view.Words, "That hull is held for work in progress; +bay/cancel it first."));
         }, ScreenPictures.ShipUnderWork());
+
+        /// <summary>The time left runs from when the answer came, also while another hull stands there. Nobody asks for it again on the way back.</summary>
+        [Test]
+        public void TheTimeLeft_GoesOn_WhileAnotherHullStandsThere() => WithStage(stage =>
+        {
+            ScreenPicturesSet(stage, new[] { Rig() });
+            stage.Server.Frames["port.industry hull_id"] = stage.Server.Frames["port.industry"].Clone();
+            ScreenPicturesSet(stage, new[] { ScreenPictures.ShipUnderWork(), Rig() });
+        }, (stage, view) =>
+        {
+            float Share() => view.Sheet.UnderWay.Share.Value;
+            void Pick(string hull)
+            {
+                ScreenStage.AMoment();
+                stage.PressNamed("BayHull0_" + hull);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            float first = Share();
+            WorksOrdersStage.Wait(100f);
+            stage.Hud.Works.Draw();
+            float share = Share();
+            Assert.Greater(share, first);
+            stage.Server.Asked.Clear();
+            Pick("#588");
+            Assert.IsNull(view.Sheet.UnderWay);
+            Pick("#200");
+            Assert.GreaterOrEqual(Share(), share);
+            Assert.IsFalse(stage.Server.Asked.Exists(ask => !ask.Contains("hull_id") && ask.Contains("\"bay\"")), "the answer is the one of before");
+            // A newer answer about the first hull that comes while the other one stands there runs from then on.
+            Pick("#588");
+            stage.Server.Change("port.industry/bay");
+            stage.Pass(ScreenStage.SettleMs);
+            WorksOrdersStage.Wait(100f);
+            Pick("#200");
+            Assert.Greater(Share(), first + 0.1f);
+        });
+
+        /// <summary>The server puts the ship that the player acts from first. The same work has the same name on each hull, and nobody ticked it for that one.</summary>
+        [Test]
+        public void WhenAnotherHullComesFirst_TheTicksAndTheFirstPressAreGone()
+        {
+            var other = Rig();
+            (other["hull_id"], other["hull_name"]) = (JsonNode.FromString("#777"), JsonNode.FromString("OTHER-RIG"));
+            With((stage, view) =>
+            {
+                ScreenPictures.TickRow(stage, "unjam:cannon");
+                Press(stage, TacSimBayTable.OrderId);
+                StringAssert.Contains("Press again", view.Words);
+                // The same hull first again: what the player did stays.
+                stage.Server.Change("port.industry/bay");
+                stage.Pass(ScreenStage.SettleMs);
+                CollectionAssert.AreEqual(new[] { "unjam:cannon" }, view.Ticks);
+                ScreenPicturesSet(stage, new[] { other, Rig() });
+                stage.Server.Change("port.industry/bay");
+                stage.Pass(ScreenStage.SettleMs);
+                Assert.AreEqual("OTHER-RIG", view.Sheet.Title);
+                CollectionAssert.IsEmpty(view.Ticks);
+                StringAssert.DoesNotContain("Press again", view.Words);
+                Assert.AreEqual(TacSimKitState.Off, view.Work.Foot.ButtonOf(TacSimBayTable.OrderId).State);
+                CollectionAssert.IsEmpty(Sent(stage));
+            }, Rig(), other);
+        }
+
+        /// <summary>The server sends a total whenever there is work, so both orders stand in the foot, off, and the reason stands over the work alone.</summary>
+        [Test]
+        public void AShipForSale_HasBothOrdersInItsFoot_Off_WithOneReason() => With((stage, view) =>
+        {
+            foreach (string id in new[] { TacSimBayTable.OrderId, TacSimBayTable.AllId }) Assert.AreEqual(TacSimKitState.Off, view.Work.Foot.ButtonOf(id).State, id);
+            Assert.AreEqual("426 cr", view.Sheet.All.Price);
+            StringAssert.Contains("All the work | 426 cr", string.Join("\n", Lines(view.Sheet.Work)));
+            CollectionAssert.Contains(Lines(view.Sheet.Work), "== All the work takes from the hold of the Salt Moth");
+            Assert.AreEqual(1, Count(view.Words, "That hull is up for sale;"), view.Words);
+        }, ScreenPictures.ShipForSale());
 
         // ---- Before, without and after an answer ------------------------------------------------------------------------
 
@@ -1273,6 +1337,32 @@ namespace TacSim.Tests
                 (ship["docked"], ship["port"], ship["port_name"]) = (JsonNode.FromBool(false), JsonNode.Null, JsonNode.Null);
             }), "the ship is not docked here");
         }
+
+        /// <summary>When the last try to read the hold failed, its figures are those of before: `missing` would have the player buy twice. The way to the Exchange stays.</summary>
+        [Test]
+        public void WhileTheHoldCannotBeRead_NothingIsSaidToBeMissing() => WithStage(stage =>
+        {
+            ScreenPicturesSet(stage, new[] { Rig() });
+            ScreenPictures.OffTheCarrier(stage, FullHoldFeed.Held("metals", 3, 20_000));
+        }, (stage, view) =>
+        {
+            void Read(string refusal)
+            {
+                stage.Server.Refusal = refusal;
+                stage.Server.Change("port.trade/ship");
+                stage.Pass(ScreenStage.SettleMs);
+                stage.Hud.Works.Draw();
+            }
+            TacSimKitCell[] Cells() => view.Sheet.Work.Find(row => row.Key == "bay:takes:hold:structural_alloys").Cells;
+            Assert.AreEqual("0 aboard, missing", Cells()[1].Words);
+            Read("You ask too fast.");
+            Assert.IsNotNull(stage.Hud.Trade.ShipView.Trouble, "else this proves nothing");
+            Assert.IsNull(Cells()[1]);
+            StringAssert.DoesNotContain("missing", view.Words);
+            Assert.IsNotNull(Cells()[0].Parts[1].Open);
+            Read(null);
+            Assert.AreEqual("0 aboard, missing", Cells()[1].Words);
+        });
 
         [Test]
         public void TheFoot_IsAsHighWithATickAsWithout() => With((stage, view) =>

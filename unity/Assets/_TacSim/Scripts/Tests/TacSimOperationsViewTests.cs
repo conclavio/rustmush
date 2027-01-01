@@ -898,6 +898,76 @@ namespace TacSim.Tests
             Assert.AreEqual((true, (string)null), (Page(stage).ButtonOf(TacSimOperationsDesk.TermId) != null, Page(stage).Card.Field));
         });
 
+        /// <summary>The server takes the same entry twice, and one of two cannot be taken out again (`apply_field`). So the card is empty once the list has the entry.</summary>
+        [TestCase("target", null, "vehicle", "legal_targets", @"""vehicle""")]
+        [TestCase("stake.front", null, "3:held", "stakes", @"{""kind"":""front"",""region_id"":3,""control"":""held""}")]
+        [TestCase("stake.outcome", null, "7:won", "stakes", @"{""kind"":""outcome"",""contract_id"":7,""outcome"":""won""}")]
+        [TestCase("side", "#4", "ally", "sides", @"{""name"":""ally"",""principal"":{""id"":""#4"",""kind"":""object"",""name"":""Dan""}}")]
+        [TestCase("defender", "#4", null, "defenders", @"{""id"":""#4"",""kind"":""object"",""name"":""Dan""}")]
+        [TestCase("defender", TacSimOperationPicks.ByNumber, "#4", "defenders", @"{""id"":""#4"",""kind"":""object"",""name"":""Dan""}")]
+        public void AnEntryThatIsInTheList_LeavesTheCardEmpty(string field, string pick, string typed, string list, string entry) => With(stage =>
+        {
+            Open(stage, Own(stage));
+            var page = Page(stage);
+            void Fill()
+            {
+                page.PickTerm(field);
+                if (pick != null) page.PickWho(pick);
+                if (typed != null) page.Value.Input.text = typed;
+            }
+            string command = null;
+            void Send()
+            {
+                stage.Server.Commands.Clear();
+                Press(stage, TacSimOperationsDesk.TermId);
+                command = stage.Server.Commands.Single();
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            void Comes()
+            {
+                var of = list == "legal_targets" ? Own(stage) : Own(stage)["terms"];
+                of[list].Add(JsonNode.Parse(entry));
+                stage.Server.Change("campaign/operations");
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            bool IsOn() => page.ButtonOf(TacSimOperationsDesk.TermId).State == TacSimKitState.Rest;
+            Fill();
+            Send();
+            StringAssert.StartsWith($"@op/terms op{Id(Own(stage))}/{field}=", command);
+            Assert.IsTrue(IsOn(), "the server took nothing so far, and the player can press again");
+            Comes();
+            Assert.IsFalse(IsOn(), "it is done");
+            Assert.AreEqual(field, page.Card.Field, "another one can be added");
+            if (typed != null && pick != TacSimOperationPicks.ByNumber) Assert.AreEqual(string.Empty, page.Value.Input.text);
+            // An entry of somebody else, or what the player has filled in since, is no reason to empty it.
+            Fill();
+            Comes();
+            Assert.IsTrue(IsOn());
+        });
+
+        /// <summary>A field that sets a term keeps what was typed, and what was typed after the press stays too.</summary>
+        [Test]
+        public void WhatIsTypedSinceThePress_Stays() => With(stage =>
+        {
+            Open(stage, Own(stage));
+            var page = Page(stage);
+            page.PickTerm("target");
+            page.Value.Input.text = "vehicle";
+            Press(stage, TacSimOperationsDesk.TermId);
+            page.Value.Input.text = "ship";
+            Own(stage)["legal_targets"].Add(JsonNode.FromString("vehicle"));
+            stage.Server.Change("campaign/operations");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("ship", page.Value.Input.text);
+            page.PickTerm("objective");
+            page.Value.Input.text = "Hold the yard";
+            Press(stage, TacSimOperationsDesk.TermId);
+            Put(Own(stage), "objective", @"""Hold the yard""");
+            stage.Server.Change("campaign/operations");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("Hold the yard", page.Value.Input.text);
+        });
+
         [Test]
         public void ANumberTypedForOne_DoesNotGoToAnother() => With(stage =>
         {

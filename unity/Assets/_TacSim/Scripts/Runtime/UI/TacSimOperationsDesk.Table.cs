@@ -81,6 +81,13 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The seconds of the game until the window opens and closes, or nulls, and whether its time runs for sure: a notice does not tell.</summary>
+        private static (double? Opens, double? Closes, bool Goes) WindowOf(JsonNode row, JsonNode frame, double passed)
+        {
+            double? Left(string key) => row[key].IsNumber && frame != null && frame["now_ic"].IsNumber ? row.Long(key) - frame.Long("now_ic") - passed : (double?)null;
+            return (Left("opens_ic"), Left("closes_ic"), row.Str("state") == "activated" || row.Str("state") == "running");
+        }
+
         /// <summary>
         /// When the window opens and closes, and nothing of one that was called off. One that is only declared has no countdown: its notice counts from
         /// its activation. A notice does not tell whether the operation still stands.
@@ -90,10 +97,8 @@ namespace TacSim.UI
             string state = row.Str("state");
             if (state == "aborted") return null;
             if (state == "declared") return $"Once it is activated, the window opens after {SpanBetween(row["notice_ic"], row["opens_ic"])} and stays open for {SpanBetween(row["opens_ic"], row["closes_ic"])}.";
-            double? Left(string key) => row[key].IsNumber && frame != null && frame["now_ic"].IsNumber ? row.Long(key) - frame.Long("now_ic") - passed : (double?)null;
-            double? opens = Left("opens_ic"), closes = Left("closes_ic");
+            var (opens, closes, goes) = WindowOf(row, frame, passed);
             if (opens == null || closes == null) return "When the window opens and closes is unknown.";
-            bool goes = state == "activated" || state == "running";
             if (closes <= 0) return goes ? "The time of the window is over." : "The window was set to close before now.";
             string close = $"in {TacSimChartWords.Flight(closes.Value)}";
             if (opens <= 0) return goes ? $"The window closes {close}." : $"The window was set to open before now, and is set to close {close}.";
@@ -107,10 +112,8 @@ namespace TacSim.UI
             string state = row.Str("state");
             if (state == "aborted") return null;
             if (state == "declared") return "not activated";
-            double? Left(string key) => row[key].IsNumber && frame != null && frame["now_ic"].IsNumber ? row.Long(key) - frame.Long("now_ic") - passed : (double?)null;
-            double? opens = Left("opens_ic"), closes = Left("closes_ic");
+            var (opens, closes, goes) = WindowOf(row, frame, passed);
             if (opens == null || closes == null) return "its times are unknown";
-            bool goes = state == "activated" || state == "running";
             if (closes <= 0) return goes ? "the time of its window is over" : "was set to close before now";
             string which = opens > 0 ? "open" : "close", when = $"in {TacSimChartWords.Flight(opens > 0 ? opens.Value : closes.Value)}";
             return goes ? $"{which}s {when}" : $"set to {which} {when}";
@@ -301,6 +304,14 @@ namespace TacSim.UI
         /// <summary>What the box of a term takes, in the words of a hint. Null for one that only clears.</summary>
         internal static string TakesOf(string field) => field == "notice" ? $"{TacSimChartWords.Span(LeastNoticeHours * Hour)} to {TacSimChartWords.Span(MostNoticeHours * Hour)} ({LeastNoticeHours / 24} to {MostNoticeHours / 24} game days)"
             : IsTime(field) ? "how long the window stays open" : Fields.FirstOrDefault(one => one.Field == field).Takes is { } takes ? $"It takes: {takes}." : null;
+
+        /// <summary>How many entries a term has to which this field adds one, and null for a field that sets or clears. The server takes the same one twice.</summary>
+        internal static int? EntriesOf(JsonNode row, string field)
+        {
+            var terms = row["terms"];
+            var list = field == "target" ? row["legal_targets"] : field == "stake.front" || field == "stake.outcome" ? terms["stakes"] : field == "side" ? terms["sides"] : field == "defender" ? terms["defenders"] : JsonNode.Null;
+            return list.AsArray()?.Count;
+        }
 
         /// <summary>The hours of the game in what the player typed, as real hours or as days of the game. Null when it is no time, or no whole hour of the game.</summary>
         internal static long? GameHours(string typed, bool isReal)
