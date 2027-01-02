@@ -34,7 +34,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var fields = new List<InputField>();
                 var starts = new List<string>();
-                foreach (var body in new[] { hud.EconomyPanels.JobsTabBody, hud.Prices.Body.gameObject,
+                foreach (var body in new[] { hud.Jobs.Body.gameObject, hud.Prices.Body.gameObject,
                     TacSimSecondPressTests.Part(root, "SailingTabBody"), TacSimSecondPressTests.Part(root, "ExchangeTabBody") })
                     // The limit of an order and the part of a lot are those of their row, which writes them when it is drawn. A list empties its search each time it opens. So are the fields of the works (TacSimWorksWholeTests), and of the money (TacSimMoneyAccountsTests, TacSimThingsTests).
                     foreach (var f in body.GetComponentsInChildren<InputField>(true).Where(field => field.name != "PlanLimit_Field" && field.name != "LotPart_Typed_Field" && !field.name.EndsWith("_Search_Field")))
@@ -46,8 +46,6 @@ namespace TacSim.Tests
                 string order = hud.InForm().Line;
                 Assert.IsNull(order, "the form of an order picks nothing");
                 foreach (var f in fields) f.text = "Old Name";
-                hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
-                Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
                 // The form of an order: all of its four kinds hold something.
@@ -67,9 +65,6 @@ namespace TacSim.Tests
 
                 for (int i = 0; i < fields.Count; i++)
                     Assert.AreEqual(starts[i], fields[i].text, fields[i].gameObject.name);
-                Assert.AreEqual("passage", hud.EconomyPanels.SelectedEscortMode);
-                Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
-                Assert.IsTrue(TacSimSecondPressTests.Shows(root, "Board: Here"));
                 Assert.AreEqual((TacSimOrderForm.Buy, order, "Pick a good."), (form.Kind, hud.InForm().Line, hud.InForm().Why));
                 form.Show(TacSimOrderForm.Sell);
                 Assert.AreEqual("Pick a good.", hud.InForm().Why);
@@ -78,11 +73,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual((false, TacSimSpreadOrder.ByGood), (hud.ExchangeSpreadsFromHereOnly, hud.Spreads.Order));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);
-                hud.EconomyPanels.SetJobsVenueForTests("stickney");
-                StringAssert.DoesNotContain("haul", hud.EconomyPanels.BoardAskedForTests);
             }
             finally
             {

@@ -14,7 +14,6 @@ namespace TacSim.Tests
         private SpaceFlightController _space;
         private TacSimMissionOverlays _overlays;
         private TacSimHudController _hud;
-        private TacSimEconomyPanels _panels;
         private TacSimTradeAndShipState _trade;
         private readonly List<string> _spaceCmds = new List<string>();
         private readonly List<string> _hudCmds = new List<string>();
@@ -49,7 +48,6 @@ namespace TacSim.Tests
             _hud.BuildHud();
             _hud.BindTradeState(_trade);
             _hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            _panels = _hud.EconomyPanels;
 
             _overlays = _hud.Overlays;
             _overlays.BindControllers(null, null, _space);

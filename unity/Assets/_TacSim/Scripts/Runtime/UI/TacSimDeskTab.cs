@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TacSim.Net;
 using UnityEngine;
 
@@ -15,14 +14,14 @@ namespace TacSim.UI
     {
         private readonly TacSimHudController _hud;
         private readonly TradeTerminalTab _tab;
-        private readonly IReadOnlyList<string> _sections;
+        private readonly string _first;
         private string _room;
 
         /// <param name="bodyName">The name of the body in the scene.</param>
         /// <param name="sections">Their ids. It opens on the first one, and after that on the one that was open last.</param>
         internal TacSimDeskTab(TacSimHudController hud, TradeTerminalTab tab, string bodyName, Font font, IReadOnlyList<string> sections)
         {
-            (_hud, _tab, _sections) = (hud, tab, sections);
+            (_hud, _tab, _first) = (hud, tab, sections[0]);
             Body = (RectTransform)new GameObject(bodyName, typeof(RectTransform)).transform;
             hud.Terminal.Seat(Body);
             Body.gameObject.SetActive(false);
@@ -52,9 +51,6 @@ namespace TacSim.UI
 
         /// <summary>The id of the open section, such as `Overview`. `tools/tacsim-shot` reads it by this name.</summary>
         public string OpenSection { get; private set; } = string.Empty;
-
-        /// <summary>Every section has its page.</summary>
-        internal bool Stands => _sections.All(section => Host.PageOf(section) != null);
 
         /// <summary>It is the open tab of an open window, and the help does not stand in its place. A first press does not live on elsewhere.</summary>
         internal bool IsSeen => _hud.Terminal.IsSeen && _hud.ActiveTradeTab == _tab && Body.gameObject.activeSelf;
@@ -140,7 +136,7 @@ namespace TacSim.UI
             Refusals.Forget();
             Acts.Forget();
             LastAct = null;
-            Host.Reset(_sections[0]);
+            Host.Reset(_first);
         }
     }
 }

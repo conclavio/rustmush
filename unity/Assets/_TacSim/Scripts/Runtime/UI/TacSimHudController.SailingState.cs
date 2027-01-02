@@ -102,7 +102,6 @@ namespace TacSim.UI
         {
             if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = portCode;
             DrawSailing();
-            EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }
 
         internal bool TryResolveSailingQuestDestination(out QuestDestinationHint hint)

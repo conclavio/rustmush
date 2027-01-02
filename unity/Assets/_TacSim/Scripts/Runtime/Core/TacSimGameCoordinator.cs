@@ -932,6 +932,7 @@ namespace TacSim.Core
                 Hud?.Works?.Sent(line);
                 Hud?.Money?.Sent(line);
                 Hud?.Prices?.Sent(line);
+                Hud?.Jobs?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -2331,7 +2332,7 @@ namespace TacSim.Core
             Hud?.Works?.AskAgain();
             Hud?.Money?.AskAgain();
             Hud?.Prices?.AskAgain();
-            Hud?.EconomyPanels?.RefreshJobs();
+            Hud?.Jobs?.AskAgain();
         }
 
         /// <summary>The works, the yard and the ship's bay.</summary>
@@ -3155,6 +3156,7 @@ namespace TacSim.Core
             Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
             Hud?.Money?.ApplyRoom(rv.Id);
             Hud?.Prices?.ApplyRoom(rv.Id);
+            Hud?.Jobs?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -3843,7 +3845,7 @@ namespace TacSim.Core
         }
 
         private IEnumerable<TacSimBatchCommandQueue> BatchQueues =>
-            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.EconomyPanels?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.Cargo?.Queue }
+            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.Cargo?.Queue }
                 .Where(queue => queue != null);
 
         /// <summary>Ends every run. The player reads in the log what was not sent, when there is a reason.</summary>
@@ -3884,6 +3886,7 @@ namespace TacSim.Core
                 Hud.Works?.Hear(line);
                 Hud.Money?.Hear(line);
                 Hud.Prices?.Hear(line);
+                Hud.Jobs?.Hear(line);
             }
             if (!playerText && !unasked)
             {

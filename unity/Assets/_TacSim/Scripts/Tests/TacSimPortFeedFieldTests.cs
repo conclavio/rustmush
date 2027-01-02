@@ -15,21 +15,6 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         [Test]
-        public void TheMedicalButton_ShowsTheDossierOverTheTradeWindow_AndSendsNothing()
-        {
-            OpenTrade(TradeTerminalTab.Jobs);
-            var dossier = _coord.Hud.Dossier;
-            Transform sheetRoot = dossier.Frame.Root.transform, trade = Desk.JobsTabBody.transform;
-            while (!trade.IsChildOf(sheetRoot.parent)) sheetRoot = sheetRoot.parent;
-            while (trade.parent != sheetRoot.parent) trade = trade.parent;
-            Assert.Greater(trade.GetSiblingIndex(), sheetRoot.GetSiblingIndex(), "the trade window opened last");
-            Desk.JobsTabBody.GetComponentsInChildren<Button>(true).Single(button => Label(button) == "Medical").onClick.Invoke();
-            Assert.IsTrue(dossier.Shows(TacSimDossierPage.Pilot));
-            Assert.Greater(sheetRoot.GetSiblingIndex(), trade.GetSiblingIndex());
-            CollectionAssert.IsEmpty(_sent);
-        }
-
-        [Test]
         public void TheGroundChart_ShowsTheClaims_AndTheRegistryOfTheSiteThatIsPicked()
         {
             OpenClient();

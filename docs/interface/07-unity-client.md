@@ -316,8 +316,8 @@ tracker does.
 **The window** (`TacSimTerminal`) has the room beside the left column and grows with the screen. Its head says the place, the title of
 the open tab or shop, how full the ship is, and the player's credits. What nobody has told reads `unknown`. While the ship lies
 at another port, the head shows the locker here when it is open, and else says that no ship of the player is here.
-- **The six tabs** are the Exchange, [prices and listings](#prices-and-listings), jobs and crew, [works and yard](#the-works), [money](#money), and
-  [the sailing plan](#the-sailing-plan). The code of the jobs is in `TacSimEconomyPanels`.
+- **The six tabs** are the Exchange, [prices and listings](#prices-and-listings), [jobs and crew](#jobs-and-crew), [works and yard](#the-works), [money](#money), and
+  [the sailing plan](#the-sailing-plan).
 - **A press on the credits** in the head opens the money.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
 - **Esc** leaves a field first, as in every window, then closes the list of the shops or the help page, then the window. A run of trades
@@ -325,9 +325,7 @@ at another port, the head shows the locker here when it is open, and else says t
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
-- **On Jobs the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
-  tab, and scrolls from there. The list has the rest. It never moves a row under the mouse.
-- **`Refresh`** in the head asks again for what the open tab shows, on every tab but the jobs and the sailing plan.
+- **`Refresh`** in the head asks again for what the open tab shows, on every tab but the sailing plan.
 
 **The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
 four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
@@ -591,6 +589,39 @@ after another, and meanwhile no other act of the tab goes out. Nothing says how 
 **`Post an offer`** (`TacSimOfferView`, `TacSimOfferForms`) has two forms beside each other. An ask sells a lot, a ship or a facility, and a bid waits for a seller. The fields and the foot stand still, and the sums between them scroll where there is no room.
 A name that has no room in its box stands whole under it. When the lots or the ships did not come whole, the form says which, and never that the player has nothing.
 The buttons at the price write it into the field and send nothing. The command carries a price for one unit in the smallest coin. An organization whose lot is sold pays the fee and gets the money, and its places for listings are not the player's 32.
+
+## Jobs and crew
+
+The tab `Jobs & crew` (`TacSimDeskTab`, `TacSimJobsState`) has a sidebar with six sections, and opens on the one that was open last. `Board`, `In hand` and `Passengers` have
+their number there, and none while it is not known. Every act goes through one desk, and a refusal stands under the row of its act.
+- **It picks nothing for the player.** No job is marked, sorted or colored for what it pays, no fee is proposed, and a form opens empty.
+- **Nothing is asked for before it is seen.** The board, the jobs in hand and the passengers come with the tab, because the sidebar counts them. The rest comes with its section, and the
+  lists of a form with the form. No hint tells of the board, so the client reads it again after an act, a walk, `Refresh` and a time that has passed. The passengers are read again when the ship has moved.
+- **The quest** has its band over every section (`TacSimJobsBand`). When it wants a survey, `Show the surveys` turns to the board with that kind, and marks none of them. While the player has a survey in
+  hand the server lets them take no other one, and the button reads `Show the survey in hand`.
+
+**`Board`** (`TacSimJobsBoardView`, `TacSimJobRows`) keeps the order of the server: what the player can take first, then by the time left.
+- **`Board of`** picks the market whose board is read. It goes back to the port here when the player comes to another one. Away from a market nothing is read until a port is picked.
+- **The pills** filter by kind in the client. Only when the server sent a part of the board (32 jobs at most) does a pill ask for its kind alone, and then only `All` has a number. `Only what I can take` hides the others.
+- **A row** has who posted the job, its facts, what it pays, the bond, and until when. `ends at the port of your plan` and `for the Isidis operation` are quiet facts in its second line.
+- **An escort** has a low row for each ship or rig that could go, with the reason of the server where it cannot. The mark sets itself only when just one can go.
+- **`Take`** takes two presses. The first names the job, the pay and the bond, and says to whom the bond goes when the job is not done. `Ask for a fare` only asks. `Write to ...` closes the window and begins the line in the log.
+
+**`In hand`** (`TacSimInHandView`) is sorted by the time left, what is over first. A job whose work is done has the words of the server and no time. Whoever took a haul delivers it, and whoever posted one
+can withdraw it. A survey counts its pockets with a bar.
+
+**`Crew`** and **`Passengers`** (`TacSimPeopleView`): who can be hired in this room with the wage by the hour and for a real day, the player's crew with where each of them is, and the passengers with their fare in the words for
+held, not held yet, paid, going back or unknown. Wages that are owed stand in red with a sign and the link `Debts`. `Ask to leave the rig` is there only for somebody who sits in one.
+
+**`Salvage`** (`TacSimSalvageView`, `TacSimSalvageForm`) has each hull that the player has a part in, also before a claim. Whoever holds it files, and the others contest: `Contest` opens the four grounds, and the one that is
+picked names the button. Before a claim is filed, while its time is paused and after it `Contest` is off, for the server takes none on any ground then. Of somebody who holds the title and no evidence the page says that
+a title alone never defeats a lawful claim. Under them stand the restored hulls for sale. Buttons at the foot open a form: who may recover something of the player's, a retrieval, and, for who holds evidence, handing it over. A retrieval waits 28 game
+days and cannot be withdrawn, and the form says so. Its fee has to be typed. `Ask for the quote` has the answer in the log.
+
+**`Post a job`** (`TacSimPostJobView`, `TacSimHaulForm`, `TacSimEscortForm`) posts a haul out of the locker here, or an escort. That of a haul can be posted from anywhere, and the others at a market or while the ship that the player commands is docked. The form has a port of its own, and the one of the planned trip only bears the word
+`your trip`. An escort begins where the ship lies. For an organization the goods come from its vault and the fee from its account, which the server checks. An organization that the accounts do not name can be typed. One that was picked stays picked
+when the accounts cannot be read, and nothing is posted until they name it again or the player picks another: the job never turns into one that the player pays for. What the locker lacks has its remedy beside the reason: `Open a locker`,
+or `Move 6 t into the locker`. How long a job waits for a taker stands beside the form.
 
 ## The sailing plan
 

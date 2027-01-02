@@ -22,7 +22,6 @@ namespace TacSim.Tests
         private const string Books = @"port.finance {""sections"":[""my_listings"",""my_orders"",""my_sales"",""order_depth""]}";
 
         private TacSimTradeAndShipState Trade => _coord.TradeState;
-        private TacSimEconomyPanels Desk => _coord.Hud.EconomyPanels;
 
         private void Follow(double ms = AnsweredMs)
         {

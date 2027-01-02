@@ -54,14 +54,10 @@ namespace TacSim.Tests
                 ["works"] = Rust("tacsim/content/industry/recipes-v2.json"),
                 ["yard"] = Rust("tacsim/content/industry/hulls-v2.json")
             };
-            string ui = Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"));
+            string ui = Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimTerminal.cs"));
             foreach (string file in Directory.GetFiles(ui, "*.cs"))
                 foreach (Match m in Regex.Matches(File.ReadAllText(file), @"\+(works|yard)/(?:quote|order) ([a-z][a-z0-9_]*)"))
                     StringAssert.IsMatch($@"\n    ""{m.Groups[2].Value}"": \{{", has[m.Groups[1].Value], $"B-064 {Path.GetFileName(file)}: {m.Value}");
         }
-
-        [Test]
-        public void ACanister_HasTheIconOfTheMunitions() =>
-            Assert.AreEqual("munitions", TacSimUiTheme.NormalizeCommodityIconFamily("decoy_canister", out _));
     }
 }

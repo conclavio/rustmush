@@ -133,13 +133,6 @@ namespace TacSim.UI
             return Press(sends, total, waits => ShowTotal(label, waits, total, rest));
         }
 
-        /// <summary>The same button, drawn again with the label that it has at rest.</summary>
-        public void RedrawnToPay(string sends, string total, Text label)
-        {
-            string rest = label != null ? label.text : string.Empty;
-            Redrawn(sends, total, waits => ShowTotal(label, waits, total, rest));
-        }
-
         private void ShowTotal(Text label, bool waits, string total, string rest)
         {
             if (label == null) return;

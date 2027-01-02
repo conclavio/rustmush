@@ -977,6 +977,48 @@ namespace TacSim.Tests
             chooser.Open();
             Assert.IsTrue(chooser.Leave(), "Esc");
         }
+
+        // ---- A bold word before the words -------------------------------------------------------------------------
+
+        [Test]
+        public void ARowWithAnotherBoldWord_IsWrittenAnew()
+        {
+            void Draw(string lead) => _list.Draw(Data(), new[] { new TacSimKitTableRow { Key = "a", Cells = new[] { new TacSimKitCell { Lead = lead, Words = "carry it" } } } }, string.Empty);
+            Draw("Haul");
+            Draw("Escort");
+            Assert.AreEqual("Escort carry it", _list.Table.Shown.Single());
+            int written = _list.Table.WrittenRows;
+            Draw("Escort");
+            Assert.AreEqual(written, _list.Table.WrittenRows);
+        }
+
+        /// <summary>In CI a letter is 8 wide. What has no room behind the bold word goes on at the left edge, and all of it is there.</summary>
+        [TestCase("carry it", 400f, "carry it", "")]
+        [TestCase("carry it to the port", 130f, "carry it to", "the port")]
+        [TestCase("Ahunafoundation to the port", 130f, "", "Ahunafoundation to the port")]
+        [TestCase("", 130f, "", "")]
+        public void WordsGoOnBehindABoldOne(string words, float width, string behind, string under)
+        {
+            var list = List(new[] { new TacSimKitColumn { Grows = true }, new TacSimKitColumn() }, TacSimKitTable.Low);
+            list.Place(0f, 0f, width + 16f, Room);
+            list.Draw(Data(), new[] { new TacSimKitTableRow { Key = "a", Cells = new[] { new TacSimKitCell { Lead = "Haul", Words = words, Second = "from Ann" } } } }, string.Empty);
+            Assert.AreEqual($"Haul {words}".Trim() + " | from Ann", list.Table.Shown.Single());
+            var texts = _root.transform.GetComponentsInChildren<Text>().Where(text => text.gameObject.activeInHierarchy).ToList();
+            var lead = texts.Single(text => text.text == "Haul").rectTransform;
+            float Down(Text text) => lead.offsetMax.y - text.rectTransform.offsetMax.y;
+            if (behind.Length > 0)
+            {
+                var first = texts.Single(text => text.text == behind);
+                Assert.AreEqual((0f, 36f), (Down(first), first.rectTransform.offsetMin.x - lead.offsetMin.x));
+            }
+            if (under.Length > 0)
+            {
+                var rest = texts.Single(text => text.text.Replace('\n', ' ') == under);
+                Assert.AreEqual((17f, 0f), (Down(rest), rest.rectTransform.offsetMin.x - lead.offsetMin.x));
+            }
+            var second = texts.Single(text => text.text == "from Ann");
+            Assert.AreEqual(17f * (1 + (under.Length == 0 ? 0 : TacSimKitWords.Lines(texts.Single(text => text.text.Replace('\n', ' ') == under), under, width))), Down(second));
+        }
     }
 
     /// <summary>The words of the trade window.</summary>

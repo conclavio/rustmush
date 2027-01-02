@@ -173,11 +173,10 @@ Nothing here holds up the next cuts.
 - **The Journal** has no page for a filed plan nor for a charter. Their rows open the desks that have the acts. The buyout and
   the hand-back of a ship are in the Dossier (§20).
 - **The vehicle bay, the hold and the crew quarters** have the plain form of the side panel, with all their acts and no board of
-  their own. The jobs board, the haul board and the escort jobs are still in the trade terminal.
+  their own. The jobs board, the haul board and the escort jobs are in the trade terminal (§18).
 - **The sum of a sale.** The counter of a talk and the trade terminal show what the player gets (`TacSimSale`). The quick act `Sell ashore` is still before the port's part and the Co-op's
   share. The cargo window sells nothing any more (§16).
-- **One tab of the terminal** (jobs) has its old rows, words and buttons in the new window. Only their heights
-  are new. The help page is in the new look.
+- **The tabs of the terminal** all have their own slice now (§14, §17, §18). The help page is in the new look.
 - **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
   or port. The rows of the catalog say how many runs the hold covers and where the product sells, and leave the choice to the player.
   One card was a warning and no pick: raiders work Ahuna Flank and Urvara Reach, who they are, and that a raid can come when 3 or more
@@ -642,8 +641,7 @@ The owner can overrule each.
 - **In the terms of an operation** the readers are picked from five words. `staff` and `defenders`, which the server takes as other words for two of them, are typed with
   `@op/terms`. A typed number for the bond, who gets it, a side or a defender stands behind `Type a number`, one press further than before.
 - **`Cancel`, `List it` and `Pay bill` on an order that a colleague booked** have no button. `+works/cancel` is typed.
-- **A quest that is ready in this room but not tracked** stands over the works only while the tracked one has nothing to say there, as over the Exchange. The Jobs tab and
-  the quick bar always have it.
+- **A quest that is ready in this room but not tracked** stands over the works only while the tracked one has nothing to say there, as over the Exchange. The quick bar always has it.
 
 ### Left
 
@@ -770,7 +768,7 @@ The owner can overrule each.
 - **Not from the server:** why a part of a good is held, and out of which store a listing sells. A sale out of the locker sends no hint for `port.trade/locker` before the goods leave, so the client asks by itself after its
   own sales, and one that was typed in another client shows only then.
 - **What a ship takes at all** (`accepts`) counts in the cargo window alone. The Exchange still offers ore to a ship that has no place for it, and the server refuses the sale.
-- **The two links to the jobs** open the older tab `Jobs & crew`, until the jobs have their own slice: `OpenJobsFromCargo` changes that in one place. `Pay the rent` and the credits open the debts under `Money` (§17).
+- **The two links to the jobs** open `Board` and `In hand` of §18. `Pay the rent` and the credits open the debts under `Money` (§17).
 - **With rent that is owed** and three goods in the locker the card scrolls by half a row at 1600 by 900.
 - **Not run against a real server:** a sale out of the locker beside a docked hold, a pilot of an organization, a ship for sale. Nobody pressed it by hand.
 
@@ -846,7 +844,6 @@ The owner can overrule each.
 - **Nothing tells of a signature that came** but the log: the form keeps the payment, and the player sends it again.
 - **Aboard, `Post an offer` can have `Step ashore` twice:** in the band of the quest and on the page.
 - **That a bid for a part is delivered into a locker** was read in the code and not followed to its end.
-- **The jobs** have their older tab until their own slice.
 - **Not run against a real server.** The 24 weeks of the chart are invented, since the recorded world is a week old. Most crowded frames are made by hand.
 
 ## 18. The fight on the ground, with squad and orders (boards 16a and 16b) as it is built
@@ -923,6 +920,83 @@ The owner can overrule each.
 - **Not from the server:** who holds the zone, the whole time of a reload, what a slot was ordered by somebody else, and how a player answered an order.
 - **Orders on the map** of the sites of a field (claims, crates) are not drawn.
 - **Not run against a real server**, and nobody pressed it by hand. The frames are recorded stories and what is made out of them.
+
+## 19. Jobs and crew (boards 11-1 to 11-5) as they are built
+
+What they do is in [07](07-unity-client.md#jobs-and-crew). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 11-1 | `trade-jobs`, `jobs-escort`, `jobs-long`, `jobs-mine`, `jobs-away`, `jobs-other-port`, `jobs-quest` |
+| 11-2 | `trade-jobs-work`, `jobs-withdraw` |
+| 11-3 | `trade-jobs-crew`, `crew-hire`, `crew-owed`, `trade-jobs-passengers`, `passengers-finished` |
+| 11-4 | `trade-jobs-salvage`, `salvage-contest`, `salvage-authorize`, `salvage-retrieval`, `salvage-evidence` |
+| 11-5 | `post-haul`, `post-haul-empty`, `post-haul-short`, `post-haul-no-locker`, `post-haul-org`, `post-haul-typed`, `post-escort`, `post-escort-haul`, `post-escort-field` |
+| Without a board | `post-haul-aboard` |
+
+The server was recorded without goods in a locker, a claim of somebody else, and ships and rigs of the player's own. Those frames are made.
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| 11-1 | No title | `Job board`, as every section has one | One frame for all tabs |
+| 11-1 | What can be taken first, then by pay a tonne | What can be taken first, then by time left, in the order of the server | As ruled. Before, the client also moved the jobs for the planned port to the top. Now they say `ends at the port of your plan` |
+| 11-1 | The mark stands at the Salt Moth | At no ship while more than one can go | No pick for the player |
+| 11-1 | `Hand` `10 cr an hour` | `asks 10 cr`, `you pay it, by the hour` | The other figures of the column are what the player gets |
+| 11-1 | The reason over the surveys: `It holds up the three surveys.` | `It holds up the 3 jobs under it.` | It can stand over several kinds |
+| 11-1, 11-2 | `3 t metal concentrate` | `3 t of metal concentrate` | The words of the other tabs |
+| 11-1, 11-2 | No band | The band of the quest, as on the other tabs. For a quest that wants a survey `Show the surveys`, or `Show the survey in hand` | Before, every quest that mines had `Filter Surveys`, and the end of the tour `Browse Haulage` |
+| 11-2 | In the order of the game | By time left, what is over first | As ruled |
+| 11-2 | `posted`, `waits for a taker`, no time | The words of the server, and until when it waits | As the brief says |
+| 11-2 | `your fee of 250 cr is held` | `the fee of 250 cr is held` | The feed names the member who posted a job and not the organization for which they did |
+| 11-2 | A job that is over has `Its time is over.` alone | The words of the server too. No time where the work is done, or where a retrieval still waits on the board | The time is over then, and the job is not |
+| 11-3 | Crew and passengers on one page | A section each | The sidebar has both |
+| 11-3 | `Hand` under `For hire` | On the board, under `Crew`, and `For hire` has a link there | The feed has a player who offers to work there |
+| 11-3 | `Ask to leave the rig`, off | Not there | Nobody can leave a rig who does not sit in one |
+| 11-3 | `last aboard OWP-TV-01` of somebody who is captured | Nothing | No field has it |
+| 11-3 | The fare in the second line | A column of its own | It has five states |
+| 11-4 | A form `File a claim` with a list of hulls | `File claim` in the row of the hull | The server sends a row for each hull that the player can claim |
+| 11-4 | `Hand over evidence` in the row, and the other acts as a text | Buttons at the foot, each of which opens its form (`Hand over evidence` only for who holds some). `Contest` and `Read the black box` stand in the row | A form needs a person, a port or a fee |
+| 11-4 | No grounds of a contest | Four rows with a mark under the hull | The pick can be changed, and the reason of the server has room |
+| 11-4 | No fee of a retrieval | It has to be typed. `Ask for the quote` has the answer in the log | No feed has the quote of the recovery house, and the second press has to name the sum |
+| 11-5 | The form filled in | Empty | Before, it opened with 10 t of volatiles for 250 cr |
+| 11-5 | No limit for the declared value | `The declared value is at most what the goods are worth by the game's own reference, and that when it is empty.` | No feed says that price. The refusal names it |
+| 11-5 | The lines about the locker under the fields | Beside the form, with how long it waits for a taker | Under the eight rows of an organization they would have to be scrolled to |
+| 11-5 | `For`, one player | `you`, or an organization. One that the accounts do not name can be typed, here and under `Into vault of` | The server has no haul for one player. It lets members post who cannot see the account, and deliver into the vault of another organization |
+| None | | No box at the foot for the replies of the server | The log has every line, and a refusal stands under its row |
+
+### What the player had and finds elsewhere
+
+| Before | Now |
+|---|---|
+| `All Jobs`, `Haulage`, `Escort`, `Survey`, `Retrieval`, `Passage`, `Crew Jobs`, `Takeable Only`, `Board: Here` | The pills, the tick and the box of `Board` |
+| The rows of jobs, work, hire, crew, passengers, salvage and hulls | Their sections, with every act |
+| `Post Haul`, `Post Escort`, `Job #`, `Good`, `Qty t`, `Fee cr`, `Value cr`, `As org`, `Into org`, `Site` | `Post a job`. The haul to be guarded is picked from a list |
+| `[HAUL READY]`, `[HAUL BLOCKED]`, `OPEN LOCKER`, `STOW` | The hints and reasons of the form, `Open a locker`, `Move 6 t into the locker` |
+| `RETRIEVE`, `AUTHORIZE`, `HAND OVER EVIDENCE` with typed fields | The three forms of `Salvage` |
+| `BLACK BOX`, `Ground`, `CONTEST` | The row of the hull |
+| `Refresh Jobs`, `REFRESH` | `Refresh` in the head |
+| `Medical` | The sheet (C) |
+
+- **Gone by the rule that nothing is advised:** what the haul would bring at the other port, and the net of it. `Prices` has what other ports pay.
+- **Gone:** the numbers of jobs, hulls and persons, except where two rows read the same. To whom the wage of somebody already hired goes, and the contract number of a claim.
+- **The first press of a form** sent its line without `go`, and the log had the server's preview. The second press names what the client knows of that. Two sums are missing, since no feed
+  has them: the declared value and the bond of a haul whose value was left empty (the sentence says that it is the highest one that the game allows, and that the hauler leaves a quarter of it),
+  and the quote of Tycho Mutual for a retrieval (`Ask for the quote` has the answer in the log).
+
+### Left
+
+- **Not from the server:** for which organization a job was posted, the worth up to which a haul can be declared, the quote of the recovery house, how many jobs of each kind a full board has, and flags for the grounds of a contest and the black box.
+- **The wait of a retrieval** can be set on a server (`retrieval_window_ic_days`). The client says 28 game days, as the server does when nobody has set it.
+- **Typed:** `as=` when a job is taken for an organization, `+salvage/ask` and `+salvage/refuse` for the consent of a landholder, `until=` of an authorization, and the log of the registry. Also an escort for the ship or the rig of an organization whose things the player cannot see: an
+  organization can be typed in `For`, and no ship.
+- **While one kind of a board with more than 32 jobs is open,** `All 41` is the number of the last whole board.
+- **The quest `Work worth signing`** still tells the player to finish within seven game days. The server gives 28.
+- **The web and the terminal** keep their own desk of the jobs, and `jobs_desk_words.json` holds those two alone.
+- **Not run against a real server:** a claim, a hire, an organization, a second player. Nobody pressed it by hand.
 
 ## 20. The Dossier (boards 12-1 to 12-5) as it is built
 

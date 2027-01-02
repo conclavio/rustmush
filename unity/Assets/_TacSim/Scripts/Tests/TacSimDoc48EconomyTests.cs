@@ -42,43 +42,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheLinesOfTheGame_StandInTheTabThatWasOpen_AndSpeechStandsInNone()
-        {
-            var rootGo = new GameObject("TestDoc48TabLines");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.ShowLoginOverlay(false);
-                hud.BindTradeState(new TacSimTradeAndShipState());
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += emitted.Add;
-
-                hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Prices, autoQuery: true);
-                CollectionAssert.IsEmpty(emitted, "the tab of the prices asks its feeds and sends no command");
-                hud.AppendModalResponseLine("Structural Alloys: a line of the game.");
-
-                // Jobs tab has its own separate echo buffer — switching tabs must NOT show its text in Jobs (`U-M14`).
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
-                CollectionAssert.IsEmpty(emitted, "the Jobs tab asks its feeds too");
-                hud.AppendModalResponseLine("<color=#BBD8EE>Job #9: Haul 10t metals to stickney</color>");
-                var jobsOut = typeof(TacSimEconomyPanels).GetField("_jobsOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
-                StringAssert.Contains("Job #9", jobsOut.text);
-                StringAssert.DoesNotContain("Structural Alloys", jobsOut.text);
-
-                // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
-                StringAssert.DoesNotContain("Margit", jobsOut.text);
-            }
-            finally
-            {
-                Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void SpaceOverlays_AvoidCommsOverlap_AndEscapeRichText()
         {
             var rootGo = new GameObject("TestArenaOverlays");
@@ -1852,120 +1815,6 @@ namespace TacSim.Tests
             }
         }
 
-
-        [Test]
-        public void WaveNM_HaulPostReadinessLockerGuardQuickFixAndBondEconomics()
-        {
-            var rootGo = new GameObject("WaveNMHaulPostReadinessTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-
-                // 1. Same-port guard: origin ceres -> destination ceres blocks Post Haul
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
-                    ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
-                    ]}
-                }"));
-                // Nobody has picked where it goes, so nothing can be posted.
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                StringAssert.Contains("Pick the port where it goes under Sailing plan.", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
-                trade.SelectedDestinationPort = "ceres";
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                Assert.IsTrue(hud.EconomyPanels.IsHaulReadinessStripVisible);
-                Assert.AreEqual("same_port", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
-                StringAssert.Contains("[HAUL BLOCKED]", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-
-                // 2. No locker open -> blocks Post Haul and exposes 1-click OPEN LOCKER (+locker/open)
-                trade.SelectedDestinationPort = "luna";
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
-                    ""locker"": { ""open"": false, ""venue"": ""ceres"", ""vault_id"": 0, ""items"": [] }
-                }"));
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                Assert.AreEqual("no_locker", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
-                Assert.AreEqual("OPEN LOCKER", hud.EconomyPanels.HaulReadinessQuickFixLabelSnapshot);
-                Assert.AreEqual("+locker/open", hud.EconomyPanels.HaulReadinessQuickFixCommandSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
-                Assert.IsTrue(hud.EconomyPanels.TriggerHaulReadinessQuickFixForTests());
-                Assert.AreEqual("+locker/open", emitted[emitted.Count - 1]);
-
-                // 3. Short locker with cargo carried in hold -> blocks Post Haul and offers 1-click STOW 6t TO LOCKER (@inv/move 101/volatiles:6=202)
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
-                    ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""vault_id"": 101, ""charter_locked"": false,
-                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
-                        }
-                    },
-                    ""locker"": {
-                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""movable_qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
-                    }
-                }"));
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                Assert.AreEqual("short_locker", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
-                Assert.AreEqual("STOW 6t TO LOCKER", hud.EconomyPanels.HaulReadinessQuickFixLabelSnapshot);
-                Assert.AreEqual("@inv/move 101/volatiles:6=202", hud.EconomyPanels.HaulReadinessQuickFixCommandSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
-                Assert.IsTrue(hud.EconomyPanels.TriggerHaulReadinessQuickFixForTests());
-                Assert.AreEqual("@inv/move 101/volatiles:6=202", emitted[emitted.Count - 1]);
-
-                // 4. Fee exceeds available balance -> blocks with short_credits
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
-                    ""locker"": {
-                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
-                    }
-                }"));
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                Assert.AreEqual("short_credits", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
-
-                // 5. Ready state -> enables Post Haul, displays 25% Hauler Bond & destination bid proceeds net after fee
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 2, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 50, ""best_ask_minor"": null, ""best_ask_qty"": 0, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""locker"": {
-                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
-                    }
-                }"));
-                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
-                Assert.AreEqual("ready", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.IsPostHaulButtonInteractable);
-                StringAssert.Contains("[HAUL READY]", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-                StringAssert.Contains("Fee 250cr (25.0cr/t)", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-                StringAssert.Contains("25% Bond ~250.00cr (Val ~1000.00cr)", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-                StringAssert.Contains("Luna Freeport Bid ~1800.00cr", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-                StringAssert.Contains("Net +1550.00cr", hud.EconomyPanels.HaulReadinessSummarySnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
         [Test]
         public void WaveNN_GroundClaimsBatchRenewAllReleaseGuardAndWorkFloorNav()
         {
@@ -2310,58 +2159,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(c.Long("expected_net_proceeds_minor", 0), res.NetProceedsMinor, cname);
             }
 
-            // 4. Exact recipes-v2.json refining cases (B-81)
-            var refineState = new TacSimTradeAndShipState();
-            var refArr = fx["refining_cases"].AsArray();
-            for (int i = 0; i < refArr.Count; i++)
-            {
-                var c = refArr[i];
-                bool ok = refineState.TryEvaluateCargoRefiningOpportunity(c.Str("good", string.Empty), c.Int("qty", 0), out var opp);
-                Assert.AreEqual(c.Bool("supported", false), ok, c.Str("good", string.Empty));
-                if (ok)
-                {
-                    Assert.AreEqual(c.Str("output", string.Empty), opp.OutputSlug);
-                    Assert.AreEqual(c.Int("ratio_in", 0), opp.RatioIn);
-                    Assert.AreEqual(c.Int("ratio_out", 0), opp.RatioOut);
-                    Assert.AreEqual(c.Int("convertible_in", 0), opp.ConvertibleInputQty);
-                    Assert.AreEqual(c.Int("refined_out", 0), opp.RefinedOutputQty);
-                    Assert.AreEqual(c.Int("needs_more", 0), opp.NeedsMoreForLot);
-                }
-            }
-
-            // 5. Haul Port Locker 20 t capacity guard (B-82)
-            var haulArr = fx["haul_locker_cap_cases"].AsArray();
-            for (int i = 0; i < haulArr.Count; i++)
-            {
-                var c = haulArr[i];
-                string cname = c.Str("name", $"haul_{i}");
-                var hs = new TacSimTradeAndShipState();
-                hs.ApplyPortTradeFeed(JsonNode.Parse($@"{{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000,
-                    ""ship"": {{
-                        ""hull_id"": ""#904"", ""hull_name"": ""Dray"", ""docked"": true,
-                        ""stowage"": {{
-                            ""vault_id"": 101, ""charter_locked"": false,
-                            ""cargo_kg"": {c.Int("hold_qty", 0) * 1000}, ""cargo_limit_kg"": 100000,
-                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""movable_qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
-                        }}
-                    }},
-                    ""locker"": {{
-                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""mass_kg"": {c.Long("locker_used_kg", 0)}, ""mass_limit_kg"": {c.Long("locker_limit_kg", 20000)},
-                        ""volume_l"": 0, ""volume_limit_l"": 40000, ""items"": []
-                    }}
-                }}"));
-                Assert.IsTrue(hs.TryEvaluateHaulPostReadiness(c.Int("haul_qty", 0), "metals", "stickney", 500, out var hr), cname);
-                Assert.AreEqual(c.Bool("expected_ready", false), hr.IsReady, cname);
-                Assert.AreEqual(c.Str("expected_blocker_kind", string.Empty), hr.BlockerKind, cname);
-                if (c.Bool("expected_quick_fix_empty", false))
-                    Assert.IsTrue(string.IsNullOrEmpty(hr.QuickFixCommand), cname);
-                else
-                    Assert.AreEqual(c.Str("expected_quick_fix_command", string.Empty), hr.QuickFixCommand, cname);
-            }
-
-            // 6. Server proceeds.rs vs import_duty.rs reference price precedence (B-198)
+            // 4. Server proceeds.rs vs import_duty.rs reference price precedence (B-198)
             var refPrecArr = fx["reference_price_precedence_cases"].AsArray();
             for (int i = 0; i < refPrecArr.Count; i++)
             {
@@ -2577,8 +2375,6 @@ namespace TacSim.Tests
             Assert.IsFalse(st.TryComputeRouteSupplyTopUps(50, 5, "Stickney Yards", out var topUpZero),
                 "B-199: 0cr known balance clamps quick-buy qty to 0 so no supply top-ups are affordable");
             Assert.IsFalse(topUpZero.CanBuyAll, "B-199: 0cr known balance must report CanBuyAll = false");
-            var turnaroundZero = st.ComputeDockedTurnaroundPlan(50, 5);
-            Assert.IsFalse(turnaroundZero.CanBuyAll, "B-199: 0cr known balance turnaround must report CanBuyAll = false");
             TacSimBeltLoad Kirkwood() => TacSimBelts.LoadOf(st, TacSimBelts.Of(st, null).Find(belt => belt.Id == "kirkwood_gap_3_1"));
             Assert.AreEqual(TacSimBeltLoads.NoRoom, Kirkwood().State, "B-201: Full 86/86t hold must report 0t free, not 100t");
 

@@ -138,7 +138,6 @@ namespace TacSim.Tests
             Assert.IsFalse(sent.IsSent("+market/buy #66=5 go max=20000", board));
             Assert.IsFalse(sent.IsSent("+market/buy #17=5 go max=20000", board), "a purchase is no sale");
             Assert.IsFalse(sent.IsSent("+market/sell 1=all", board));
-            Assert.IsFalse(sent.IsOut("+market/buy #65=9 go max=36000", board), "supplies wait in a queue, and go by the whole command");
         }
 
         // ---- What stays aboard, and the trip ------------------------------------------------------------------
@@ -207,15 +206,6 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             _coord.Hud.SendTrade("+market/sell 18=all");
             CollectionAssert.AreEqual(new[] { "+market/sell 18=1", "+market/sell 18=all" }, _sent);
-        }
-
-        [Test]
-        public void MoreFuelCanBeBoughtBehindTheFirst()
-        {
-            OpenTrade(TradeTerminalTab.Exchange);
-            _coord.Hud.SendTrade(BuyLine(65, 1, 4000));
-            Assert.IsTrue(Trade.AreSuppliesOut(BuyLine(65, 1, 4000)));
-            Assert.IsFalse(Trade.AreSuppliesOut(BuyLine(65, 9, 36000)), "more of it is another purchase");
         }
 
         [Test]

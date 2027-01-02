@@ -26,7 +26,6 @@ namespace TacSim.Tests
         {
             foreach (var one in _made) UnityEngine.Object.DestroyImmediate(one);
             _made.Clear();
-            TacSimUiTheme.ResetForTests();
         }
 
         // ---- palette ----
@@ -338,17 +337,6 @@ namespace TacSim.Tests
             mesh.AddVert(Vector3.zero, Color.white, new Vector4(0f, 0f, 0f, 0f));
             image.GetComponent<TacSimChrome>().ModifyMesh(mesh);
             Assert.AreEqual(1, mesh.currentVertCount);
-        }
-
-        [Test]
-        public void TheBoughtIconsOfGoodsStay()
-        {
-            var bought = Sprite.Create(new Texture2D(64, 64), new Rect(0f, 0f, 64f, 64f), Vector2.zero);
-            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
-            catalog.iconMetals = bought;
-            TacSimUiTheme.BindCatalog(catalog);
-            Assert.AreSame(bought, TacSimUiTheme.GetCommodityIcon("metals", out var tint));
-            Assert.AreEqual(Color.white, tint);
         }
 
         // ---- helpers ----

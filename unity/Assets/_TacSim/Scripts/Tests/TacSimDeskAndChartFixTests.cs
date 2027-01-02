@@ -285,7 +285,6 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+market/buy #90=40 go max=60000", "+market/buy #65=10 go max=40000" }, bought);
 
             // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
-            Assert.AreEqual(65UL, trade.ComputeDockedTurnaroundPlan().FuelBuy.Ask.ListingId);
             Assert.IsTrue(trade.TryComputeRouteSupplyTopUps(50, 0, "Stickney", out var topUp));
             Assert.AreEqual(65UL, topUp.Fuel.Ask.ListingId);
             // What those 40 t cost at that ask.

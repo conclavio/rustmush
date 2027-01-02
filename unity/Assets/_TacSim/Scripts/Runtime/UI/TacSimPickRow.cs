@@ -14,6 +14,8 @@ namespace TacSim.UI
         internal const float Between = 8f;
         /// <summary>With less room under its box the list stands over it.</summary>
         private const float LeastBelow = 190f;
+        /// <summary>A field beside its box, and the air between the two.</summary>
+        private const float BesideWide = 168f, BesideGap = 8f;
 
         private readonly TacSimKitFormRow _row, _typedRow;
         private readonly TacSimKitBox _box;
@@ -50,6 +52,10 @@ namespace TacSim.UI
         /// <summary>What is picked and can still be picked, or null.</summary>
         internal TacSimKitPick Picked => Id == null ? null : _groups.SelectMany(group => group.Rows).FirstOrDefault(pick => pick.Id == Id && pick.WhyOff == null);
         internal string Typed => _words.Trim();
+        /// <summary>The label of the field for what is typed.</summary>
+        internal string TypedLabel { get; set; } = "Number";
+        /// <summary>The field for what is typed stands at the right end of the box, which gives way, and not on a row of its own. For a form that has no height to spare.</summary>
+        internal bool TypesBeside { get; set; }
         internal bool IsTyped => Picked?.Id == TacSimAccountPicks.ByNumber;
         internal TacSimKitPicker Picker => _picker;
         internal TacSimKitField Field => _typed;
@@ -61,6 +67,9 @@ namespace TacSim.UI
             (Id, _words) = (id, string.Empty);
             _changed();
         }
+
+        /// <summary>What stands there from the start, such as the player themselves. It is no change of the player, and nobody is told.</summary>
+        internal void PickAtOnce(string id) => (Id, _words) = (id, string.Empty);
 
         internal void Forget()
         {
@@ -91,13 +100,13 @@ namespace TacSim.UI
         {
             _groups = groups;
             TacSimKitWords.Switch(_row.Root, true);
-            float wide = width - TacSimKitFormRow.LabelWidth;
             var pick = Picked;
+            bool typed = IsTyped, beside = typed && TypesBeside;
+            float wide = width - TacSimKitFormRow.LabelWidth - (beside ? BesideWide + BesideGap : 0f), typedWide = beside ? BesideWide : wide;
             _box.Show(new TacSimKitBoxLook { Words = pick?.Words, Aside = pick?.Aside, Hint = hint, WhyOff = whyOff, IsOpen = _picker.IsOpen });
             _box.LayOut(0f, 0f, wide);
             _at = new Rect(x + TacSimKitFormRow.LabelWidth, y, wide, TacSimKitBox.Height);
             float high = _row.LayOut(label, _box.Root, wide, null, x, y, width) + Between;
-            bool typed = IsTyped;
             TacSimKitWords.Switch(_typedRow.Root, typed);
             if (!typed) return high;
             _typed.LayOut(new TacSimKitFieldLook
@@ -108,8 +117,14 @@ namespace TacSim.UI
                     _words = words ?? string.Empty;
                     _changed();
                 },
-            }, wide);
-            return high + _typedRow.LayOut("Number", _typed.Root, wide, null, x, y + high, width) + Between;
+            }, typedWide);
+            if (beside)
+            {
+                // The row without its label, so far to the right that its control stands behind the box.
+                _typedRow.LayOut(null, _typed.Root, typedWide, null, x + wide + BesideGap, y, TacSimKitFormRow.LabelWidth + typedWide);
+                return high;
+            }
+            return high + _typedRow.LayOut(TypedLabel, _typed.Root, wide, null, x, y + high, width) + Between;
         }
 
         /// <summary>After the card was put in its place: an open list goes with its box, and has what the last answer brought.</summary>
