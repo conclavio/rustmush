@@ -199,7 +199,7 @@ namespace TacSim.UI
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             QuestJournal?.FollowFeeds(feeds);
-            if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
+            RigProgress?.FollowField(feeds);
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             // The runs of the Exchange go behind the filed plan too.
@@ -494,6 +494,7 @@ namespace TacSim.UI
             ResetPlace();
             ResetQuickBar();
             ResetHelm();
+            ResetGround();
             ResetNotices();
             ResetLog();
             if (_passwordInput != null) _passwordInput.text = string.Empty;
@@ -770,6 +771,7 @@ namespace TacSim.UI
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
             BuildHelm();
+            BuildGround();
 
             BuildLog();
 
@@ -1026,6 +1028,7 @@ namespace TacSim.UI
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
                 Room.SideWidth = SideWidth;
+                Room.IsOnGround = IsOnGround;
                 Room.MindsAreBehind = ResolveActiveMindTerminal()?.IsBehind ?? false;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 FollowPlace();
@@ -1035,6 +1038,7 @@ namespace TacSim.UI
                 FollowPeople();
                 FollowQuickBar();
                 FollowHelm();
+                FollowGround();
                 FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
                 PanelBar.Refresh();
@@ -1098,7 +1102,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !(Ground?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }
@@ -1576,8 +1580,8 @@ namespace TacSim.UI
             if (Time.unscaledTime < HelmKeysRestUntil) return false;
             string stance = ActiveActionBarContext;
             bool fired = false;
-            if (Overlays != null && Overlays.IsSurfaceActionBarActive)
-                fired = Overlays.TriggerSurfaceActionSlot(slotIndex);
+            if (IsOnGround)
+                fired = Ground.Press(slotIndex + 1);
             else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
                 fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);
             else if (Overlays != null && Overlays.IsArenaActionBarActive)

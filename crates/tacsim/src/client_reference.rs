@@ -919,6 +919,7 @@ fn relays() -> Value {
 /// The named constants, each from where the server keeps it.
 fn constants(lane: &Value) -> Value {
     let licence = at(lane, "/entries/ceres_port/def/licence");
+    let lode = content!("surface/lode_ahuna.json");
     json!({
         "max_sailing_orders": port::orders::MAX_ORDERS,
         "max_rig_slots": crate::definitions::logistics::MAX_BAY_ITEMS,
@@ -947,6 +948,10 @@ fn constants(lane: &Value) -> Value {
         "bay_max_fee_minor": crate::hardware::BAY_MAX_FEE_MINOR,
         "beam_armor_permille": crate::arena::damage::BEAM_ARMOR_PERMILLE,
         "unload_ic_secs": excursion::UNLOAD_S,
+        "launch_ic_secs": excursion::LAUNCH_S,
+        "recover_ic_secs": excursion::RECOVER_S,
+        "core_ic_secs": lode["core"]["secs"],
+        "core_room_t": lode["core"]["room_t"],
         "max_collector_drones": excursion::MAX_EXCURSIONS_PER_OPERATOR,
         "mining_laser_ic_secs": mining::LASER_CYCLE_IC_SECS,
         "mining_laser_t": mining::LASER_CYCLE_YIELD_T,

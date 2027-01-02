@@ -97,7 +97,7 @@ namespace TacSim.Tests
         /// <summary>The map around the rig, as the server answers for an ore. Each reading is `target grade metres`, nearest first.</summary>
         private void Map(string family, params string[] readings)
         {
-            _surface.SetQuestMiningTarget("carbon_ore", "carbon");
+            _surface.SetQuestMiningTarget("carbon");
             string rows = string.Join(",", readings.Select(reading => reading.Split(' ')).OrderBy(word => int.Parse(word[2])).Select(word =>
                 $@"{{ ""target"": ""{word[0]}"", ""grade"": ""{word[1]}"", ""grade_low"": ""{word[1]}"", ""family"": ""{family}"", ""m"": {word[2]}, ""cell"": [100, 100] }}"));
             _surface.TakeQuestReadings(JsonNode.Parse($@"{{ ""you"": null, ""site"": {{ ""view"": ""drive"", ""addressed"": 1, ""family_word"": ""{family}"", ""readings"": [{rows}] }} }}"));
@@ -635,6 +635,9 @@ namespace TacSim.Tests
             const string asked = @"site.map {""view"":""drive"",""rig"":1,""family"":""carbon""}";
             string[] Asked()
             {
+                // The same question goes out once in a second.
+                UnityEngine.Time.unscaledTime += TacSimSiteAsks.Again + 0.1f;
+                _coord.FollowGround();
                 _server.Pass(0);
                 var maps = _server.Asked.Where(ask => ask.StartsWith("site.map")).ToArray();
                 _server.Asked.Clear();
@@ -673,6 +676,8 @@ namespace TacSim.Tests
             string Next() => _coord.Hud.QuestJournal.TryGetPadAct(out var act) ? act.Label + act.Words : null;
             bool Asked()
             {
+                UnityEngine.Time.unscaledTime += TacSimSiteAsks.Again + 0.1f;
+                _coord.FollowGround();
                 _server.Pass(0);
                 bool asked = _server.Asked.Any(ask => ask.StartsWith("site.map"));
                 _server.Asked.Clear();

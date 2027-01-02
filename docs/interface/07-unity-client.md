@@ -592,6 +592,43 @@ has not said yet where the ship lies. A frame of an older server has no `mode`: 
 - **The time that is left stands still in an encounter**, in the header and on the panel.
 - **The bars of rigs at work** stand over the panel, and on a pad within it.
 
+## The ground
+
+While a rig of the player is on the site, the client shows the ground with one screen of its own, `hud.Ground` (`TacSimGround`). Each of its twelve places has one part
+(`TacSimGroundPlace`), and every act is formed once, in `TacSimGround.Acts`, so a key, a slot and a button on a card send the same line once and all read `Sent`.
+`TacSimSiteView` reads `site.map`, `TacSimGroundState` says what stands, and `TacSimGroundWords` has the words. What the server did not say is `unknown`, and never 0.
+
+| Where | Part | What it has |
+|---|---|---|
+| Left | `TacSimGroundHeader`, `TacSimRigCard` | Which rig, where it is, its charge, its hopper, its posture and the room in the hold |
+| | `TacSimGroundMapCard` | The ground around the rig or the whole site, `Camera` and `Back to the ship`. A press on it drives there |
+| Right | `TacSimQuestLine` | The next step of the quest, and its act as a button when nothing else on the screen does it |
+| | `TacSimRigChips` | From two rigs on: what each does, its charge, and a sign when it needs somebody |
+| | `TacSimRigStateCard` | What goes on, the ores of the pocket, when the rig comes home by itself, `Stop the run`, `Plan`, `Dump the hopper` and the menu `More` |
+| | `TacSimReadingsView`, `TacSimHopperCard` | What was read of one ore, nearest first, each with `Drive`, and what the hopper has |
+| | `TacSimRigPlanForm` | The form of a plan, in place of readings and hopper |
+| Foot | `TacSimRigSlotsView` | The six slots |
+| | `TacSimGoesOnView` | What the rigs do, how long it takes, and why slots are off, once |
+| | `TacSimDrillCard` | The question of the drill, with what the last core brought |
+
+**The keys:** 1 `Scan`, 2 `Sound` (with `quietly` beside it), 3 `Mine`, `Core` or `Go deeper`, 4 `Claims`, 5 `Unload`, 6 `Bring the rig in`, or `Launch` in the bay. W, A, S, D and the
+arrows drive, Tab goes to the next ore, and G opens the ground survey.
+
+- **The view stays open while any rig of the player is out**, also when the picked one is in the bay. A map that the server refuses does not close it. `Back to the ship` sends nothing. The
+  panel of the helm on the pad and the vehicle bay have `Show the rig`.
+- **Nothing is picked or marked as better.** Readings stand by their way from the rig. On the map and on the ground each has the mark of its kind in one ink, and its grade is a word. Amber is
+  the step of the quest alone, and while the drill asks there is no amber button.
+- **Two maps of one feed.** The view `drive` is around the rig, and everything goes by it. The view `site` is measured from the pad, and it is only for the picture of the whole site and the place of the
+  ship (`TacSimGroundMapData`). `TacSimSiteAsks` paces the questions, so no part asks for a map itself.
+- **What the server would refuse does not go out:** each act asks the rules of the rig board, a press on the map or on the ground asks them too, and nothing leaves the bay of a ship that is cleared.
+  A refusal of the server stands whole on the line over the slots, on the card of the drill or in the form of the plan, until the next press.
+- **A second press** is asked for `Dump the hopper`, `Scrap` and `Load into the bay`. `Go deeper` has its risk on the button and takes one.
+- **A rig waits for the answer to the drill** until the hour that the card names (`home_ic` of the server), also after a scan or a sounding. Where somebody else has drilled since, there is nothing to
+  answer, and the card has the ordinary way home. While a field is open no card says that the rig comes home, since the server sends none.
+- **An order is of one rig.** It reads `Sent` until that rig reports, the server refuses it or five seconds are over, and it holds no act of another rig, whichever is picked.
+- **The names in the view** are left out where a card, a window or another name covers them (`SurfaceMiningController.Names`). The mark stays, and the map and the readings have the name. The step of the
+  quest comes first, then the picked rig, then the nearest. A line of news stands under the bar of the panels, over the names.
+
 ## The solar chart
 
 `TacSimSolarSystemMap` opens on M, from the bar, the palette, the holotank of the bridge and the trade terminal. It holds the window

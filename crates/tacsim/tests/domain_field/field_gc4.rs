@@ -25,8 +25,8 @@ use tacsim::surface::black_box::BlackBoxLine;
 use tacsim::surface::site_record::LeftCondition;
 
 use crate::driving_rig::{
-    AHUNA, act_go, cid, command, finish, launched, launched_composed, on_pad, on_pad_as, ramp_at,
-    reboot, record_of, run, staff_hand, stocked_tuned, to_cell, warm,
+    AHUNA, act_go, cid, command, finish, launched, launched_composed, map_frame, on_pad, on_pad_as,
+    ramp_at, reboot, record_of, run, staff_hand, stocked_tuned, to_cell, warm,
 };
 use crate::field_gc3::black_box;
 use crate::field_host_rig::{
@@ -257,6 +257,13 @@ async fn gc4_the_wingman_drags_the_casualty_to_the_ramp_and_loads_it_before_the_
     // The tow on the IC tick (Q-36-12, Q-36-13): the preview is the inspection; go files one act.
     let preview = run(&mut rig.tw, a, "+tv/2 tow");
     assert!(preview.contains("In tow it moves at"), "{preview}");
+    // Both rigs rest. The map says when the tug comes home by itself, until it has the tow: the start
+    // refuses it then. A casualty never does.
+    let home_ic = |rig: &mut crate::driving_rig::Rig| {
+        let frame = map_frame(rig, a, serde_json::json!({ "view": "drive" }));
+        [0, 1].map(|row| frame["site"]["rigs"][row]["home_ic"].is_i64())
+    };
+    assert_eq!(home_ic(&mut rig), [false, true]);
     let filed = run(&mut rig.tw, a, "+tv/2 tow go");
     // The same line while the captain's last action is still landing: refused for a moment, in
     // the engine's own words, never as a server where rigs cannot be worked
@@ -280,6 +287,7 @@ async fn gc4_the_wingman_drags_the_casualty_to_the_ramp_and_loads_it_before_the_
         act.due_ic > act.started_ic,
         "inspecting and attaching take time"
     );
+    assert_eq!(home_ic(&mut rig), [false, false], "at work on the tow");
     // A tug with a tow act in flight does nothing else.
     let busy = run(&mut rig.tw, a, "+tv/2 scan");
     assert!(busy.contains("busy with its tow"), "{busy}");
@@ -311,6 +319,7 @@ async fn gc4_the_wingman_drags_the_casualty_to_the_ramp_and_loads_it_before_the_
         speed > 0 && speed < 300,
         "the tow is slower than the rig alone: {speed}"
     );
+    assert_eq!(home_ic(&mut rig), [false, false], "a tug in tow stays");
     // A tug in tow only drives, releases or loads.
     let held = run(&mut rig.tw, a, "+tv/2 scan");
     assert!(held.contains("has a casualty in tow"), "{held}");

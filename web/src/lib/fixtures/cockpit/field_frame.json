@@ -896,6 +896,7 @@
     "hopper_capacity_kg": 2000,
     "act": null,
     "doing": null,
+    "home_ic": null,
     "leg": null,
     "line": "Rig 1: (6, 4), charge 82 %, hopper 0.4 of 2 t.",
     "run": null,

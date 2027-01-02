@@ -48,6 +48,8 @@ namespace TacSim.UI
         private int _nextSlot;
         private float _middle;
         private float _highest = float.MaxValue;
+        /// <summary>A line begins as high as it may rise, and stays there.</summary>
+        private bool _beginsHigh;
         /// <summary>Where a line begins while the player walks, up from the middle of the screen. Null in every other mode.</summary>
         private float? _overPrompt;
         private int _shown;
@@ -219,10 +221,14 @@ namespace TacSim.UI
         internal void StepBack(bool away) => TacSimWindowRoom.StepBack(_container.gameObject, away);
 
         /// <summary>Keeps the lines to the room between the cards of a fight: how far from the middle of the screen, how wide, and how high they rise.</summary>
-        internal void KeepTo(float middle, float width, float highest)
+        /// <param name="beginsHigh">What a line would cross on its way up is the scene itself, with names in it, so it begins at the top.</param>
+        internal void KeepTo(float middle, float width, float highest, bool beginsHigh = false)
         {
-            _highest = highest;
+            bool wasHigh = _beginsHigh;
+            (_highest, _beginsHigh) = (highest, beginsHigh);
             if (_pool.Count == 0) return;
+            // What is shown already goes up at once.
+            if (beginsHigh && !wasHigh) Drift(float.MaxValue);
             width = Mathf.Min(width, Mathf.Min(Width, _room));
             StandMilestone(middle, Mathf.Min(460f, width), Mathf.Min(MilestoneHeight, highest));
             if (middle == _middle && width == _pool[0].Rect.sizeDelta.x) return;
@@ -297,6 +303,18 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>Adds where the lines stand that are seen now, from the middle of the screen.</summary>
+        internal void AddLines(List<Rect> to)
+        {
+            if (IsSteppedBack) return;
+            foreach (var line in _pool)
+            {
+                if (!line.Active) continue;
+                float wide = Mathf.Min(line.Rect.sizeDelta.x, line.Label.preferredWidth);
+                to.Add(new Rect(line.Position.x - wide * 0.5f, line.Position.y - Half * 0.6f, wide, Half * 1.2f));
+            }
+        }
+
         /// <summary>The milestone while it can be seen, or null.</summary>
         internal RectTransform Milestone => IsMilestoneBannerVisible && !IsSteppedBack ? (RectTransform)_milestoneRoot.transform : null;
         private bool IsSteppedBack => _container.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f;
@@ -326,7 +344,7 @@ namespace TacSim.UI
             LastShownText = trimmed;
 
             // Stack active popups slightly so rapid bursts never overlap on the exact same line
-            float y = _overPrompt ?? Begin;
+            float y = _overPrompt ?? (_beginsHigh ? _highest : Begin);
             for (int i = 0; i < _pool.Count && !_overPrompt.HasValue; i++)
             {
                 if (_pool[i].Active && Mathf.Abs(_pool[i].Position.y - y) < Gap - 2f)

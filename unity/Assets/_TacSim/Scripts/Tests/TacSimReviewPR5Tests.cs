@@ -133,44 +133,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B169_T25_SurfaceMinimapWindowedOriginAndSpan_ProjectsAndClicksExactSiteCells()
-        {
-            string root = FindRepoRoot();
-            string driveJson = File.ReadAllText(Path.Combine(root, "unity", "Assets", "_TacSim", "Scripts", "Tests", "Fixtures~", "site_map_512_drive.json"));
-            string siteJson = File.ReadAllText(Path.Combine(root, "unity", "Assets", "_TacSim", "Scripts", "Tests", "Fixtures~", "site_map_512_site.json"));
-
-            var rootGo = new GameObject("B169_SurfaceMinimap");
-            try
-            {
-                var surface = rootGo.AddComponent<SurfaceMiningController>();
-                var minimap = rootGo.AddComponent<TacSimTacticalMinimap>();
-                minimap.BuildMinimap(rootGo.transform, null);
-                minimap.BindWorldSources(null, null, null, surface, null);
-
-                int clickedX = -1, clickedY = -1;
-                minimap.OnSurfaceCellClicked += (x, y) => { clickedX = x; clickedY = y; };
-
-                // 1. Windowed 29x29 drive map: origin=(242, 238), span=1, rig=(256, 252)
-                surface.ApplySiteMapFrame(JsonNode.Parse(driveJson));
-                minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, Vector3.zero, 0f, false, forceRedraw: true);
-                Assert.IsTrue(minimap.HandleClickAtUv(new Vector2(0.5f, 0.5f)));
-                Assert.AreEqual(256, clickedX, "Windowed drive map center click must resolve to site X=256 (not raw 14)");
-                Assert.AreEqual(252, clickedY, "Windowed drive map center click must resolve to site Y=252 (not raw 14)");
-
-                // 2. Full-site 32x32 map with span=16: origin=(0, 0), covers [0..511]
-                surface.ApplySiteMapFrame(JsonNode.Parse(siteJson));
-                minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, Vector3.zero, 0f, false, forceRedraw: true);
-                Assert.IsTrue(minimap.HandleClickAtUv(new Vector2(0.5f, 0.5f)));
-                Assert.AreEqual(256, clickedX, "Span-16 site map center click must resolve to site X=256");
-                Assert.AreEqual(256, clickedY, "Span-16 site map center click must resolve to site Y=256");
-            }
-            finally
-            {
-                Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void B167_B168_B195_B196_SpaceBubbleFlagResetRefusedAndNeutralLabels()
         {
             var rootGo = new GameObject("B167_Space");
@@ -331,7 +293,7 @@ namespace TacSim.Tests
                 }"));
                 var minimap = rootGo.AddComponent<TacSimTacticalMinimap>();
                 minimap.BuildMinimap(rootGo.transform, null);
-                minimap.BindWorldSources(null, null, space, null, null);
+                minimap.BindWorldSources(null, null, space, null);
                 minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[NEUTRAL]", minimap.HeaderText);
                 StringAssert.DoesNotContain("[ALLY]", minimap.HeaderText);

@@ -100,18 +100,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Space Helm", hud.ActiveActionBarContext);
                 Assert.IsTrue(hud.TriggerContextActionSlot(0));
                 Assert.IsTrue(cmds.Contains("+tac/scan"), "Space Helm slot [1] must trigger +tac/scan");
-
-                // 4. Surface Rig stance -> slot 1 triggers surface:scan cleanly
-                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                surface.EnterSurfaceMode();
-                hud.Overlays.RefreshSurfaceHud();
-                Assert.AreEqual("Surface Rig", hud.ActiveActionBarContext);
-                Assert.IsTrue(hud.TriggerContextActionSlot(0));
-                Assert.IsTrue(cmds.Contains("surface:scan"), "Surface Rig slot [1] must trigger surface:scan");
-                surface.ExitSurfaceMode();
-                hud.Overlays.RefreshSurfaceHud();
-
-                // 5. Ground Combat overlay slot [1] triggers startup cleanly
+                // 4. Ground Combat overlay slot [1] triggers startup cleanly
                 Assert.AreEqual("STARTUP", hud.Overlays.GetOverlayActionSlotLabel("Ground Combat", 0));
                 Assert.IsTrue(hud.Overlays.TriggerArenaActionSlot(0));
                 Assert.IsTrue(cmds.Contains("startup"), "Ground Combat slot [1] must trigger startup");
@@ -156,16 +145,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("Stance -> Space Helm", hud.LastStanceTransitionNotice);
                 Assert.AreEqual(0, hud.LastTriggeredActionSlotIndex);
                 Assert.AreEqual("Space Helm", hud.LastTriggeredActionSlotContext);
-
-                // 4. Surface Rig stance swap records triggered slot
-                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                surface.EnterSurfaceMode();
-                hud.Overlays.RefreshSurfaceHud();
-                Assert.IsTrue(hud.TriggerContextActionSlot(0));
-                StringAssert.Contains("Stance -> Surface Rig", hud.LastStanceTransitionNotice);
-                Assert.AreEqual("Surface Rig", hud.LastTriggeredActionSlotContext);
-                Assert.AreEqual("Surface Rig", hud.ActiveActionBarContext);
-                surface.ExitSurfaceMode();
             }
             finally
             {
@@ -184,13 +163,12 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 Assert.IsNotNull(hud.TacticalBrackets);
                 Assert.IsTrue(hud.TacticalBrackets.HasThemedHudSchematics,
-                    "All TacticalBrackets HUD schematics (quest banner, rover compass, arena armor, compass tape) must use 9-sliced sci-fi chrome");
+                    "All TacticalBrackets HUD schematics (quest banner, arena armor, compass tape) must use 9-sliced sci-fi chrome");
 
-                // 2. Overlay action-bar slots display live readiness badges & cooldown sweep bars across all 3 vehicle stances
+                // 2. Overlay action-bar slots display live readiness badges & cooldown sweep bars at the helm and in a fight
                 Assert.IsNotNull(hud.Overlays);
                 hud.Overlays.SetOverlaySlotStatus("Space Helm", 2, "Ready", 0f);
                 hud.Overlays.SetOverlaySlotStatus("Space Helm", 3, "6s", 0.5f);
-                hud.Overlays.SetOverlaySlotStatus("Surface Rig", 4, "42t", 0.42f);
                 hud.Overlays.SetOverlaySlotStatus("Ground Combat", 0, "84%", 0f);
                 hud.Overlays.SetOverlaySlotStatus("Ground Combat", 4, "Free", 0.65f);
 
@@ -198,8 +176,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 2), 0.001f);
                 Assert.AreEqual("6s", hud.Overlays.GetOverlaySlotStatusBadge("Space Helm", 3));
                 Assert.AreEqual(0.5f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 3), 0.001f);
-                Assert.AreEqual("42t", hud.Overlays.GetOverlaySlotStatusBadge("Surface Rig", 4));
-                Assert.AreEqual(0.42f, hud.Overlays.GetOverlaySlotCooldownFrac("Surface Rig", 4), 0.001f);
                 Assert.AreEqual("84%", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
                 Assert.AreEqual("Free", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
                 Assert.AreEqual(0.65f, hud.Overlays.GetOverlaySlotCooldownFrac("Ground Combat", 4), 0.001f);

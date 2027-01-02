@@ -675,6 +675,11 @@ namespace TacSim.World
         /// Whether the player is aboard a ship that lies on a landing pad. Nobody steps out there, and there is no market.
         /// </summary>
         public bool IsOnPad => IsAboard && BerthState == "settled";
+        /// <summary>
+        /// The landing site where that ship stands, as `ahuna_port`, or nothing. The room says it: the feed of the ship names none, and to a crew member it says
+        /// nothing at all. The feed can tell first that the ship has left.
+        /// </summary>
+        internal string SiteOfShip => IsAboard && _roomPlace.Settled && BerthState is "settled" or "" ? _roomPlace.Port : string.Empty;
         /// <summary>The rigs of the ship where the player is.</summary>
         public TacSimRigBoard Rigs { get; } = new TacSimRigBoard();
         /// <summary>The ship whose bay was empty when a room aboard last said it.</summary>
@@ -4462,6 +4467,7 @@ namespace TacSim.World
         public TacSimTradeAndShipState(List<GoodItemDef> goodsCatalog = null)
         {
             GoodsCatalog = goodsCatalog ?? TacSimContentLoader.LoadGoodsTable();
+            Rigs.SiteOfShip = () => SiteOfShip;
         }
 
         public void ResetSessionState()

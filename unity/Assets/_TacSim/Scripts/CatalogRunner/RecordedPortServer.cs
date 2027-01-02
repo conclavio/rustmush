@@ -37,6 +37,8 @@ namespace TacSim.Tests
         /// parameter's, such as `port.network faction`, when there is one.
         /// </summary>
         public readonly Dictionary<string, JsonNode> Frames = new Dictionary<string, JsonNode>();
+        /// <summary>The same for a feed whose answer goes by the values of its parameters. Null gives the frame of <see cref="Frames"/>.</summary>
+        public readonly Dictionary<string, Func<JsonNode, JsonNode>> FramesBy = new Dictionary<string, Func<JsonNode, JsonNode>>();
         public int LatencyMs = UsualLatencyMs;
         /// <summary>Leave requests without an answer.</summary>
         public bool Silent;
@@ -226,6 +228,7 @@ namespace TacSim.Tests
             var frame = Frames[feed];
             foreach (string name in queryParams.AsObject()?.Keys.ToList() ?? new List<string>())
                 frame = Frames.TryGetValue($"{feed} {name}", out var named) ? named : frame;
+            if (FramesBy.TryGetValue(feed, out var by)) frame = by(queryParams) ?? frame;
             if (Refusal == null && feed == PortFeedStore.PassageFeed)
             {
                 var answer = frame.Clone();

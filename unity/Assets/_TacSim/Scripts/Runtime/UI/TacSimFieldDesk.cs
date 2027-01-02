@@ -316,13 +316,6 @@ namespace TacSim.UI
             return facts;
         }
 
-        /// <summary>
-        /// Where the player's rig with this mark is: `bay`, `ground` or `away`, and empty when the list does not say. The map of a
-        /// site does not say which are away.
-        /// </summary>
-        public static string RigPlace(JsonNode rigs, string mark) =>
-            TacSimFeedWords.Rows(rigs).Find(row => row.Str("mark") == mark)?["where"].Str("kind") ?? string.Empty;
-
         /// <summary>A grade in words, "Fair or lean" for a field that reads two, "Unknown" for none.</summary>
         public static string GradeWords(string grade, string low)
         {

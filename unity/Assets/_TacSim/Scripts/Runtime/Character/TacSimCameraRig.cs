@@ -167,6 +167,23 @@ namespace TacSim.Character
         private float _shakeDurationSec;
         private float _shakeRemainingSec;
         private float _shakePhase;
+        /// <summary>
+        /// A card covers the foot of the screen, where the rig stands. The view of a rig aims lower then and stands farther off, so that the rig is seen over
+        /// the card. It comes and goes smoothly, and waits while the player turns the view.
+        /// </summary>
+        public bool AimLower { get; set; }
+        /// <summary>How much lower it aims, in parts of how far it stands from the rig, and how much farther off that is.</summary>
+        private const float LowerBy = 0.09f, FartherBy = 0.2f;
+        private float _lower;
+
+        private void StepAim(float dt)
+        {
+            if (!_rmbOrbitDragging) _lower = Mathf.Lerp(_lower, AimLower ? 1f : 0f, 1f - Mathf.Exp(-6f * dt));
+        }
+
+        /// <summary>Where a view from there at this place looks, so far under it on the screen.</summary>
+        private Vector3 Under(Vector3 pivot, Quaternion view, float distance) => pivot - view * Vector3.up * (distance * LowerBy * _lower);
+
         private Vector3 _smoothedPivot;
         private bool _pivotInitialized;
         private bool _rmbOrbitDragging;
@@ -730,13 +747,14 @@ namespace TacSim.Character
                 _rmbOrbitDragging = false;
             }
 
+            StepAim(dt);
             float hullYaw = GroundVehicleTarget.eulerAngles.y + _vehicleYawOffsetDeg;
             Quaternion orbitRot = Quaternion.Euler(_vehiclePitchDeg, hullYaw, 0f);
             Vector3 pivot = GroundVehicleTarget.position + Vector3.up * 3.1f;
             Vector3 backDir = orbitRot * Vector3.back;
-            float safeDist = vehicleDistance;
+            float distance = vehicleDistance * (1f + FartherBy * _lower), safeDist = distance;
 
-            if (Physics.SphereCast(pivot, 0.35f, backDir, out RaycastHit hit, vehicleDistance, ~0, QueryTriggerInteraction.Ignore))
+            if (Physics.SphereCast(pivot, 0.35f, backDir, out RaycastHit hit, distance, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (hit.transform != GroundVehicleTarget && !hit.transform.IsChildOf(GroundVehicleTarget))
                 {
@@ -746,7 +764,7 @@ namespace TacSim.Character
 
             Vector3 desiredPos = pivot + backDir * safeDist;
             ControlledCamera.transform.position = Vector3.Lerp(ControlledCamera.transform.position, desiredPos, 1f - Mathf.Exp(-14f * dt));
-            Vector3 toPivot = pivot - ControlledCamera.transform.position;
+            Vector3 toPivot = Under(pivot, orbitRot, safeDist) - ControlledCamera.transform.position;
             if (toPivot.sqrMagnitude > 1e-6f)
                 ControlledCamera.transform.rotation = Quaternion.LookRotation(toPivot.normalized, Vector3.up);
         }
@@ -776,11 +794,12 @@ namespace TacSim.Character
                 _rmbOrbitDragging = false;
             }
 
+            StepAim(dt);
             Quaternion orbitRot = Quaternion.Euler(_vehicleOverheadPitchDeg, _vehicleOverheadYawDeg, 0f);
             Vector3 pivot = GroundVehicleTarget.position + Vector3.up * 2.0f;
-            Vector3 desiredPos = pivot + orbitRot * (Vector3.back * vehicleOverheadDistance);
+            Vector3 desiredPos = pivot + orbitRot * (Vector3.back * vehicleOverheadDistance * (1f + FartherBy * _lower));
             ControlledCamera.transform.position = Vector3.Lerp(ControlledCamera.transform.position, desiredPos, 1f - Mathf.Exp(-10f * dt));
-            Vector3 toPivot = pivot - ControlledCamera.transform.position;
+            Vector3 toPivot = Under(pivot, orbitRot, vehicleOverheadDistance) - ControlledCamera.transform.position;
             if (toPivot.sqrMagnitude > 1e-6f)
                 ControlledCamera.transform.rotation = Quaternion.LookRotation(toPivot.normalized, Vector3.up);
         }

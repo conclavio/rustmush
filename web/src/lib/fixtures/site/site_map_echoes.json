@@ -2552,6 +2552,11 @@
       "Hold: 81 t of room unreserved.",
       "Also on this map: ! strong echo  ; faint echo  * odd echo."
     ],
+    "read_blocks": [
+      "I",
+      "M",
+      "N"
+    ],
     "readings": [
       {
         "cell": [
@@ -2719,9 +2724,13 @@
         "act": null,
         "ask": {
           "addr": "N241",
+          "advice": null,
           "crush_pct": 82,
+          "depth_t": 5,
+          "full": null,
           "heat": "hot",
           "odd_below": false,
+          "question": "About the same below, if the core holds: 82 in 100 come up crushed.",
           "sign": "same",
           "text": "About the same below, if the core holds: 82 in 100 come up crushed.",
           "yes": "+tv/1 mine metals at=N241:5 go"
@@ -2778,6 +2787,11 @@
             "worth_cr": 3
           }
         ],
+        "core": {
+          "addr": "N241",
+          "echo": null,
+          "line": "Rig 1 cored N241: SEALED CRATE, 3 cases penny copper, 5 star iron, 1 rust cake, 1 t metal ore, about 642 cr."
+        },
         "doing": null,
         "find": {
           "good": "sealed_crate",
@@ -2788,6 +2802,7 @@
           ],
           "title": "SEALED CRATE"
         },
+        "home_ic": 2429104,
         "hopper": "5 of 12 t",
         "hopper_capacity_kg": 12000,
         "hopper_kg": 5000,
@@ -2795,6 +2810,9 @@
         "leg": null,
         "line": "Rig 1: (66, 2), charge 90 %, hopper 5 of 12 t.",
         "mark": "OWP-TV-01",
+        "ores": [
+          "metals"
+        ],
         "plan": null,
         "queued": null,
         "run": null,

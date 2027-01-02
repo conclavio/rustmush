@@ -7,7 +7,33 @@
 //! refuses with the field named — at the command, and at the start's prepare for a start queued
 //! before the flag landed. Clearing the flag lets work resume with the ground unchanged.
 
+use crate::driving_rig::{keep, map_frame, record_of};
 use crate::site_record_rig::*;
+use serde_json::{Value, json};
+
+/// When rig 1 of `who` comes home by itself, as `site.map` says it.
+fn home_ic(rig: &mut Rig, who: ObjId) -> Value {
+    map_frame(rig, who, json!({ "view": "drive" }))["site"]["rigs"][0]["home_ic"].clone()
+}
+
+/// Notes on the site's record that `tv` left the open field at its ramp.
+fn exits(rig: &mut Rig, tv: ObjId) {
+    let mut record = site_record(rig).expect("the record");
+    record.exit(tv).expect("a field is open");
+    let family = handles(&rig.tw).families.sites;
+    let engine = rig.tw.engine_mut();
+    let prepared = {
+        let mut txn = engine
+            .action_transaction(&family)
+            .expect("a site transaction");
+        txn.replace(&family, &record.key(), record)
+            .expect("replaced");
+        txn.prepare().expect("prepares")
+    };
+    let (ops, install) = prepared.into_parts();
+    engine.install_prepared_action(install).expect("installs");
+    keep(rig, ops);
+}
 
 /// **CF.1's gate** (doc 32 §6; Q-CF-15, Q-CF-21, Q-CF-24, Q-CF-28, Q-CF-30): A on the pad with two
 /// rigs — rig 1 out at the ramp, rig 2's unit left by staff as a wreck at (120, 124) beside a crate
@@ -90,6 +116,9 @@ fn cf1_the_ground_survives_a_restart_and_a_promoted_site_refuses() {
     );
     warm(&mut rig);
     check_prints(&mut rig, s);
+    let rested = record_of(&mut rig.tw, a_tvs[0]).and_then(|record| record.idle_since());
+    let home = json!(rested.expect("rig 1 waits at the ramp") + 24 * 3_600);
+    assert_eq!(home_ic(&mut rig, a), home, "it comes home after a day");
     // A drive queued before the flag lands after it: the prepare refuses on the record.
     let (out, early) = command(&mut rig, a, "+tv/1 drive 140,124 go");
     assert_eq!(early.len(), 1, "a drive start: {out}");
@@ -120,6 +149,11 @@ fn cf1_the_ground_survives_a_restart_and_a_promoted_site_refuses() {
         print_a.contains("Field 1 is open on Ahuna Flank: no surface work until it settles."),
         "{print_a}"
     );
+    // The idle return is refused like every act, so the map promises none. A rig that left the field at
+    // its ramp may still come in.
+    assert_eq!(home_ic(&mut rig, a), Value::Null, "no return in a field");
+    exits(&mut rig, a_tvs[0]);
+    assert_eq!(home_ic(&mut rig, a), home, "it has left the field");
     // Cleared: the ground is as it was, and work starts again.
     staff(&mut rig, s, "@tacsim/site ahuna_port demote");
     let after = site_record(&mut rig).expect("the record");
@@ -130,6 +164,7 @@ fn cf1_the_ground_survives_a_restart_and_a_promoted_site_refuses() {
         (after.units.clone(), after.objects.clone()),
         (record.units, record.objects)
     );
+    assert_eq!(home_ic(&mut rig, a), home, "the hour is back");
     let (out, queued) = command(&mut rig, a, "+tv/1 drive 140,124 go");
     assert_eq!(queued.len(), 1, "work resumes: {out}");
     land_all(&mut rig, &queued);

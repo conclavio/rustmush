@@ -1077,7 +1077,7 @@ namespace TacSim.Tests
             space.BuildSpaceStage(null);
             var hud = BuildHud(null, space);
             var overview = hud.TacticalOverview;
-            overview.BindControllers(space, null, null);
+            overview.BindControllers(space, null);
             var hailed = new List<string>();
             var fired = new List<string>();
             overview.OnSpaceFriendlyHailClicked += hailed.Add;
@@ -1191,7 +1191,7 @@ namespace TacSim.Tests
         {
             var arena = _root.AddComponent<OocArenaController>();
             var hud = BuildHud(arena, null);
-            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            hud.Minimap.BindWorldSources(null, null, null, arena);
             void Watch(string mode)
             {
                 arena.HandleReplayPanelFrame(JsonNode.Parse(WebFixture("replay", "replay.json")
@@ -1226,7 +1226,7 @@ namespace TacSim.Tests
         {
             var arena = _root.AddComponent<OocArenaController>();
             var hud = BuildHud(arena, null);
-            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            hud.Minimap.BindWorldSources(null, null, null, arena);
             void Shows(string objective, bool zone)
             {
                 arena.HandleObserverPanelFrame(JsonNode.Parse(
@@ -1250,7 +1250,7 @@ namespace TacSim.Tests
         {
             var hud = BuildHud(null, null);
             var arena = LiveArena();
-            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            hud.Minimap.BindWorldSources(null, null, null, arena);
             void ZoneIs(string owner)
             {
                 var zone = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "DynamicObjectiveZone");

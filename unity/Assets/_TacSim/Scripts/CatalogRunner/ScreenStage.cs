@@ -96,7 +96,7 @@ namespace TacSim.Tests
             Server.Frames["sky.chart"] = Fixture("chart/sky_chart.json");
             Server.Frames["mind.market"] = Fixture("market/market_page.json");
             Server.Frames["mind.holdings"] = Fixture("market/owner_page.json");
-            Server.Frames["site.map"] = Fixture("site/site_map.json");
+            OnSite(AroundTheRig("site/site_map.json"), Fixture("site/site_map.json"));
             Server.Frames["body.ground"] = Fixture("site/body_ground.json");
             Server.Frames["mind.bulk run"] = Parts["proving"];
             Server.Frames["mind.bulk"] = Parts["proving"].Clone();
@@ -192,6 +192,7 @@ namespace TacSim.Tests
                     typeof(TacSimGameCoordinator).GetMethod("Update", Hidden).Invoke(Game, null);
                     Minds.SyncPresentationLayer();
                     Hud.FollowHelm();
+                    Hud.FollowGround();
                 }
                 Server.Pass(ms / frames);
             }
@@ -200,6 +201,28 @@ namespace TacSim.Tests
         // ---- What the server says ---------------------------------------------------------------------------
 
         public static JsonNode Fixture(string file) => RecordedPortServer.InRepository($"web/src/lib/fixtures/{file}");
+
+        /// <summary>
+        /// A sample of the whole site as if it were the map around the rig: the same cells, which are wide then. The client tells the two apart by `view`, and
+        /// takes no rig and no reading from the first.
+        /// </summary>
+        public static JsonNode AroundTheRig(string file)
+        {
+            var frame = Fixture(file);
+            var site = frame["site"];
+            if (site.Str("view") != "site") return frame;
+            site["view"] = JsonNode.FromString("drive");
+            int side = frame["extent"][0].AsInt() * site["grid"].Int("span", 1);
+            frame["extent"] = JsonNode.Parse($"[{side}, {side}]");
+            return frame;
+        }
+
+        /// <summary>What the server answers about the ground: around the rig, and of the whole site.</summary>
+        public void OnSite(JsonNode near, JsonNode whole)
+        {
+            Server.Frames["site.map"] = near;
+            Server.FramesBy["site.map"] = query => query.Str("view") == "site" ? whole : null;
+        }
 
         public void Tell(string type, JsonNode data) => Server.Deliver(type, data.ToJson());
 

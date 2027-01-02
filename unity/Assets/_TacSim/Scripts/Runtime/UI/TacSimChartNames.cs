@@ -117,25 +117,30 @@ namespace TacSim.UI
         /// <summary>How far to each side of its mark a name in a corner begins.</summary>
         private const float ToCorner = 6f;
 
+        /// <summary>The same in a square picture.</summary>
+        internal static List<TacSimChartName> Place(IReadOnlyList<TacSimChartMark> marks, float size, Func<TacSimChartMark, float> measure, Func<string, TacSimChartSide?> first = null,
+            IReadOnlyList<(Vector2 From, Vector2 To)> ways = null) => Place(marks, new Vector2(size, size), measure, first, ways);
+
         /// <summary>
-        /// The places of the names in a square picture of this size. Each tries right, left, above and below, on a way the corners too, and takes a side that leaves the ways in
+        /// The places of the names in a picture of this size. Each tries right, left, above and below, on a way the corners too, and takes a side that leaves the ways in
         /// sight before one that does not. A name that has to stay and finds no free side lies on a dot, before it lies on another name.
         /// </summary>
         /// <param name="measure">How wide the words of a mark are, with what stands behind its name.</param>
         /// <param name="first">The side that a mark tries first, such as the one that it had while the picture is turned, or null.</param>
         /// <param name="ways">Lines that matter more than the others, such as the route to what is picked, or null.</param>
-        internal static List<TacSimChartName> Place(IReadOnlyList<TacSimChartMark> marks, float size, Func<TacSimChartMark, float> measure, Func<string, TacSimChartSide?> first = null,
-            IReadOnlyList<(Vector2 From, Vector2 To)> ways = null)
+        /// <param name="others">What else has a place in the picture, and is no mark, such as its scale.</param>
+        internal static List<TacSimChartName> Place(IReadOnlyList<TacSimChartMark> marks, Vector2 size, Func<TacSimChartMark, float> measure, Func<string, TacSimChartSide?> first = null,
+            IReadOnlyList<(Vector2 From, Vector2 To)> ways = null, IEnumerable<Rect> others = null)
         {
             var names = new List<TacSimChartName>();
-            var taken = new List<Rect>();
-            var square = new Rect(0f, 0f, size, size);
+            var taken = new List<Rect>(others ?? Array.Empty<Rect>());
+            var square = new Rect(0f, 0f, size.x, size.y);
             foreach (var mark in marks.Where(one => !string.IsNullOrEmpty(one.Name) && square.Contains(one.At)).OrderBy(one => one.Rank).ThenBy(one => one.FromSun))
             {
                 float wide = measure(mark);
                 var last = first?.Invoke(mark.Key);
                 var sides = (mark.IsOnWay ? SidesOnWay : Sides).OrderBy(side => side == last ? 0 : 1).Select(side => (Side: side, Box: BoxOf(mark, side, wide))).ToList();
-                bool IsIn(Rect box) => box.xMin >= 0f && box.yMin >= 0f && box.xMax <= size && box.yMax <= size;
+                bool IsIn(Rect box) => box.xMin >= 0f && box.yMin >= 0f && box.xMax <= size.x && box.yMax <= size.y;
                 bool IsOffNames(TacSimChartSide side, Rect box) => IsIn(box) && !taken.Exists(box.Overlaps) && (!mark.HasDiamond || !taken.Exists(DiamondOf(mark, side).Overlaps));
                 bool IsOffDots(Rect box) => !marks.Any(one => one != mark && FromBox(one.At, box) < one.Reach);
                 bool IsFree(TacSimChartSide side, Rect box) => IsOffNames(side, box) && IsOffDots(box) && (!mark.HasDiamond || IsIn(DiamondOf(mark, side)) && IsOffDots(DiamondOf(mark, side)));
@@ -147,7 +152,7 @@ namespace TacSim.UI
                 if (found < 0 && !mark.Keeps) continue;
                 // In a corner no side has room, and then it is pushed in.
                 var (at, place) = found >= 0 ? sides[found] : sides[0];
-                if (found < 0) place = new Rect(Mathf.Clamp(place.x, 0f, Mathf.Max(0f, size - place.width)), Mathf.Clamp(place.y, 0f, size - place.height), place.width, place.height);
+                if (found < 0) place = new Rect(Mathf.Clamp(place.x, 0f, Mathf.Max(0f, size.x - place.width)), Mathf.Clamp(place.y, 0f, size.y - place.height), place.width, place.height);
                 names.Add(new TacSimChartName { Mark = mark, Side = at, Box = place });
                 // Two names with nothing between them read as one.
                 taken.Add(new Rect(place.x - Apart, place.y - Apart, place.width + 2f * Apart, place.height + 2f * Apart));
