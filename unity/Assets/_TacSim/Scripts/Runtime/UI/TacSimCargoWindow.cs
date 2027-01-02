@@ -345,7 +345,7 @@ namespace TacSim.UI
             .Where(row => row.Bool("is_personal") && TacSimTradeAndShipState.ResolveCanonicalVenuePortId(row.Str("venue", string.Empty)) == TacSimTradeAndShipState.ResolveCanonicalVenuePortId(_hud.Trade.ActiveVenue) && TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.Str("good", string.Empty)) == good)
             .Sum(row => row.Int("quantity")) == held;
 
-        private bool IsForSale(TacSimTradeAndShipState trade) => trade.ShipHullId.Length > 0 && OpenAsks.Any(row => TacSimTradeAndShipState.NormalizeHullRef(row.Str("object_id", string.Empty)) == trade.ShipHullId);
+        private bool IsForSale(TacSimTradeAndShipState trade) => TacSimShipWhere.IsForSale(_hud.OwnListings, trade.ShipHullId);
 
         private bool? MayTrade(TacSimTradeAndShipState trade)
         {

@@ -411,11 +411,7 @@ namespace TacSim.UI
                 QuestJournal?.TriggerTrackerWayfinder();
             };
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
-            EconomyPanels.OnConditionRequested += () =>
-            {
-                CharacterSheet.SetOpen(true);
-                CharacterSheet.SelectTab(CharacterSheetTab.Pilot);
-            };
+            EconomyPanels.OnConditionRequested += () => OpenDossier(TacSimDossierPage.Pilot);
 
             Terminal.Seat(EconomyPanels.JobsTabBody.GetComponent<RectTransform>());
             _sailingTabBody.SetActive(false);

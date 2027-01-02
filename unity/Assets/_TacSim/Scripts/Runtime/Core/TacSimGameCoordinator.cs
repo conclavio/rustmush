@@ -751,6 +751,7 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
                 Hud.CharacterSheet.OnRefreshUnitAndVitalsRequested += RequestLiveVitalsAndUnitHydration;
             }
+            Hud.OnSheetWanted += RequestLiveSheetHydration;
             if (Hud.TacticalBrackets != null)
             {
                 Hud.TacticalBrackets.OnOrbitalBracketClicked += (id, isRock) =>
@@ -891,7 +892,7 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayUiClick();
                     switch (act)
                     {
-                        case "ui:sheet": Hud.CharacterSheet?.SetOpen(true); break;
+                        case "ui:sheet": Hud.OpenDossier(); break;
                         case "ui:inventory":
                         case "ui:cargo": Hud.Cargo?.SetOpen(true); break;
                         case "ui:solar_map": Hud.SolarMap?.SetOpen(true); break;
@@ -1020,8 +1021,12 @@ namespace TacSim.Core
                 ShipInterior?.ClearRemoteAvatars();
                 _peopleFrame = null;
                 SetNextPeople(new List<MushRoomView>());
-                RequestLiveSheetHydration();
-                RequestLiveVitalsAndUnitHydration();
+                // The dossier asks for the sheet when that page opens, and shows no chassis. The older sheet had both from the login on.
+                if (Hud?.CharacterSheet != null)
+                {
+                    RequestLiveSheetHydration();
+                    RequestLiveVitalsAndUnitHydration();
+                }
                 AskForUpdateAgain();
             };
             _ws.OnWhoReceived += list => Hud?.SocialModal?.ApplyWhoEntries(list);
@@ -1029,6 +1034,11 @@ namespace TacSim.Core
             {
                 Hud?.SocialModal?.ApplyMailNotice(unread);
                 Hud?.ShowMailNotice(unread);
+            };
+            _ws.OnSheetRefused += words =>
+            {
+                Hud?.Dossier?.State.RefuseSheet(words);
+                Hud?.Dossier?.Draw();
             };
             _ws.OnGameTimeReceived += (ic, sentMs) => TradeState?.Rigs.Clock.Read(ic, sentMs);
             _ws.OnRoomReceived += HandleServerRoomView;
@@ -1055,6 +1065,7 @@ namespace TacSim.Core
                 Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.Ground?.Refusals.Sent(line);
                 Hud?.Cargo?.Refusals.Sent(line);
+                Hud?.Dossier?.Sent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.Money?.Sent(line);
                 Hud?.Prices?.Sent(line);
@@ -4196,6 +4207,7 @@ namespace TacSim.Core
                 Hud.Exchange?.Refusals.Hear(line);
                 Hud.Ground?.Refusals.Hear(line);
                 Hud.Cargo?.Hear(line);
+                Hud.Dossier?.Hear(line);
                 Hud.SocialModal?.Hear(line);
             }
 
@@ -4526,7 +4538,11 @@ namespace TacSim.Core
                     if (!string.IsNullOrEmpty(feed))
                     {
                         if (feed.EndsWith(".sheet", StringComparison.Ordinal))
+                        {
                             Hud?.CharacterSheet?.ApplySheetPanel(data);
+                            Hud?.Dossier?.State.TellSheet(data);
+                            Hud?.Dossier?.Draw();
+                        }
                         else if (feed.EndsWith(".vitals", StringComparison.Ordinal))
                             Hud?.CharacterSheet?.ApplyVitalsPanel(feed, data);
                         else if (feed.EndsWith(".unit", StringComparison.Ordinal))

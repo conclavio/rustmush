@@ -63,7 +63,7 @@ namespace TacSim.UI
 
         private void FollowRigOffers(PortFeedStore feeds)
         {
-            bool wants = Panels.Wants(TacSimPanelFeeds.Rigs);
+            bool wants = Panels.Wants(TacSimPanelFeeds.Rigs) || Dossier is { } dossier && dossier.Shows(TacSimDossierPage.Rigs);
             RigOffers.Follow(wants, feeds);
             if (!wants) return;
             var view = RigOffers.View("rigs");
@@ -79,6 +79,7 @@ namespace TacSim.UI
             {
                 _drewRigTermEnd = !_drewRigTermEnd;
                 Panels.Redraw();
+                Dossier?.Draw();
             }
             if (Time.unscaledTime < _rigOffersAt) return;
             _rigOffersAt = float.MaxValue;

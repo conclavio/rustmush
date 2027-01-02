@@ -611,9 +611,15 @@ namespace TacSim.Net
             return id;
         }
 
+        /// <summary>The question for the sheet that is open, and 0 for none.</summary>
+        private ulong _sheetAsk;
+        /// <summary>The server has no sheet to give, in its own words. The line goes to the log too.</summary>
+        internal event Action<string> OnSheetRefused;
+
         public ulong SendSheetQuery()
         {
             ulong id = _nextQueryId++;
+            _sheetAsk = id;
             EnqueueRaw(MushProtocol.BuildSheetQueryCommand(id));
             return id;
         }
@@ -906,6 +912,13 @@ namespace TacSim.Net
                 _portFeedAsks.Remove(requestId);
                 PortFeeds.Answer(ask, type, d);
                 return;
+            }
+
+            if (requestId != 0 && requestId == _sheetAsk)
+            {
+                _sheetAsk = 0;
+                string refused = type == "sys" ? MushProtocol.FlattenRichText(d) : type == "notice" ? MushProtocol.FlattenRichText(d["text"]) : string.Empty;
+                if (refused.Length > 0) OnSheetRefused?.Invoke(refused);
             }
 
             switch (type)

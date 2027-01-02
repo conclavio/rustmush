@@ -43,7 +43,7 @@ namespace TacSim.UI
             Add(TacSimChart.LayerName, () => hud.SolarMap.Leave());
             Add("PlanetaryGroundChartModal", () => hud.GroundChart.SetOpen(false));
             Add("OocArenaLobbyModal", () => hud.Overlays.ShowArenaLobbyModal(false));
-            Add("CharacterShipSheetModal", () => hud.CharacterSheet.SetOpen(false));
+            Add(TacSimDossier.Name, hud.CloseDossier);
             Add(TacSimCargoWindow.Name, () => hud.Cargo.SetOpen(false));
             Add("OpsDirectoryModal", () => hud.OpsDirectory.SetOpen(false));
             Add("QuestAndOpsJournalModal", () => hud.QuestJournal.SetOpen(false));

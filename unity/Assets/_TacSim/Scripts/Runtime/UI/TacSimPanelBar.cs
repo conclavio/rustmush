@@ -85,7 +85,7 @@ namespace TacSim.UI
             Add("Nav_Journal", KeyCode.J, "J", "Journal", "QuestAndOpsJournalModal", () => _hud.QuestJournal.ToggleOpen());
             Add("Nav_Social", KeyCode.O, "O", "Social", "SocialMailCommsModal", () => _hud.SocialModal.ToggleOpen());
             Add("Nav_Nav", KeyCode.N, "N", "Nav", "OpsDirectoryModal", () => _hud.OpsDirectory.ToggleOpen());
-            Add("Nav_Sheet", KeyCode.C, "C", "Sheet", "CharacterShipSheetModal", () => _hud.CharacterSheet.ToggleOpen());
+            Add("Nav_Sheet", KeyCode.C, "C", "Sheet", TacSimDossier.Name, () => _hud.ToggleDossier());
             Add("Nav_Map", KeyCode.M, "M", "Map", "SolarSystemMapOverlay", () => _hud.SolarMap.SetOpen(!_hud.SolarMap.IsOpen));
             Add("Nav_Help", KeyCode.Slash, "?", "Help", "KeybindsAndMacrosModal", () => _hud.KeybindHelp.ToggleOpen());
             Add("Nav_Bug", KeyCode.F12, "F12", "Bug", null, () => _hud.AskForBugReport());

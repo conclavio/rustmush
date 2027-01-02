@@ -33,7 +33,7 @@ namespace TacSim.UI
         /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
         {
-            TacSimChart.LayerName, "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", TacSimCargoWindow.Name,
+            TacSimChart.LayerName, "PlanetaryGroundChartModal", "OocArenaLobbyModal", TacSimDossier.Name, TacSimCargoWindow.Name,
             "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", TacSimTerminal.Name,
             TacSimHudController.QuestionPanelName, TacSimHudController.CoopPanelName,
@@ -46,10 +46,12 @@ namespace TacSim.UI
         };
 
         /// <summary>
-        /// Those that fill the right area and are dark behind: the trade terminal, the cargo window and the solar chart. They are larger than every other
+        /// Those that fill the right area and are dark behind: the trade terminal, the cargo window, the dossier and the solar chart. They are larger than every other
         /// window, and would look out behind it. So they go whole when one lies over them.
         /// </summary>
-        private static bool IsLarge(RectTransform window) => window.name == TacSimTerminal.Name || window.name == TacSimCargoWindow.Name || window.name == TacSimChart.LayerName;
+        private static bool IsLarge(RectTransform window) => window.name == TacSimTerminal.Name || window.name == TacSimCargoWindow.Name || window.name == TacSimChart.LayerName ||
+            // The older sheet has the name too, and a size of its own.
+            window.name == TacSimDossier.Name && window.anchorMin != window.anchorMax;
 
         /// <summary>
         /// Takes the mouse behind an open window, so that a press beside it moves nothing in the world. The keys are held back

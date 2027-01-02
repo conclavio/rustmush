@@ -452,7 +452,7 @@ namespace TacSim.Tests
                 var open = new List<string>();
                 void Is(bool shown, string name) { if (shown) open.Add(name); }
                 Is(Hud.IsTradePanelOpen, $"trade {Hud.ActiveTradeTab}");
-                Is(Hud.CharacterSheet.IsOpen, $"sheet {Hud.CharacterSheet.ActiveTab}");
+                Is(Hud.IsDossierOpen, $"sheet {(Hud.Dossier.Stands ? Hud.Dossier.Page.ToString() : Hud.CharacterSheet.ActiveTab.ToString())}");
                 Is(Hud.Cargo.IsOpen, "hold");
                 Is(Hud.OpsDirectory.IsOpen, $"directory {Hud.OpsDirectory.ActiveTab}");
                 Is(Hud.CommandPalette.IsOpen, "palette");

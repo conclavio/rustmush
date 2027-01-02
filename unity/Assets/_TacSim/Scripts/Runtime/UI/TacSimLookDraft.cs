@@ -34,6 +34,7 @@ namespace TacSim.UI
         /// <summary>What the server holds or was sent, as far as this client knows, and empty while <see cref="_kept"/> was only picked here.</summary>
         private string _wire = string.Empty, _wireBefore;
         private bool _isOpen, _isRemoval;
+        private float? _sentAt;
 
         /// <summary>The look that is picked, which is shown on the player. Nobody else writes in it; clone it to keep it.</summary>
         internal TacSimAvatarProfile Draft => _draft;
@@ -229,7 +230,7 @@ namespace TacSim.UI
             _draft.ClampForArchetype();
             (_keptBefore, _wireBefore) = (_kept, _wire);
             (_kept, _wire) = (_draft.Clone(), wire);
-            (IsSent, IsRefused) = (true, false);
+            (IsSent, IsRefused, _sentAt) = (true, false, null);
         }
 
         /// <summary>The picked look went out. It counts as saved only once the server holds it.</summary>
@@ -246,7 +247,7 @@ namespace TacSim.UI
         internal void WentByItself()
         {
             (_keptBefore, _wireBefore) = (_kept, _wire);
-            (IsSent, IsRefused, _isRemoval) = (true, false, false);
+            (IsSent, IsRefused, _isRemoval, _sentAt) = (true, false, false, null);
             OnChanged?.Invoke();
         }
 
@@ -266,6 +267,14 @@ namespace TacSim.UI
 
         /// <summary>Nothing came for what went out last, so nobody knows whether it is done. It can go out again. When the server did do it, it tells of that later.</summary>
         internal void NoAnswer() => ComesBack(isRefused: false);
+
+        /// <summary>In each frame while the window is open. What went out is waited for as long as every act of the kit.</summary>
+        internal void Tick(float now)
+        {
+            if (!IsSent) _sentAt = null;
+            else if (_sentAt == null) _sentAt = now;
+            else if (now > _sentAt + TacSimKitDesk.SentSeconds) NoAnswer();
+        }
 
         private void ComesBack(bool isRefused)
         {
