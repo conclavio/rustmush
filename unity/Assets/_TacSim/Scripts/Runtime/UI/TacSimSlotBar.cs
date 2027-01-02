@@ -49,6 +49,8 @@ namespace TacSim.UI
             _desk.OnChanged += Redraw;
         }
 
+        /// <summary>The pointer is on the slot of the act with this id, or null when it has left. Of a tight bar alone: that has no line of its own for a reason.</summary>
+        internal event Action<string> OnPointed;
         internal RectTransform Root { get; }
         internal bool IsTight { get; }
         private float Between => IsTight ? TightGap : Gap;
@@ -66,7 +68,9 @@ namespace TacSim.UI
                 if (i == _views.Count)
                 {
                     var plate = TacSimLogPanel.Framed(Root, PlateName, 4f, TacSimPalette.PanelFill, TacSimBarParts.Clear);
-                    _views.Add(new View { Plate = plate, Button = new TacSimKitButton(Root, $"{SlotName}{i + 1}", _font, _desk, Height, ownLine: false, listens: false, isSlot: true, isTight: IsTight) });
+                    var made = new View { Plate = plate, Button = new TacSimKitButton(Root, $"{SlotName}{i + 1}", _font, _desk, Height, ownLine: false, listens: false, isSlot: true, isTight: IsTight) };
+                    if (IsTight) made.Button.Button.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => OnPointed?.Invoke(over ? made.Slot?.Act.Id : null);
+                    _views.Add(made);
                 }
                 var view = _views[i];
                 view.Slot = i < slots.Count ? slots[i] : null;
@@ -118,6 +122,7 @@ namespace TacSim.UI
         /// <summary>The act of this slot has just been done, such as a gun that fired: its line is bright for a moment.</summary>
         internal void Flash(string id) => ButtonOf(id)?.Flash();
 
+        internal void PointForTests(string id) => OnPointed?.Invoke(id);
         internal TacSimKitButton ButtonOf(string id) => _views.Where(view => view.Slot != null).SelectMany(view => new[] { view.Button, view.Beside }).FirstOrDefault(button => button?.Id == id);
 
         /// <summary>Why this one is off, for the line over the slots. Nothing else says it.</summary>

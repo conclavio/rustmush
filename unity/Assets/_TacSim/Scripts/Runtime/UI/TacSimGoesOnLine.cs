@@ -10,6 +10,8 @@ namespace TacSim.UI
     {
         /// <summary>`Rig 1: Mining metal ore at J45, cycle 1 of 4`.</summary>
         internal string Words = string.Empty;
+        /// <summary>The words stand whole, on as many lines as they need. Without it their end gives way.</summary>
+        internal bool IsWhole;
         /// <summary>`2:00 left`, or nothing.</summary>
         internal string Time = string.Empty;
         /// <summary>Under it, in smaller letters, or null. It is never cut.</summary>
@@ -46,6 +48,7 @@ namespace TacSim.UI
             internal TacSimKitButton Button;
             internal TacSimGoesOnRow Row;
             internal float BarTop;
+            internal bool HasOpenLines;
             internal CanvasGroup Fade;
         }
 
@@ -126,6 +129,12 @@ namespace TacSim.UI
         {
             bool hasSentence = !string.IsNullOrEmpty(row.Sentence);
             float right = _width - Side;
+            if (row.IsWhole && !view.HasOpenLines)
+            {
+                TacSimKitWords.OpenLines(view.Words);
+                view.HasOpenLines = true;
+            }
+            view.Words.horizontalOverflow = row.IsWhole ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
             view.Button.Show(row.Act, row.Act == null ? 0f : view.Button.WidthFor(row.Act));
             if (row.Act != null)
             {
@@ -155,12 +164,14 @@ namespace TacSim.UI
                 left += TacSimKitAlert.Size + AfterSign;
             }
             float room = right - left - (time > 0f ? time + BeforeTime : 0f);
-            view.Words.text = TacSimKitWords.Cut(row.Words, room, words =>
-            {
-                view.Words.text = words;
-                return Mathf.Ceil(view.Words.preferredWidth);
-            });
-            TacSimKitWords.Stand(view.Words.rectTransform, left, top, room, TextLine);
+            int whole = row.IsWhole ? TacSimKitWords.Lines(view.Words, row.Words, room) : 1;
+            if (!row.IsWhole)
+                view.Words.text = TacSimKitWords.Cut(row.Words, room, words =>
+                {
+                    view.Words.text = words;
+                    return Mathf.Ceil(view.Words.preferredWidth);
+                });
+            TacSimKitWords.Stand(view.Words.rectTransform, left, top, room, whole * TextLine);
             TacSimKitWords.Stand(view.Time.rectTransform, right - time, top, time, TextLine);
             TacSimKitWords.Switch(view.Sentence, hasSentence);
             float height = Least;
@@ -170,6 +181,10 @@ namespace TacSim.UI
                 TacSimKitWords.Stand(view.Sentence.rectTransform, Side, SentenceTop, right - Side, lines * SentenceLine);
                 height = WithSentence + (lines - 1) * SentenceLine;
             }
+            height += (whole - 1) * TextLine;
+            // Beside several lines the button and the count stand in the middle.
+            if (row.IsWhole && row.Act != null) view.Button.Root.anchoredPosition = new Vector2(view.Button.Root.anchoredPosition.x, -(height - TacSimKitButton.InRow) / 2f);
+            if (row.IsWhole && !string.IsNullOrEmpty(row.More)) TacSimKitWords.Stand(view.More.rectTransform, view.More.rectTransform.offsetMin.x, (height - TextLine) / 2f, view.More.rectTransform.sizeDelta.x, TextLine);
             bool hasBar = row.Done01 != null;
             TacSimKitWords.Switch(view.Track, hasBar);
             view.BarTop = height - BarFoot - BarHeight;

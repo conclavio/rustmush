@@ -133,18 +133,17 @@ namespace TacSim.UI
                 spaceCardBody);
 
             string arenaCardBody =
-                "<b>[W A S D / Arrows]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
-                "<b>[LMB Unit]</b> Lock   <b>[Shift+LMB / Minimap]</b> Drive Cell\n" +
-                "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F/Shift+F]</b> Hold/Auto   <b>[Tab]</b> Cycle\n" +
-                "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
+                "<b>[W A S D / Arrows]</b> Drive   <b>[X]</b> Stop   <b>[1–3]</b> A Gun   <b>[Space]</b> Main Gun   <b>[G]</b> Volley\n" +
+                "<b>[LMB Unit]</b> Lock   <b>[LMB Place / Shift+LMB / Map]</b> Drive There   <b>[Tab]</b> Next Target\n" +
+                "<b>[F/Shift+F]</b> Hold Fire / Fire by Rule   <b>[L]</b> Lock by Rule   <b>[N]</b> Scan   <b>[M]</b> Jammer\n" +
+                "<b>[Z]</b> Startup   <b>[V/Q]</b> Camera/Optics   <b>[Y/Shift+N]</b> Wilco/Negative   <b>[F5–F8]</b> Macros\n" +
                 "<b>Rig:</b> [1–6] Numbered Acts   [W A S D / LMB] Drive   [G] Claims in the Chart\n" +
-                "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
                 "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit\n" +
                 "[- / =] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(
                 grid.transform,
-                "PLANETARY ROVER, OOC ARENA & REPLAY",
+                "FIGHT ON THE GROUND, RIG & REPLAY",
                 new Vector2(0.505f, 0f), new Vector2(1f, 0.49f),
                 arenaCardBody);
 

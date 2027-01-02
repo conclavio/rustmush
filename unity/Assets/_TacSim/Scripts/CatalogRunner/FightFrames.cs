@@ -29,7 +29,7 @@ namespace TacSim.Tests
         }
 
         /// <summary>A Mk2 by hand, from the tank of the recording: a cannon on the right arm, a laser that warms, a machine gun.</summary>
-        internal static JsonNode Mk2(int heat = 20, bool hasCannon = true, int cannonMs = 0) => Tank.With($@"{{ ""unit_type"": ""tacsim.unit.biped_mk2"", ""heat"": {{ ""heat"": {heat}, ""max"": 60, ""overheated"": false }}, ""weapons"": [{(hasCannon ? Gun("cannon", 22, 24, 95, 0, cannonMs) + "," : "")}{Gun("laser", 1, 1, 80, 20)},{Gun("machine_gun", 540, 600, 60, 0)}] }}");
+        internal static JsonNode Mk2(int heat = 20, bool hasCannon = true, int cannonMs = 0) => Tank.With($@"{{ ""unit_type"": ""tacsim.unit.biped_mk2"", ""heat"": {{ ""heat"": {heat}, ""max"": 60, ""overheated"": false }}, ""weapons"": [{(hasCannon ? Gun("cannon", 22, 24, 95, 0, cannonMs) + "," : "")}{Gun("laser", 500, 500, 80, 20)},{Gun("machine_gun", 540, 600, 60, 0)}] }}");
 
         private static string Gun(string id, int rounds, int most, int percent, int heat, int readyInMs = 0) =>
             $@"{{ ""id"": ""{id}"", ""ready"": {(readyInMs == 0 ? "true" : "false")}, ""ready_in_ms"": {readyInMs}, ""rounds"": {rounds}, ""rounds_max"": {most}, ""range_band"": {{ ""index"": 1, ""of"": 2, ""max_range_cm"": 150000, ""dispersion_mrad"": 3 }}, ""bands_cm"": [150000, 300000], ""percent"": {percent}, ""p_permille"": {percent * 10}, ""heat_per_shot"": {heat}, ""armed"": null }}";

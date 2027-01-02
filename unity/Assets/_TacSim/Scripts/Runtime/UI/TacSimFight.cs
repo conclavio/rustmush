@@ -147,7 +147,20 @@ namespace TacSim.UI
             OnPointed?.Invoke();
         }
 
-        private bool _drawerIsOpen, _bodyIsOpen, _moreIsOpen, _theyHoldFire;
+        private Func<string> _hint;
+        /// <summary>What the pointer is on, such as why a slot is off: it stands over the line of alerts. Null for nothing.</summary>
+        internal Func<string> Hint
+        {
+            get => _hint;
+            set
+            {
+                if (_hint == null && value == null) return;
+                _hint = value;
+                Touch();
+            }
+        }
+
+        private bool _drawerIsOpen, _bodyIsOpen, _moreIsOpen, _placesAreOpen, _theyHoldFire;
         private string _slotPicked, _squadPicked;
         private int _percent = 60;
 
@@ -162,7 +175,27 @@ namespace TacSim.UI
         internal bool DrawerIsOpen { get => _drawerIsOpen; set => Set(ref _drawerIsOpen, value); }
         internal bool BodyIsOpen { get => _bodyIsOpen; set => Set(ref _bodyIsOpen, value); }
         /// <summary>The list of more acts over the strip of the drive.</summary>
-        internal bool MoreIsOpen { get => _moreIsOpen; set => Set(ref _moreIsOpen, value); }
+        internal bool MoreIsOpen
+        {
+            get => _moreIsOpen;
+            set
+            {
+                if (value) PlacesAreOpen = false;
+                Set(ref _moreIsOpen, value);
+            }
+        }
+
+        /// <summary>The list of places in the same place, for a ground that has more than the strip has room for.</summary>
+        internal bool PlacesAreOpen
+        {
+            get => _placesAreOpen;
+            set
+            {
+                if (value) MoreIsOpen = false;
+                Set(ref _placesAreOpen, value);
+            }
+        }
+
         /// <summary>Who of a detachment is ordered, by the number of the slot, or null for all.</summary>
         internal string SlotPicked { get => _slotPicked; set => Set(ref _slotPicked, value); }
         /// <summary>Which squad is ordered, as `red-2`, or null for all.</summary>
@@ -246,6 +279,9 @@ namespace TacSim.UI
             if (shows != IsShown) Turn(shows);
             if (!shows) return;
             Acts.TickInFrame();
+            if (_keysWereTaken != KeysAreTaken) Touch();
+            // The panel lies over the strip with their buttons.
+            if (IsBesidePanel) (MoreIsOpen, PlacesAreOpen) = (false, false);
             if (Acts.WhyNot != null) Clock.Stand(Now);
             else if (Clock.IsStill) Clock.Run();
             float since = Time.unscaledTime - _drawnAt;
@@ -263,7 +299,7 @@ namespace TacSim.UI
             else
             {
                 Acts.Disarm();
-                (_moreIsOpen, _drawerIsOpen) = (false, false);
+                (_moreIsOpen, _placesAreOpen, _drawerIsOpen) = (false, false, false);
                 foreach (var where in _parts.Keys) Switch(where, false);
             }
             _hud.ShowFight();
@@ -277,6 +313,10 @@ namespace TacSim.UI
             _parts[where].SetShown(on);
         }
 
+        /// <summary>A window or a field for words has the keys, so none of the fight does anything. Its buttons still do.</summary>
+        internal bool KeysAreTaken => Arena?.KeyboardSuspended == true;
+        private bool _keysWereTaken;
+
         /// <summary>A side panel stands over the right column and the foot, and has the keys. The fight goes on under it.</summary>
         internal bool IsBesidePanel => _hud.Panels?.Shown != null;
         private (Vector2 Screen, float Log, float Side, bool Panel) SizeNow() => (_hud.HudSize, _hud.LogTop, _hud.SideWidth, IsBesidePanel);
@@ -289,7 +329,7 @@ namespace TacSim.UI
         {
             _isStale = false;
             if (!IsShown) return;
-            (_placed, _drawnAt) = (SizeNow(), Time.unscaledTime);
+            (_placed, _drawnAt, _keysWereTaken) = (SizeNow(), Time.unscaledTime, KeysAreTaken);
             State = TacSimFightState.Of(new TacSimFightState.Input { Frame = Frame, Ground = Ground, Room = Room, Clock = Clock, Guns = _guns, Now = Now, Refused = Notice });
             Contacts = TacSimContacts.Ordered(Frame);
             DrawLeft();
@@ -349,6 +389,8 @@ namespace TacSim.UI
                 room = Mathf.Min(width, to - from);
                 left = Mathf.Clamp(left, from, to - room);
             }
+            // An open list stands at the right end, and the line beside it: so neither lies on the other, and a first press moves no row.
+            else if (MoreIsOpen || PlacesAreOpen) room = width - TacSimFightMenu.Width - Between;
             float line = Mathf.Ceil(CardOf(TacSimFightPlace.Alert).High(room));
             TacSimKitWords.Stand(_alert, left, top - OverDrive - line, room, line);
             if (line > 0f) PutIn(TacSimFightPlace.Alert, new Rect(0f, 0f, room, line));
@@ -367,9 +409,9 @@ namespace TacSim.UI
         {
             // A window lies over it and has the keys.
             if (!IsShown || _hud.HoldsControls) return false;
-            if (MoreIsOpen)
+            if (MoreIsOpen || PlacesAreOpen)
             {
-                MoreIsOpen = false;
+                (MoreIsOpen, PlacesAreOpen) = (false, false);
                 return true;
             }
             foreach (var part in _parts.Where(one => _shown[one.Key]).Select(one => one.Value))
@@ -385,7 +427,7 @@ namespace TacSim.UI
             if (IsShown) Turn(false);
             foreach (var part in _parts.Values) part.Reset();
             LeaveSeat();
-            (_drawerIsOpen, _bodyIsOpen, _moreIsOpen, _theyHoldFire, _percent, PointedAt, Size, _went, Room) = (false, false, false, false, 60, null, null, default, TacSimFightRoom.Unknown);
+            (_drawerIsOpen, _bodyIsOpen, _moreIsOpen, _placesAreOpen, _theyHoldFire, _percent, PointedAt, Size, _went, Room, _hint) = (false, false, false, false, false, 60, null, null, default, TacSimFightRoom.Unknown, null);
             Acts.Forget();
             Refusals.Forget();
             (State, Contacts) = (new TacSimFightState(), Array.Empty<TacSimFightFrame.Contact>());

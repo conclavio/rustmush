@@ -107,9 +107,20 @@ namespace TacSim.World
         /// <summary>What was ordered last from here, or how fast it goes while nobody here has ordered anything.</summary>
         internal static string Drives(TacSimFightFrame frame, TacSimFightMapData ground, int? setKph)
         {
+            if (frame == null) return null;
             if (frame.Goal is { } goal) return $"drives to {PlaceOf(ground, goal)}";
             if (setKph is { } set) return set < 0 ? $"back {-set} kph" : set == 0 ? "stop" : $"set {set} kph";
             return frame.SpeedKph is { } now ? now < 0 ? $"at {-now} kph back" : $"at {now} kph" : null;
+        }
+
+        /// <summary>The same from the longest to the shortest, for a strip that has not always room for the name of a place.</summary>
+        internal static IEnumerable<string> DrivesIn(TacSimFightFrame frame, TacSimFightMapData ground, int? setKph)
+        {
+            yield return Drives(frame, ground, setKph) ?? string.Empty;
+            if (frame?.Goal is not { } goal) yield break;
+            string to = ground?.On(goal)?.Letter ?? Square(goal);
+            yield return $"drives to {to}";
+            yield return $"to {to}";
         }
 
         internal static string NeedsSlots(int needs, int free) => $"needs {needs} free slot{(needs == 1 ? string.Empty : "s")}, {free} {(free == 1 ? "is" : "are")} free";
