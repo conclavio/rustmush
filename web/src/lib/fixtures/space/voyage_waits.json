@@ -1,0 +1,17 @@
+{
+  "about": "What the three clients say while something keeps a ship beside a disabled one. `frame` is the part of `space.cockpit` that decides it, and `after_s` the real seconds since it came. `says` is the sentence on the web and in the terminal, null when there is none. `go_on_s` are the seconds that Unity has on its button, null when it has none. Nobody is told that somebody else is there, nor why a voyage does not go on.",
+  "cases": [
+    {"name": "the first second of a wait", "frame": {"goes_on_in_s": 30, "hold": null}, "after_s": 0, "says": "The voyage goes on in 30 s.", "go_on_s": 30},
+    {"name": "no new frame for twelve seconds", "frame": {"goes_on_in_s": 30, "hold": null}, "after_s": 12.4, "says": "The voyage goes on in 18 s.", "go_on_s": 18},
+    {"name": "the seconds have run out and no frame came", "frame": {"goes_on_in_s": 5, "hold": null}, "after_s": 9, "says": "The voyage goes on in a moment.", "go_on_s": 0},
+    {"name": "an approach that flies", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": true, "left_s": 42}}, "after_s": 0, "says": "The ship approaches. Approach holds the ship here for 42 s more.", "go_on_s": null},
+    {"name": "an approach that the pilot has ended", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": false, "left_s": 42}}, "after_s": 2, "says": "Approach holds the ship here for 40 s more.", "go_on_s": null},
+    {"name": "the sensors lost the disabled ship", "frame": {"goes_on_in_s": null, "hold": {"id": null, "flies": true, "left_s": 8}}, "after_s": 0, "says": "The ship approaches. Approach holds the ship here for 8 s more.", "go_on_s": null},
+    {"name": "the seconds of a hold have run out", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": false, "left_s": 3}}, "after_s": 4, "says": null, "go_on_s": null},
+    {"name": "a hold without an end", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": true, "left_s": null}}, "after_s": 0, "says": "The ship approaches.", "go_on_s": null},
+    {"name": "a disabled ship in the collar", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": false, "left_s": 42}, "clamp": {"hull_id": "#42", "name": "Drifter", "contact_id": "raider.14.1"}}, "after_s": 0, "says": "No tow line yet: the collar lets go in 42 s.", "go_on_s": null},
+    {"name": "an approach while another disabled ship is on the tow line", "frame": {"goes_on_in_s": null, "hold": {"id": "raider.14.1", "flies": false, "left_s": 42}, "clamp": {"hull_id": "#42", "name": "Drifter", "contact_id": "hulk"}, "tow": {"hull_id": "#42", "name": "Drifter", "contact_id": "hulk"}}, "after_s": 0, "says": "Approach holds the ship here for 42 s more.", "go_on_s": null},
+    {"name": "nothing waits", "frame": {"goes_on_in_s": null, "hold": null}, "after_s": 0, "says": null, "go_on_s": null},
+    {"name": "an older server", "frame": {}, "after_s": 0, "says": null, "go_on_s": null}
+  ]
+}

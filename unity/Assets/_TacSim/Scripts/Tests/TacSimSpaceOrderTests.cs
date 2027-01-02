@@ -66,6 +66,72 @@ namespace TacSim.Tests
             { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
             { ""id"": ""raider"", ""label"": ""Raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 9, ""y_km"": 0, ""z_km"": 0 } ] }"));
 
+        /// <summary>The button that ends the wait beside a disabled ship, by the table that the web and the terminal read.</summary>
+        [Test]
+        public void GoOnHasTheSecondsOfTheWaitAndNoOthers()
+        {
+            var coord = Bridge(out var sent);
+            var space = coord.SpaceStage;
+            foreach (var row in Fixture("voyage_waits.json")["cases"].AsArray())
+            {
+                var frame = Fixture("space_cockpit_waiting.json");
+                foreach (string key in new[] { "goes_on_in_s", "hold" }) frame.RemoveKey(key);
+                foreach (var key in row["frame"].AsObject()) frame[key.Key] = key.Value;
+                space.ApplyCockpitFeed(frame);
+                int? left = space.GoesOnInS(space.GoesOnToldAt + row.Float("after_s", 0f));
+                Assert.AreEqual(row["go_on_s"].IsNumber ? row.Int("go_on_s", 0) : (int?)null, left, row.Str("name"));
+                coord.Hud.StepFrame(space.GoesOnToldAt + row.Float("after_s", 0f));
+                Assert.AreEqual(left > 0 ? $"GO ON\n({left} s)" : "GO ON", GoOn(coord).GetComponentInChildren<Text>().text, row.Str("name"));
+            }
+
+            space.ApplyCockpitFeed(Fixture("space_cockpit_waiting.json"));
+            Assert.AreEqual(24, space.GoesOnInS(space.GoesOnToldAt));
+            Assert.IsTrue(space.IsFlownByHand);
+            GoOn(coord).onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+helm/resume" }, sent, "one press");
+            space.ApplyCockpitFeed(Fixture("space_cockpit_approach.json"));
+            Assert.IsTrue(space.ApproachFlies && space.CanCutThrust && !space.IsFlownByHand);
+            space.EndFlight();
+            Assert.IsFalse(space.ApproachFlies);
+        }
+
+        [Test]
+        public void GoOnIsOffInTheCollarAndNotThereWhenNothingWaits()
+        {
+            var coord = Bridge(out var sent);
+            const string why = "Drifter is in the collar. Tow it or let it go first.";
+            JsonNode Frame(string reason)
+            {
+                var frame = JsonNode.Parse(Fight().ToJson());
+                return frame.WithOrders(("+helm/resume", reason));
+            }
+            coord.SpaceStage.ApplyCockpitFeed(Frame(why));
+            Assert.IsTrue(GoOn(coord).gameObject.activeSelf);
+            Assert.IsFalse(GoOn(coord).interactable);
+            Assert.AreEqual(why, GoOn(coord).GetComponent<TacSimOrderButton>().Reason);
+            // An older server has neither the row nor the keys.
+            coord.SpaceStage.ApplyCockpitFeed(Frame(null));
+            Assert.IsFalse(GoOn(coord).gameObject.activeSelf);
+            Assert.IsNull(coord.SpaceStage.GoesOnInS(0f));
+            Assert.IsTrue(coord.SpaceStage.IsFlownByHand);
+            Assert.IsEmpty(sent);
+        }
+
+        [TestCase("+tac/lock")]
+        [TestCase("+helm/thrust")]
+        public void HInAHailSendsNeitherLineWhenOneIsRefused(string order)
+        {
+            var coord = Bridge(out var sent);
+            var frame = Fixture("bridge_keys.json")["frames"]["hailed"]["cockpit"];
+            coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(frame.ToJson()).WithOrders((order, Refusal)));
+            coord.Hud.PressBridgeKey(KeyCode.H);
+            Assert.IsEmpty(sent);
+            Assert.AreEqual(Refusal, coord.Hud.FloatingCallouts.LastShownText);
+        }
+
+        private static Button GoOn(TacSimGameCoordinator coord) =>
+            coord.Hud.GetComponentsInChildren<Button>(true).Single(button => button.name == "SpaceGoOn");
+
         [Test]
         public void CL8e_ALineIsAnsweredByTheRowThatTheOtherClientsAsk()
         {

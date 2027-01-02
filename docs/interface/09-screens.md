@@ -54,7 +54,7 @@ takes all of them to `screens/unity/`, and the next run of the script for anothe
 It shows the bought models when they are imported in that folder, and gray boxes when they are not. The script says which.
 
 **The web needs** `npm ci` in `web/`, the generated files (`npm run wasm`) and Playwright's Chromium
-(`npx playwright install chromium`). The script says which of them is missing. All 133 screens take about four minutes.
+(`npx playwright install chromium`). The script says which of them is missing. All 134 screens take about four minutes.
 
 **Compare runs of one machine only.** Another system has other fonts, and then every picture differs. Chromium does not
 draw each edge alike when it draws a very long pane, so now and then a `-full` picture is marked for a few pixels.

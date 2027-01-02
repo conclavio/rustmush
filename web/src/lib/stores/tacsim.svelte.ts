@@ -71,9 +71,12 @@ import { amount } from "../tacsim/fullHold";
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
+  approachFlies,
   cockpitChanges,
   combatRowEvent,
   decodeSpaceFireFeed,
+  hailingShip,
+  voyageWaitWords,
   emptySpaceFireSnapshot,
   readCombatRows,
   type SpaceCombatEvent,
@@ -200,6 +203,8 @@ export class TacsimPortStore {
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
   /** The last `space.cockpit` frame. */
   #cockpit = $state.raw<unknown>(null);
+  /** When that frame came. */
+  #cockpitAtMs = 0;
   /** Wave AA: The last events of the space log: the combat rows of the frame, and what changed in it. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: The count of all combat rows, also of those that left the 24-event ring. */
@@ -217,10 +222,25 @@ export class TacsimPortStore {
   get spaceLockGuided(): boolean {
     return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
   }
+  /** Whether an approach flies the ship. `+helm/thrust 0` ends that, as it ends the guidance. */
+  get spaceApproachFlies(): boolean {
+    return approachFlies(this.#cockpit);
+  }
+  /** What keeps the ship beside a disabled one, at the time `nowMs`, or null. */
+  spaceWaitWords(nowMs: number): string | null {
+    return voyageWaitWords(this.#cockpit, nowMs - this.#cockpitAtMs);
+  }
+  /** The ship that hails, by its id among the contacts, or null. */
+  get spaceHailedBy(): string | null {
+    return hailingShip(this.#cockpit);
+  }
   /** Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers her for them. */
   get spaceFlownByHand(): boolean {
     return (
-      ["bubble", "free_flight"].includes(this.spaceFlightMode ?? "") && !this.spaceAutopilotDest && !this.spaceLockGuided
+      ["bubble", "free_flight"].includes(this.spaceFlightMode ?? "") &&
+      !this.spaceAutopilotDest &&
+      !this.spaceLockGuided &&
+      !this.spaceApproachFlies
     );
   }
   /** The derelict on the tow line, as `#42`. */
@@ -786,6 +806,7 @@ export class TacsimPortStore {
       this.#pushSpaceCombatEvent({ ...change, seq: ++this.#spaceCombatSeq });
     }
     this.#cockpit = data;
+    this.#cockpitAtMs = Date.now();
     this.#takeCombatRows(data);
     // Every frame is whole, so what it does not say has ended.
     const frame = asObj(data);

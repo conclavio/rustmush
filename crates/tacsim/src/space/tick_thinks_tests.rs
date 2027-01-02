@@ -39,6 +39,7 @@ fn carrier_entry(hull: ObjId, party: PartyId) -> BubbleCarrierEntry {
         apart_since_wall_s: None,
         broken_off: false,
         guidance: FreeFlightGuidanceMode::Manual,
+        wreck: crate::space::wreck_wait::WreckStay::default(),
     }
 }
 

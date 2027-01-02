@@ -57,9 +57,12 @@
   "delta_v_mps": 662576,
   "disabled": false,
   "emcon": "STD",
+  "goes_on_in_s": null,
   "heat_permille": 0,
+  "hold": null,
   "hull_pct": 100,
   "hull_status": "operational",
+  "interdictor": null,
   "matched_rock": null,
   "mining": {
     "active_drones": 0,
@@ -134,8 +137,11 @@
   "patches": [],
   "pdc_mode": "AUTO",
   "picket": {
+    "by": null,
     "hailed": false,
-    "pending": null
+    "pending": null,
+    "run_past_m": 35000,
+    "under_mps": 10
   },
   "pitch_deg": -13,
   "prograde_bearing_deg": 321.0,

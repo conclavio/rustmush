@@ -721,8 +721,12 @@ pub(crate) fn refuse_while_ruling(w: &mush_core::World, hull: ObjId) -> Result<(
 /// neither cleared nor run. `pending` names the order of hers that customs has yet to record,
 /// `submit` or `run`, or is null. No time goes with it: a ruling waits on the store and has no
 /// deadline. A disabled hull is held by nobody, as in the picket's own rules.
+///
+/// `by` is the corvette that hails, by its id among the frame's `contacts`, or null when her
+/// sensors do not hold it. `under_mps` is the speed against it under which customs inspects, and
+/// past `run_past_m` from it she has run.
 #[must_use]
-pub(crate) fn picket_feed(w: &mush_core::World, hull: ObjId) -> Value {
+pub(crate) fn picket_feed(w: &mush_core::World, hull: ObjId, contacts: &[Value]) -> Value {
     let book = w.module_state::<SpaceBubbleBook>();
     let hailed = book
         .and_then(|book| book.active_for_hull(hull))
@@ -747,7 +751,17 @@ pub(crate) fn picket_feed(w: &mush_core::World, hull: ObjId) -> Value {
             CustomsFinding::Ran => "run",
             _ => "submit",
         });
-    json!({ "hailed": hailed, "pending": pending })
+    let by = book
+        .filter(|_| hailed)
+        .and_then(|book| book.active_for_hull(hull)?.picket.as_ref())
+        .and_then(|picket| super::wreck_wait::among_contacts(contacts, &picket.corvette_ship_id));
+    json!({
+        "hailed": hailed,
+        "pending": pending,
+        "by": by,
+        "under_mps": super::picket::HEAVE_TO_REL_VEL_MMPS / 1_000,
+        "run_past_m": super::picket::PICKET_RUN_BOUNDARY_M,
+    })
 }
 
 /// **File a ruling on `hull` and submit it as the acting officer**: the whole durable effect
