@@ -1291,6 +1291,7 @@ namespace TacSim.UI
 
         private void Update()
         {
+            if (Overlays != null) Overlays.CountGoOn(Time.unscaledTime);
             if (_composingActive && Time.unscaledTime >= _composingIdleAt)
             {
                 SetComposingState(false);

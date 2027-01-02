@@ -13,6 +13,7 @@ namespace TacSim.Tests
         private static ScreenPicture[] HelmPictures() => new[]
         {
             new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take helm")) },
+            new ScreenPicture { Id = "space-waiting", Room = "underWay", Before = WaitsInSpace, At = "ShipHelmSeated", Words = "GO ON", Go = Ways(Press("Take helm")) },
             new ScreenPicture
             {
                 Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
@@ -31,6 +32,22 @@ namespace TacSim.Tests
         private static void InSpace(ScreenStage stage)
         {
             foreach (string name in new[] { "cockpit", "holotank" }) stage.Server.Frames[$"space.{name}"] = ScreenStage.Fixture($"space/space_{name}.json");
+        }
+
+        /// <summary>The voyage waits beside a ship that is out of the fight.</summary>
+        private static void WaitsInSpace(ScreenStage stage)
+        {
+            var holotank = ScreenStage.Fixture("space/space_holotank.json");
+            holotank["torpedoes"] = JsonNode.NewArray();
+            foreach (var contact in holotank["contacts"].AsArray().Where(contact => !contact.Bool("you", false)))
+            {
+                contact["id"] = JsonNode.FromString("raider.14.1");
+                contact["kind"] = JsonNode.FromString("derelict");
+                contact["label"] = JsonNode.FromString("Belt Raider");
+                contact["locked"] = JsonNode.FromBool(false);
+            }
+            stage.Server.Frames["space.holotank"] = holotank;
+            stage.Server.Frames["space.cockpit"] = ScreenStage.Fixture("space/space_cockpit_waiting.json");
         }
 
         // ---- The quiet helm ------------------------------------------------------------------------------------------

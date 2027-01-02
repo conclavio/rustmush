@@ -2786,6 +2786,10 @@ then the same as with nobody there, and after the last second the encounter stay
 the voyage while `goes_on_in_s` is null, and never that somebody is there or that an approach waits. A key that is
 missing is an older server, and null is an answer. Between two frames a client may count the seconds down itself.
 
+`voyage_waits.json` beside those samples holds the sentences of our clients, and `bridge_keys.json` what `hold.flies`
+and a hail change for the keys W, S and H. `H` without a lock sends `+tac/lock` with the id of the ship that hails, and
+then `+helm/guidance match`. `can_match` in that frame is no answer to the second line, since the frame has no lock yet.
+
 The samples are `space_cockpit_waiting.json`, `space_cockpit_approach.json` and `space_cockpit_customs.json` in
 `web/src/lib/fixtures/space/`.
 

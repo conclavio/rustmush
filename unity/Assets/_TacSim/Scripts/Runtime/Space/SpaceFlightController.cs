@@ -324,14 +324,25 @@ namespace TacSim.Space
         }
         /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
-        /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
-        /// while she coasts.</summary>
-        public bool CanCutThrust => ThrottlePermille > 0f
+        /// <summary>Whether an approach flies the ship now. An order of thrust ends that, `+helm/thrust 0` too.</summary>
+        public bool ApproachFlies { get; private set; }
+        /// <summary>The ship that hails, customs or an interdictor, by its id among the contacts. Empty when none does,
+        /// and when the sensors do not hold it.</summary>
+        public string HailedBy { get; private set; } = string.Empty;
+        private int? _goesOnToldS;
+        internal float GoesOnToldAt { get; private set; }
+        /// <summary>The seconds at the time <paramref name="now"/> (<see cref="Time.unscaledTime"/>) until the voyage goes on
+        /// after an encounter. Null when nothing waits, while an approach or a collar holds the ship, and with an older server.</summary>
+        public int? GoesOnInS(float now) =>
+            _goesOnToldS is int told ? Math.Max(0, told - Mathf.FloorToInt(Mathf.Max(0f, now - GoesOnToldAt))) : (int?)null;
+        /// <summary>Whether `+helm/thrust 0` ends anything: a burn, an approach, or an order that steers her against her
+        /// lock, also while she coasts.</summary>
+        public bool CanCutThrust => ThrottlePermille > 0f || ApproachFlies
             || IsSteeredAgainstLock;
         private bool IsSteeredAgainstLock => FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match");
         /// <summary>Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers her for them.</summary>
         public bool IsFlownByHand => (FlightMode == "bubble" || FlightMode == "free_flight")
-            && AutopilotDestination.Length == 0 && !IsSteeredAgainstLock;
+            && AutopilotDestination.Length == 0 && !IsSteeredAgainstLock && !ApproachFlies;
         /// <summary>The place the ship flies to by itself.</summary>
         public string AutopilotDestination { get; private set; } = string.Empty;
         /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
@@ -3997,8 +4008,10 @@ namespace TacSim.Space
             FlightMode = "docked";
             GuidanceMode = string.Empty;
             AutopilotDestination = string.Empty;
-            ClampedContactId = ClampedName = _clampedHullId = string.Empty;
+            ClampedContactId = ClampedName = _clampedHullId = HailedBy = string.Empty;
             ClampedAt = null;
+            _goesOnToldS = null;
+            ApproachFlies = false;
         }
 
         /// <summary>Every frame is whole, so what it does not say has ended.</summary>
@@ -4022,6 +4035,12 @@ namespace TacSim.Space
                 var hull = cockpit?[key];
                 return hull != null && hull.IsObject ? hull.Str(word, string.Empty) : string.Empty;
             }
+            _goesOnToldS = cockpit != null && cockpit["goes_on_in_s"].IsNumber ? cockpit.Int("goes_on_in_s", 0) : (int?)null;
+            GoesOnToldAt = Time.unscaledTime;
+            ApproachFlies = cockpit != null && cockpit["hold"].IsObject && cockpit["hold"].Bool("flies", false);
+            HailedBy = cockpit != null && cockpit["picket"].IsObject && cockpit["picket"].Bool("hailed", false) ? HullWord("picket", "by")
+                : HullWord("interdictor", "state") == "hails" ? HullWord("interdictor", "id")
+                : string.Empty;
             ActiveTowTargetId = HullWord("tow", "hull_id");
             TowedContactId = HullWord("tow", "contact_id");
             ClampedContactId = HullWord("clamp", "contact_id");

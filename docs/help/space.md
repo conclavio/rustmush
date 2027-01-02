@@ -72,7 +72,7 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 - `+helm/approach <rock|derelict>` executes a braking approach toward asteroid pocket `A`, `B`, or `C`, or toward a disabled derelict in the current bubble. It is refused, and burns nothing, for the rock you are already matched to, unless you stand within 250 m of it: then it takes you back out to 600 m.
 - **After a won encounter** the voyage waits 30 real seconds (12 minutes of the game) when your sensors hold a disabled ship, whoever disabled it, so that you can choose what to do about it. Each ship waits on its own, also while nobody is at the controls, and a restart of the server takes nothing off the wait. Where no disabled ship is in sight the voyage goes on at once. A new fight ends the wait, and there is another one after it. So does a docking, and when it ends without a clamp the wait begins anew.
 - `+helm/approach derelict` flies to your lock when that is a disabled ship, else to the nearest one in sight; `+helm/dock derelict` means the same ship. Name another by its id, its number or its callsign. The order holds the voyage for 60 real seconds, and each press counts them anew. Each press also spends 12 m/s of reaction mass, out of your return reserve too, and the way there takes more. An order of thrust ends the flight, `+helm/thrust 0` too; what is left of the 60 seconds runs on.
-- `+helm/resume` goes on with the voyage now: it ends the wait, and an approach with its 60 seconds. It is refused while a docking session is open and while a disabled ship is in the collar with no tow line on it. A tow line ends the wait as well.
+- `+helm/resume` goes on with the voyage now: it ends the wait, and an approach with its 60 seconds. It is refused while a docking session is open and while a disabled ship is in the collar with no tow line on it. A tow line ends the wait as well. The cockpit of each client counts the seconds down. The web and the 3D client have a button for the order, `Go on`, and the full-screen TUI has it in its palette.
 - `+helm/match <rock>` locks an RCS velocity match (`|Δv| < 5 m/s` within `2,000 m`) with rock `A`, `B`, or `C`.
 - From a berth, `+ship/undock` sails for a cluster or an outer body as it does for a port; `+helm/autopilot` is for a ship already in flight. If the tank cannot cover the burn at full thrust, she is planned at a quarter of her thrust (250 permille), and for an outer body, or from a berth, at 180 permille if that still does not fit: a longer passage that takes more provisions. `+ship/plan` does not plan these passages and nothing is held back for the way home, so carry the reaction mass and the provisions for both ways.
 - `+helm/submit` heaves to and submits the hull's cargo manifest to a customs picket inspection; `+helm/run` refuses inspection and runs the picket.
@@ -182,15 +182,18 @@ U                leave the corridor for free flight
 O                point the ship along her course
 B                point the ship against her course
 J                point the ship at your lock
-H                match speed with the rock, or with your lock in an encounter
+H                match speed with the rock, or in an encounter with your lock or the ship that hails
 Y                approach the rock or a locked derelict, or intercept your lock
 Tab              lock the next contact
 Shift+Tab        lock the previous contact
 ```
 
 `W` and `S` go through four steps: 0, 350, 700 and 1000 permille. `W` burns ahead, and `S` eases off the burn she makes, whichever way it goes. They give nothing while she flies by
-herself, on a passage, under autopilot or while guidance steers her against your lock, and nothing beside a rock,
+herself, on a passage, under autopilot, on an approach or while guidance steers her against your lock, and nothing beside a rock,
 where `H` and `Y` move her.
+
+While customs or an interdictor hails and you have no lock, `H` locks the ship that hails and then matches speed with
+it: two orders, and neither goes out when one is refused. With another lock, `H` stays with that one.
 
 When the ship is matched to the rock already, `H` and `Y` say so and send nothing. Nearer than 250 m to
 that rock she cannot launch drones, so there `Y` does send the approach: it takes her back out to 600 m.

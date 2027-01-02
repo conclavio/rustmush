@@ -317,6 +317,7 @@ pub fn draw_space_panel(
         area,
         super::pixel::PictureKind::SpaceCockpit,
         space,
+        0,
         None,
         None,
         None,
@@ -328,6 +329,7 @@ pub fn draw_space_panel(
 /// Waves Z–LR full context-aware Space Bridge / Holotank / 6-DOF Docking bottom panel:
 /// - Top 1-row tactical alert / torpedo threat / docking gate / mining collar strip
 /// - The bridge in a row of its own: the player's station, the tow, and what the ship is doing
+/// - What keeps the ship beside a disabled one, while something does, `space_age_s` after the frame
 /// - Left column: Mounts & Vitals (or 6-DOF Docking 5-Gate + Angular Rate + Coaching telemetry)
 /// - Middle column: Orbital Contacts (range, closing speed, altitude delta, burn G, tags) + Engagement Log
 /// - Right column: Comms (the scrollback)
@@ -337,6 +339,7 @@ pub fn draw_space_panel_full(
     area: Rect,
     kind: super::pixel::PictureKind,
     space: Option<&Value>,
+    space_age_s: u64,
     holotank: Option<&Value>,
     docking_session: Option<&mush_pixel::docking::DockingClientSession>,
     docking_feed: Option<&Value>,
@@ -485,6 +488,27 @@ pub fn draw_space_panel_full(
         let [row, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
         let gray = Style::default().fg(Color::Gray);
         frame.render_widget(Paragraph::new(Span::styled(bridge, gray)), row);
+        rest
+    } else {
+        area
+    };
+
+    let wait = space.and_then(|space| {
+        let words = st::voyage_wait_words(space, space_age_s)?;
+        let open = super::space_orders::order_refusal(Some(space), "+helm/resume").is_none();
+        Some(
+            words
+                + if open {
+                    " +helm/resume goes on now."
+                } else {
+                    ""
+                },
+        )
+    });
+    let area = if let Some(wait) = wait.filter(|_| area.height >= 4) {
+        let [row, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        frame.render_widget(Paragraph::new(Span::styled(wait, bold)), row);
         rest
     } else {
         area
@@ -1802,6 +1826,62 @@ mod tests {
         assert!(row.contains("Seat:none  In a bubble"), "{row}");
     }
 
+    /// The wait beside a disabled ship, at the narrowest width, on the server's own frames.
+    #[test]
+    fn the_space_panel_says_what_keeps_the_ship() {
+        use crate::tui::space_orders::testing::{space_sample, with_orders, without_orders};
+        let rows = |space: &Value, age_s: u64| {
+            let backend = ratatui::backend::TestBackend::new(120, 14);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            let kind = crate::tui::pixel::PictureKind::SpaceCockpit;
+            term.draw(|f| {
+                let area = f.area();
+                draw_space_panel_full(
+                    f,
+                    area,
+                    kind,
+                    Some(space),
+                    age_s,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &|_| {},
+                );
+            })
+            .expect("draw");
+            let buf = term.backend().buffer().clone();
+            let row = |y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>();
+            (0..14)
+                .map(|y| row(y).trim_end().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let waiting = space_sample("space_cockpit_waiting.json");
+        let line = "The voyage goes on in 24 s. +helm/resume goes on now.";
+        assert_eq!(rows(&waiting, 0)[2], line);
+        let line = "The voyage goes on in 12 s. +helm/resume goes on now.";
+        assert_eq!(rows(&waiting, 12)[2], line);
+        let approach = space_sample("space_cockpit_approach.json");
+        let row = &rows(&approach, 0)[2];
+        assert!(
+            row.starts_with("The ship approaches. Approach holds the ship here for ")
+                && row.ends_with(" s more. +helm/resume goes on now."),
+            "{row}"
+        );
+        // The order is off for a gunner, and an older server has neither the keys nor the row.
+        let gunner = with_orders(waiting.clone(), &[("+helm/resume", "Not your station.")]);
+        assert_eq!(rows(&gunner, 0)[2], "The voyage goes on in 24 s.");
+        let mut older = without_orders(waiting, &["+helm/resume"]);
+        for key in ["goes_on_in_s", "hold", "interdictor"] {
+            older.as_object_mut().expect("a frame").remove(key);
+        }
+        let text = rows(&older, 0).join("\n");
+        assert!(
+            !text.contains("voyage") && !text.contains("resume"),
+            "{text}"
+        );
+    }
+
     /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and
     /// shows mining bloom apart from her heat.
     #[test]
@@ -1917,6 +1997,7 @@ mod tests {
                 f.area(),
                 crate::tui::pixel::PictureKind::SpaceCockpit,
                 Some(&space),
+                0,
                 Some(&holo),
                 None,
                 None,

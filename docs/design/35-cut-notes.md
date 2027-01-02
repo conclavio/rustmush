@@ -1553,6 +1553,9 @@ The code is `crates/tacsim/src/space/wreck_wait.rs`. What was decided while buil
    Nothing says that an approach is paused, for what pauses it can be a ship in the dark.
 8. A bubble steps each second while a ship waits or is held, so the helm answers as in a fight, and
    `@tacsim/time skip` is refused under a player's ship that waits or is held.
+9. **The clients** count the seconds down between two frames and draw `Go on` from its row. They read `hold.flies` as
+   they read a guidance mode: W and S give nothing, and X ends it. `H` in a hail without a lock takes the ship that
+   hails as the lock and then matches speed; another lock stays. The sentences are in `voyage_waits.json`.
 
 **Left as found.** An approach stands still while an operational hostile is in the bubble, seen or not, and
 `+helm/dock` is refused then with the words that the bubble is not secure (`SF.R25`). Both can tell a careful crew
