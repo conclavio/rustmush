@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
 using TacSim.UI;
-using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -12,8 +11,6 @@ namespace TacSim.Tests
     internal static partial class ScreenPictures
     {
         private const string JobsFeed = "port.jobs";
-
-        private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "TradeTab_Jobs");
 
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] JobsPictures() => new[]
@@ -61,13 +58,6 @@ namespace TacSim.Tests
                 MoreWork(stage);
                 WithoutAQuest(stage);
             }, OneAct("job:haul:31:withdraw")),
-            Jobs("trade-jobs-crew", "Rook Adeyemi", Take("port.jobs", "port_jobs_crew.json", "crew_for_hire", "crew")),
-            Jobs("trade-jobs-passengers", "Leila Mensah"),
-            Jobs("trade-jobs-salvage", "[SALVAGE CLAIMS", stage =>
-            {
-                stage.Take("port.operations", "port_operations_salvage.json", "salvage");
-                stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
-            }),
         };
 
         private const string TacSimJobsCallWords = "Show the surveys";
@@ -78,14 +68,7 @@ namespace TacSim.Tests
 
         private static ScreenPicture OfJobs(string id, TacSimJobsSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
         {
-            Id = id, At = "trade Jobs", Words = words, Before = before, Go = new Action<ScreenStage>[]
-            {
-                stage =>
-                {
-                    JobsStandIn.Fill(stage.Hud.Jobs);
-                    stage.Hud.OpenJobs(section);
-                },
-            }.Concat(then).ToArray(),
+            Id = id, At = "trade Jobs", Words = words, Before = before, Go = new Action<ScreenStage>[] { stage => stage.Hud.OpenJobs(section) }.Concat(then).ToArray(),
         };
 
         private static List<JsonNode> Rows(ScreenStage stage, string list) => stage.Server.Frames[JobsFeed][list]["rows"].AsArray();
@@ -165,26 +148,6 @@ namespace TacSim.Tests
             work["rows"].Add(ready);
             work["rows"].Add(posted);
             work["total"] = JsonNode.FromLong(6);
-        }
-
-        /// <summary>Until the other four sections have their pages the tab does not stand, so the pictures of these two fill them. Goes with the last page.</summary>
-        private sealed class JobsStandIn : ITacSimDeskPage
-        {
-            internal static void Fill(TacSimDeskTab tab)
-            {
-                foreach (string section in Enum.GetNames(typeof(TacSimJobsSection)))
-                    if (tab.Host.PageOf(section) == null) tab.Put(section, new JobsStandIn());
-            }
-
-            public string Title => string.Empty;
-            public string Line => null;
-            public string Words => string.Empty;
-            public void Draw(Vector2 size) { }
-            public void SetShown(bool on) { }
-            public void Follow() { }
-            public bool Leaves() => false;
-            public void Ask() { }
-            public void Reset() { }
         }
     }
 }

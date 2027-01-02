@@ -13,13 +13,12 @@ namespace TacSim.Tests
     {
         internal const string Feed = "port.jobs";
 
-        /// <summary>Opens a section of the tab, and forgets what went out until then. Sections without a page have a stand-in.</summary>
+        /// <summary>Opens a section of the tab, and forgets what went out until then.</summary>
         internal static void With(TacSimJobsSection section, Action<ScreenStage> check, Action<ScreenStage> before = null)
         {
             using var stage = new ScreenStage(new ScreenPicture { Id = "jobs", Before = before });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            Fill(stage);
             stage.Hud.OpenJobs(section);
             stage.Pass(ScreenStage.SettleMs);
             stage.Server.Commands.Clear();
@@ -27,8 +26,6 @@ namespace TacSim.Tests
             ScreenStage.AMoment();
             check(stage);
         }
-
-        internal static void Fill(ScreenStage stage) => DeskStandIn.Fill(stage.Hud.Jobs, Enum.GetNames(typeof(TacSimJobsSection)).Where(one => stage.Hud.Jobs.Host.PageOf(one) == null).ToList());
 
         internal static JsonNode Frame(ScreenStage stage) => stage.Server.Frames[Feed];
         internal static void Rows(ScreenStage stage, string section, params JsonNode[] rows)

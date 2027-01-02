@@ -42,43 +42,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheLinesOfTheGame_StandInTheTabThatWasOpen_AndSpeechStandsInNone()
-        {
-            var rootGo = new GameObject("TestDoc48TabLines");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.ShowLoginOverlay(false);
-                hud.BindTradeState(new TacSimTradeAndShipState());
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += emitted.Add;
-
-                hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Prices, autoQuery: true);
-                CollectionAssert.IsEmpty(emitted, "the tab of the prices asks its feeds and sends no command");
-                hud.AppendModalResponseLine("Structural Alloys: a line of the game.");
-
-                // Jobs tab has its own separate echo buffer — switching tabs must NOT show its text in Jobs (`U-M14`).
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
-                CollectionAssert.IsEmpty(emitted, "the Jobs tab asks its feeds too");
-                hud.AppendModalResponseLine("<color=#BBD8EE>Job #9: Haul 10t metals to stickney</color>");
-                var jobsOut = typeof(TacSimEconomyPanels).GetField("_jobsOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
-                StringAssert.Contains("Job #9", jobsOut.text);
-                StringAssert.DoesNotContain("Structural Alloys", jobsOut.text);
-
-                // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
-                StringAssert.DoesNotContain("Margit", jobsOut.text);
-            }
-            finally
-            {
-                Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void ArenaCockpitOverlays_EmitValidVerbs_AvoidCommsOverlap_AndEscapeRichText()
         {
             var rootGo = new GameObject("TestArenaOverlays");
@@ -1974,7 +1937,6 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
-
 
         [Test]
         public void WaveNM_HaulPostReadinessLockerGuardQuickFixAndBondEconomics()

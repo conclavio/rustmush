@@ -311,7 +311,6 @@ namespace TacSim.Tests
             using var stage = new ScreenStage(new ScreenPicture { Id = "jobs" });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            Fill(stage);
             stage.Hud.OpenJobs(TacSimJobsSection.Board);
             StringAssert.Contains("Loading...", Page(stage));
             void Alone() => Assert.IsFalse(Seen(stage, TacSimJobsBoardView.BoxName) || Seen(stage, TacSimJobsBoardView.PillsName) || Seen(stage, TacSimJobsBoardView.OnlyMineName));

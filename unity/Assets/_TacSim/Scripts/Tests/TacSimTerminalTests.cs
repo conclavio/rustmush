@@ -168,12 +168,13 @@ namespace TacSim.Tests
                     stage.PressNamed(TacSimTerminal.TabName + tab);
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
-                    var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
-                    Assert.AreEqual(6, bodies.Count);
+                    var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName).Cast<RectTransform>().ToList();
+                    // The older one of the jobs lies there still, and is never open.
+                    Assert.AreEqual(7, bodies.Count);
                     var open = bodies.Single(body => body.gameObject.activeSelf);
-                    Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : $"{tab}TabBody", open.name);
+                    Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : tab == TradeTerminalTab.Jobs ? TacSimHudController.JobsBodyName : $"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));
-                    Assert.AreEqual(tab != TradeTerminalTab.Jobs && tab != TradeTerminalTab.Sailing, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
+                    Assert.AreEqual(tab != TradeTerminalTab.Sailing, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
                 }
         });
 

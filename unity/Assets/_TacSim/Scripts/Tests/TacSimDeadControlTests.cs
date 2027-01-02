@@ -62,32 +62,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AFixedButton_ClearsTheTabForItsPreview()
-        {
-            var root = new GameObject("FixedRoot");
-            try
-            {
-                var sent = new List<string>();
-                var coord = OpenTrade(root, TradeTerminalTab.Jobs, sent);
-                var hud = coord.Hud.gameObject;
-                coord.Hud.AppendModalResponseLine("The Salt Moth docks at Ceres.");
-                coord.Hud.EconomyPanels.SetEscortModeForTests("haul", haulJobId: "7");
-                Click(hud, "Post Escort");
-                const string terms = "Post an escort of haul #7 for 250.00cr.";
-                coord.Hud.AppendModalResponseLine(terms);
-                string box = Part(hud, "JobsViewport").GetComponentInChildren<Text>().text;
-                StringAssert.DoesNotContain("Salt Moth", box);
-                StringAssert.Contains(terms, box);
-                Click(hud, "CONFIRM ESCRT");
-                CollectionAssert.AreEqual(new[] { "+escort/post haul=#7 fee=250", "+escort/post haul=#7 fee=250 go" }, sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void TypedWordsStayInTheirBoxes_AndTheConfirmSendsThem()
         {
             var root = new GameObject("TypedRoot");

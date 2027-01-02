@@ -12,11 +12,10 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// History, Jobs and Sailing in the window of the trade terminal: their lists have the height, the box for the server's words has
-    /// what the words need, and no row moves under the mouse for it. And the help page, which stands in place of the open tab.
+    /// The tabs in the window of the trade terminal: the plan has the height, Esc leaves a field first, and the help page stands in place of the open tab.
     /// </summary>
     [TestFixture]
-    internal sealed partial class TacSimTerminalTabsTests
+    internal sealed class TacSimTerminalTabsTests
     {
         private static readonly Vector2 Board = new Vector2(1600f, 900f), Wide = new Vector2(2133f, 900f), Large = new Vector2(1920f, 1080f);
 
@@ -46,53 +45,9 @@ namespace TacSim.Tests
         private static void Later(float seconds) =>
             typeof(UnityEngine.Time).GetProperty(nameof(UnityEngine.Time.frameCount)).GetSetMethod(true).Invoke(null, new object[] { UnityEngine.Time.frameCount + Mathf.RoundToInt(seconds * 60f) });
 
-        private static GameObject Body(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => one.name.EndsWith("TabBody") && one.gameObject.activeSelf).gameObject;
-
-        private static bool Seen(RectTransform part) => part.gameObject.activeSelf && !(part.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f);
-
-        /// <summary>From where to where a part of the body stands, down from its upper end.</summary>
-        private static (float Top, float Foot) Place(ScreenStage stage, RectTransform part)
-        {
-            float high = stage.Hud.Terminal.BodyHeight;
-            return ((1f - part.anchorMax.y) * high - part.offsetMax.y, (1f - part.anchorMin.y) * high - part.offsetMin.y);
-        }
-
-        private static (float Top, float Foot) Place(ScreenStage stage, string name) => Place(stage, (RectTransform)Body(stage).transform.Find(name));
-
-        private static float High(ScreenStage stage, string name)
-        {
-            var (top, foot) = Place(stage, name);
-            return foot - top;
-        }
-
-        private static void Answers(ScreenStage stage, int lines)
-        {
-            for (int i = 0; i < lines; i++) stage.Game.SimulateServerSystemLineForTests($"Line {i} of the answer.");
-        }
-
-        [Test]
-        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-jobs-passengers", stage =>
-        {
-            stage.Press("Post Escort");
-            Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
-            float before = High(stage, "JobsViewport");
-            Answers(stage, 30);
-            Assert.AreEqual(before, High(stage, "JobsViewport"), "the button can be in the last row");
-            stage.Hud.EconomyPanels.DisarmConfirm();
-            Answers(stage, 1);
-            Assert.AreEqual(132f, High(stage, "JobsViewport"));
-        });
-
-        [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-jobs-passengers", stage =>
-        {
-            // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
-            stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
-            float narrow = High(stage, "JobsViewport");
-            Assert.AreEqual(5 * 13f * TacSimFonts.BuiltInLine + 8f, narrow, 0.01f);
-            Frame(stage, Wide);
-            Assert.AreEqual(4 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "JobsViewport"), 0.01f);
-        });
+        private static GameObject Body(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => IsBody(one) && one.gameObject.activeSelf).gameObject;
+        /// <summary>Of the jobs the older body lies there too, without a use.</summary>
+        private static bool IsBody(Transform one) => one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName;
 
         [TestCase("sailing-plan")]
         [TestCase("sailing-plan-held")]
@@ -116,7 +71,7 @@ namespace TacSim.Tests
         private static GameObject Page(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Find(TacSimTerminalHelp.Name).gameObject;
         private static string Reads(ScreenStage stage) => string.Join("\n", Page(stage).GetComponentsInChildren<Text>().Select(text => text.text).Where(text => text.Length > 0));
         private static string[] Bodies(ScreenStage stage) =>
-            stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody") && one.gameObject.activeSelf).Select(one => one.name).ToArray();
+            stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => IsBody(one) && one.gameObject.activeSelf).Select(one => one.name).ToArray();
 
         private static void Answer(ScreenStage stage, string title = "Trading", string page = "One.\n## Two\nThree.")
         {
@@ -366,8 +321,7 @@ namespace TacSim.Tests
 
         [TestCase("trade-exchange", 1)]
         [TestCase("offer-bid", 7)]
-        [TestCase("trade-jobs-passengers", 6)]
-        [TestCase("trade-jobs-salvage", 9)]
+        [TestCase("post-haul", 3)]
         [TestCase("trade-operations", 3)]
         [TestCase("sailing-plan", 3)]
         [TestCase("sailing-draft", 4)]

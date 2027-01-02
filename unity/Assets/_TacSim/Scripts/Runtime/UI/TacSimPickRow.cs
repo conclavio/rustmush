@@ -50,6 +50,8 @@ namespace TacSim.UI
         /// <summary>What is picked and can still be picked, or null.</summary>
         internal TacSimKitPick Picked => Id == null ? null : _groups.SelectMany(group => group.Rows).FirstOrDefault(pick => pick.Id == Id && pick.WhyOff == null);
         internal string Typed => _words.Trim();
+        /// <summary>The label of the field for what is typed.</summary>
+        internal string TypedLabel { get; set; } = "Number";
         internal bool IsTyped => Picked?.Id == TacSimAccountPicks.ByNumber;
         internal TacSimKitPicker Picker => _picker;
         internal TacSimKitField Field => _typed;
@@ -61,6 +63,9 @@ namespace TacSim.UI
             (Id, _words) = (id, string.Empty);
             _changed();
         }
+
+        /// <summary>What stands there from the start, such as the player themselves. It is no change of the player, and nobody is told.</summary>
+        internal void PickAtOnce(string id) => (Id, _words) = (id, string.Empty);
 
         internal void Forget()
         {
@@ -109,7 +114,7 @@ namespace TacSim.UI
                     _changed();
                 },
             }, wide);
-            return high + _typedRow.LayOut("Number", _typed.Root, wide, null, x, y + high, width) + Between;
+            return high + _typedRow.LayOut(TypedLabel, _typed.Root, wide, null, x, y + high, width) + Between;
         }
 
         /// <summary>After the card was put in its place: an open list goes with its box, and has what the last answer brought.</summary>

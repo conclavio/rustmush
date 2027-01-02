@@ -200,12 +200,11 @@ namespace TacSim.UI
             string asOrg = null,
             string intoOrg = null)
         {
-            int q = Math.Max(1, qty);
-            string g = string.IsNullOrWhiteSpace(goodCode) ? "volatiles" : goodCode.Trim();
-            string p = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
-            int f = Math.Max(1, feeCredits);
+            // What nobody picked is never filled in: it would spend on goods or on a way that the player has not seen.
+            if (qty <= 0 || feeCredits <= 0 || string.IsNullOrWhiteSpace(goodCode) || string.IsNullOrWhiteSpace(destPort)) return string.Empty;
+            string g = goodCode.Trim(), p = destPort.Trim();
             var sb = new System.Text.StringBuilder(96);
-            sb.Append("+haul/post ").Append(q).Append(' ').Append(g).Append(" to=").Append(p).Append(" fee=").Append(f);
+            sb.Append("+haul/post ").Append(qty).Append(' ').Append(g).Append(" to=").Append(p).Append(" fee=").Append(feeCredits);
             if (valueCredits > 0)
                 sb.Append(" value=").Append(valueCredits);
             string org = OptionWord(asOrg);
@@ -274,8 +273,7 @@ namespace TacSim.UI
                 return $"+escort/post {h} field={site} fee={feeCredits}{orgTok}{goTok}";
             }
 
-            string p = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
-            return $"+escort/post {h} to={p} fee={feeCredits}{orgTok}{goTok}";
+            return string.IsNullOrWhiteSpace(destPort) ? string.Empty : $"+escort/post {h} to={destPort.Trim()} fee={feeCredits}{orgTok}{goTok}";
         }
 
         /// <summary>

@@ -19,12 +19,12 @@ namespace TacSim.Tests
         private static readonly int? None = null;
 
         /// <summary>The client beside the recorded server, in the Exchange Hall, with the window closed.</summary>
-        private static void With(Action<ScreenStage, TacSimJobsState> check, Action<RecordedPortServer> before = null, bool stands = true)
+        private static void With(Action<ScreenStage, TacSimJobsState> check, Action<RecordedPortServer> before = null)
         {
             using var stage = new ScreenStage(new ScreenPicture { Id = "jobs-state", Before = one => before?.Invoke(one.Server) });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            if (stands) DeskStandIn.Fill(stage.Hud.Jobs, TacSimMoneySections.Ids(TacSimJobsSection.Board));
+            DeskStandIn.Fill(stage.Hud.Jobs, TacSimMoneySections.Ids(TacSimJobsSection.Board));
             stage.Server.Asked.Clear();
             check(stage, stage.Hud.JobsState);
         }
@@ -331,26 +331,6 @@ namespace TacSim.Tests
         // ---- The ways in ------------------------------------------------------------------------------------------------
 
         private static string BodyOf(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => (one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName) && one.gameObject.activeSelf).name;
-
-        /// <summary>Until each section has its page the player sees no change.</summary>
-        [Test]
-        public void TheOlderTabStays_UntilTheLastPageIsIn() => With((stage, _) =>
-        {
-            var hud = stage.Hud;
-            var pages = TacSimMoneySections.Ids(TacSimJobsSection.Board).ToList();
-            DeskStandIn.Fill(hud.Jobs, pages.Take(5));
-            hud.OpenJobs(TacSimJobsSection.Crew, OneKind);
-            stage.Pass(ScreenStage.SettleMs);
-            Assert.AreEqual(("JobsTabBody", TradeTerminalTab.Jobs, (string)null, false), (BodyOf(stage), hud.ActiveTradeTab, hud.JobsState.Kind, hud.Jobs.IsOpen));
-            Assert.IsFalse(stage.Hud.Terminal.Root.GetComponentsInChildren<Transform>(true).First(one => one.name == TacSimTerminal.RefreshName).gameObject.activeSelf);
-            StringAssert.Contains("crew_for_hire", Asks(stage), "the older body asks for its own");
-            hud.CloseTradeTerminal();
-            DeskStandIn.Fill(hud.Jobs, pages.Skip(5));
-            stage.Server.Asked.Clear();
-            hud.OpenJobs(TacSimJobsSection.InHand);
-            Assert.AreEqual("port.jobs board work | port.fleet passengers", Asks(stage), "the older body asks for nothing any more");
-            Assert.AreEqual(TacSimHudController.JobsBodyName, BodyOf(stage));
-        }, stands: false);
 
         [Test]
         public void EachWayIn_OpensItsSection_AndElseTheLastOne() => With((stage, state) =>
