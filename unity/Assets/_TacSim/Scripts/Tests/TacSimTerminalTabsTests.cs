@@ -73,8 +73,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-listings-confirm", stage =>
+        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-debts", stage =>
         {
+            stage.Press("WITHDRAW");
             Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
             float before = High(stage, "HistoryViewport");
             Answers(stage, 30);
@@ -85,7 +86,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-history", stage =>
+        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-debts", stage =>
         {
             // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
             stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
@@ -272,11 +273,11 @@ namespace TacSim.Tests
         public void NoFirstPressAndNoFieldWaitUnderTheHelp() => With("trade-listings-confirm", stage =>
         {
             stage.Server.Other = null;
-            Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
+            bool Waits() => stage.Hud.PricePage<TacSimYoursView>().List.Table.ButtonOf("listing:88").State == TacSimKitState.Armed;
+            Assert.IsTrue(Waits());
             stage.PressNamed(TacSimTerminal.HelpName);
-            Assert.IsFalse(stage.Hud.EconomyPanels.WaitsForSecondPress);
             stage.PressNamed(TacSimTerminalHelp.CloseName);
-            Assert.IsFalse(stage.Hud.EconomyPanels.WaitsForSecondPress);
+            Assert.IsFalse(Waits());
         });
 
         [Test]
@@ -366,7 +367,7 @@ namespace TacSim.Tests
         }
 
         [TestCase("trade-exchange", 1)]
-        [TestCase("trade-history", 15)]
+        [TestCase("offer-bid", 7)]
         [TestCase("trade-jobs", 6)]
         [TestCase("trade-jobs-salvage", 9)]
         [TestCase("trade-operations", 3)]
@@ -421,12 +422,13 @@ namespace TacSim.Tests
         private static InputField LimitOf(TacSimHudController hud) => hud.PlanPage.List.Table.Standing.Select(row => hud.PlanPage.List.Table.PartOf(row.Key)).OfType<TacSimKitFieldPart>().First(part => part.Root.gameObject.activeSelf).Input;
 
         [Test]
-        public void EscInAFieldDropsAFirstPress() => WithKeys("trade-listings-confirm", stage =>
+        public void EscInAFieldDropsAFirstPress() => WithKeys("offer-bid", stage =>
         {
-            Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
+            bool Waits() => stage.Hud.PricePage<TacSimOfferView>().BidCard.ButtonOf(TacSimOfferForms.BidId).State == TacSimKitState.Armed;
+            Assert.IsTrue(Waits());
             Writes(stage, Body(stage).GetComponentsInChildren<InputField>().First());
             Esc(stage);
-            Assert.AreEqual((false, true), (stage.Hud.EconomyPanels.WaitsForSecondPress, stage.Hud.IsTradePanelOpen));
+            Assert.AreEqual((false, true), (Waits(), stage.Hud.IsTradePanelOpen));
         });
 
         /// <summary>The field under another window can still have the keys, and nobody sees it. A window over it has fields of its own.</summary>

@@ -40,6 +40,8 @@ namespace TacSim.World
         public bool SoldWhole;
         /// <summary>Sold only whole, so nobody who needs another amount can count on this lot (53a B-473).</summary>
         public bool TakesNoPart => SoldWhole && !IsWantedBid && Quantity != 1;
+        /// <summary>The grade of a lot, or null for goods without one: the board says 0 for those, and the order book null.</summary>
+        internal int? Grade;
         /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
         public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
@@ -5022,6 +5024,7 @@ namespace TacSim.World
                         IsWantedBid = isBid,
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
+                        Grade = l.Int("grade", 0) is var grade && grade > 0 ? grade : (int?)null,
                         QuantityUnknown = !l["available_qty"].IsNumber,
                         IsAsset = l.Str("supply_kind", string.Empty) == "asset",
                         WantedQuantity = l["wanted_qty"].IsNumber ? l.Int("wanted_qty") : (int?)null,
