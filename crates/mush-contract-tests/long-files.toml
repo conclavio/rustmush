@@ -18,7 +18,7 @@
 "crates/tacsim/tests/domain_arena/reflex.rs" = 12700
 "crates/tacsim/tests/domain_world/voyage.rs" = 19700
 "crates/tacsim/tests/harness.rs" = 13800
-"unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 31700
+"unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 30500
 "unity/Assets/_TacSim/Scripts/Tests/TacSimTwinParityGoldenTests.cs" = 12000
 "web/src/components/TacsimPortModals.svelte" = 23400
 "web/src/lib/content/twin-parity-golden.test.ts" = 10600

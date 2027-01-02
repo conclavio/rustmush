@@ -521,11 +521,11 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void AShipOfThePlayerHasItsNameOnTheStation() => With("sheet-ship", (stage, _) =>
+        public void AShipOfThePlayerHasItsNameOnTheStation() => With("charter-walk", (stage, _) =>
         {
             StringAssert.DoesNotContain("NO CHARTER", stage.Words);
-            StringAssert.Contains("ACTIVE HULL: Salt Moth", stage.Words);
-            StringAssert.Contains("BERTH / PORT: Ceres Freeport", stage.Words);
+            StringAssert.Contains("Salt Moth", stage.Words);
+            StringAssert.Contains("docked at Ceres Freeport", stage.Words);
         });
 
         [Test]
@@ -537,7 +537,8 @@ namespace TacSim.Tests
 
         [TestCase("quests-offer")]
         [TestCase("directory-operations")]
-        [TestCase("unit-sections")]
+        [TestCase("avatar-gear")]
+        [TestCase("charter-walk")]
         public void NoWindowShowsAnEntityOfHtml(string id) => With(id, (stage, _) => StringAssert.DoesNotContain("&amp;", stage.Words));
 
         [Test]

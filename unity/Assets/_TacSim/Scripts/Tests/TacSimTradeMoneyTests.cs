@@ -168,7 +168,7 @@ namespace TacSim.Tests
             string bids = $"{BidAt("titan", 77000, 1)}, {BidAt("stickney", 51000, 400)}";
             const string ask = @"{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 20000, ""best_ask_qty"": 90, ""is_current_port"": true }";
             var lanes = Trade(bulletins: $@"""structural_alloys"": [{ask}, {bids}], ""metal_ore"": [{bids}]");
-            var spread = TacSimTradeAndShipState.BestRun(lanes.ComputeBulletinSpreadMatrix()).Value;
+            var spread = lanes.ComputeBulletinSpreadMatrix().OrderByDescending(run => run.EstLoadProfitMinor).First();
             Assert.AreEqual(("stickney", 90 * 31000L), (spread.SellPortId, spread.EstLoadProfitMinor));
 
             // Stickney pays 60 cr for 20 t of carbon ore, and Ligeia Terminal 55 cr for 120 t.

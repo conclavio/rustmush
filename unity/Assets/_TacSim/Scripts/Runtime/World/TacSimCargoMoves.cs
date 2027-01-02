@@ -186,21 +186,7 @@ namespace TacSim.World
         internal static string Count(int units, string unit) => unit == "each" ? $"{TacSimTradeWords.Count(units)} {(units == 1 ? "piece" : "pieces")}" : TacSimTradeWords.Amount(units, unit);
 
         /// <summary>Where the ship is, for the line over its name: `docked at Ceres Freeport`, or `under way for Ceres Freeport, 2:59 left`. Empty while nobody told.</summary>
-        internal static string WhereIs(TacSimTradeAndShipState trade, float now)
-        {
-            string bound = trade.VoyageDestination.Length > 0 ? $" for {trade.VoyageDestination}" : string.Empty, at = trade.ShipPortName.Length > 0 ? $" at {trade.ShipPortName}" : string.Empty;
-            switch (trade.BerthState)
-            {
-                case "docked":
-                case "settled": return $"{(trade.BerthState == "docked" ? "docked" : "settled on the pad")}{at}{(trade.IsVoyageDeparting ? $", cleared{bound}" : string.Empty)}";
-                case "under_way":
-                    string left = trade.SecondsUntilArrival(now) is { } seconds ? seconds > 0L ? $", {TacSimHelmWords.TimeLeft(seconds)} left" : $", {TacSimHelmWords.DueNow}" : TacSimHelmWords.GameDays(trade) is { } days ? $", {days} left" : string.Empty;
-                    return trade.IsVoyageUnderWay ? $"under way{bound}{left}" : "under way";
-                case "free_flight": return "in free flight";
-                case "elsewhere": return "stopped, at no port and on no passage";
-                default: return string.Empty;
-            }
-        }
+        internal static string WhereIs(TacSimTradeAndShipState trade, float now) => TacSimShipWhere.Of(trade, now).Where;
 
         /// <summary>What the second press puts into a chartered hold: nothing of it comes out again.</summary>
         internal static string IntoCharter(TacSimTradeAndShipState trade, string what, bool isOne, bool isSupply)

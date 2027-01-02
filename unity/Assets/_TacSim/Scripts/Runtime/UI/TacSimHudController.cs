@@ -99,7 +99,6 @@ namespace TacSim.UI
         public TacSimRigProgress RigProgress { get; private set; }
         public TacSimUnitFrames UnitFrames { get; private set; }
         public TacSimTacticalMinimap Minimap { get; private set; }
-        public TacSimCharacterSheet CharacterSheet { get; private set; }
         public TacSimTacticalBrackets TacticalBrackets { get; private set; }
         public TacSimOpsDirectory OpsDirectory { get; private set; }
         public TacSimFloatingCallouts FloatingCallouts { get; private set; }
@@ -149,7 +148,7 @@ namespace TacSim.UI
             (_tradePanel != null && _tradePanel.activeSelf) ||
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
-            (CharacterSheet != null && CharacterSheet.IsOpen) ||
+            IsDossierOpen ||
             (Cargo != null && Cargo.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
@@ -168,7 +167,6 @@ namespace TacSim.UI
             (Cargo != null && Cargo.IsOpen) ||
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
-            (CharacterSheet != null && CharacterSheet.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
@@ -186,17 +184,16 @@ namespace TacSim.UI
             Works?.FollowFeeds(isWorks, feeds);
             Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
             Prices?.FollowFeeds(isPrices, feeds);
+            Dossier?.FollowFeeds(feeds);
             Jobs?.FollowFeeds(isJobs, feeds);
-            CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
-            bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
             // What a sale from a chartered hold brings goes by the share in the papers, in the trade window as at the counter of a talk.
             bool sells = _boundTradeState != null && _boundTradeState.ShipHoldCharterLocked && (Panels.Wants(TacSimPanelFeeds.Board) ||
                 IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing) || SolarMap != null && SolarMap.IsOpen);
-            _boundTradeState?.Charter.Follow(feeds, sheet || charter || sells,
-                sheet || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
+            _boundTradeState?.Charter.Follow(feeds, charter || sells || Dossier is { } papers && papers.Shows(TacSimDossierPage.Ship),
+                Dossier is { } pilot && pilot.Shows(TacSimDossierPage.Pilot) || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             QuestJournal?.FollowFeeds(feeds);
@@ -210,7 +207,7 @@ namespace TacSim.UI
             PlanDraft.Tick();
             FollowHelmState();
             // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.
-            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls) || HelmState.IsQuiet || Cargo is { NeedsHulls: true }, feeds);
+            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || IsDossierOpen || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls) || HelmState.IsQuiet || Cargo is { NeedsHulls: true }, feeds);
             if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing)
             {
                 _drawLegsAt = Time.unscaledTime + 1f;
@@ -239,13 +236,14 @@ namespace TacSim.UI
             FollowCharterOnQuickBar();
             if (IsTradePanelOpen) RefreshTradeTerminal();
             Cargo?.Redraw();
+            Dossier?.Read();
             TouchHelm();
             Panels.Redraw();
         }
         /// <summary>The windows that do not follow the state of the ship by themselves.</summary>
         internal void DrawPassages()
         {
-            if (CharacterSheet != null && CharacterSheet.IsOpen) CharacterSheet.RefreshContents();
+            Dossier?.Draw();
             CommandPalette?.Redraw();
         }
 
@@ -427,6 +425,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(packPort))
                     _activePortHint = packPort;
             }
+            Dossier?.ApplyRoom(rv.Id);
         }
 
         public void SetActiveHullRef(string hullRef)
@@ -525,7 +524,8 @@ namespace TacSim.UI
             Overlays?.ResetSessionState();
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
-            CharacterSheet?.ResetSessionState();
+            Look.Forget();
+            Dossier?.Reset();
             Cargo?.Reset();
             OpsDirectory?.ResetSessionState();
             CommandPalette?.ResetSessionState();
@@ -599,8 +599,7 @@ namespace TacSim.UI
             GroundChart = gameObject.GetComponent<TacSimGroundChartModal>() ?? gameObject.AddComponent<TacSimGroundChartModal>();
             GroundChart.BuildModal(_hudRoot.transform, _uiFont);
 
-            CharacterSheet = gameObject.GetComponent<TacSimCharacterSheet>() ?? gameObject.AddComponent<TacSimCharacterSheet>();
-            CharacterSheet.BuildModal(_hudRoot.transform, _uiFont);
+            BuildDossier();
 
             BuildCargo();
 
@@ -616,7 +615,6 @@ namespace TacSim.UI
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
             OpsDirectory?.BindQuestJournal(QuestJournal);
-            CharacterSheet?.BindQuestJournal(QuestJournal);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 FollowTrip();
@@ -1037,6 +1035,7 @@ namespace TacSim.UI
                 Panels.Follow(OnFoot || HelmState.IsQuiet);
                 FollowTerminal();
                 Cargo.Follow();
+                Dossier.Follow();
                 SolarMap?.Follow();
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
@@ -1384,9 +1383,9 @@ namespace TacSim.UI
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
-                ((CharacterSheet != null && CharacterSheet.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.C)))
+                (IsDossierOpen || !ShouldSuppressModalHotkeyForCombat(KeyCode.C)))
             {
-                WindowStack?.Press("CharacterShipSheetModal", CharacterSheet.ToggleOpen);
+                WindowStack?.Press(TacSimDossier.Name, ToggleDossier);
             }
 
             if (Input.GetKeyDown(KeyCode.I) && !IsTextInputFocused &&
@@ -1647,6 +1646,7 @@ namespace TacSim.UI
         {
             RefreshTradeTerminal();
             Cargo?.Redraw();
+            Dossier?.Draw();
             RefreshJournalBadge();
             FollowHelmState();
             TouchHelm();
@@ -1670,7 +1670,6 @@ namespace TacSim.UI
             GroundChart?.BindTradeState(state);
             SolarMap?.BindTradeState(state);
             OpsDirectory?.BindTradeState(state);
-            CharacterSheet?.BindTradeState(state);
             if (_boundTradeState != null)
             {
                 _boundTradeState.KnowRuns(BatchQueue, Cargo?.Queue, GroundChart?.BatchQueue);

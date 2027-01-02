@@ -115,7 +115,7 @@ namespace TacSim.Tests
                 return page.Size;
             }
             Assert.AreEqual(new Vector2(wide, high), Draw(0f, 0f));
-            Assert.AreEqual((new Rect(216f, 34f, wide, high), new Rect(0f, 0f, 180f, 575f), 197f), (PlaceOf(stage, TacSimDeskHost.PageName), PlaceOf(stage, TacSimDeskHost.SideName), PlaceOf(stage, "Rule").x));
+            Assert.AreEqual((new Rect(216f, 34f, wide, high), new Rect(0f, 0f, 180f, 543f), 197f), (PlaceOf(stage, TacSimDeskHost.PageName), PlaceOf(stage, TacSimDeskHost.SideName), PlaceOf(stage, "Rule").x));
             Assert.AreEqual(high - 54f, Draw(44f, 0f).y);
             Assert.AreEqual(new Rect(216f, 88f, wide, high - 54f), PlaceOf(stage, TacSimDeskHost.PageName));
             Assert.AreEqual(PlaceOf(stage, TacSimDeskHost.PageName), PlaceOf(stage, TacSimDeskHost.ListsName));
@@ -156,7 +156,7 @@ namespace TacSim.Tests
         {
             Open(stage);
             Assert.AreEqual(string.Join("\n", "Orders", "Your orders 1", "Works", "[Refining] 5", "Munitions 8", "Parts 13", "Modules 3", "Shipyard", "Light yard 6", "Heavy yard 11", "Co-op yard",
-                "Your ship", "Ship bay", "Core shop", "Posture and captives", "Other", "Operations", "Minds >"), stage.Hud.Works.Host.Side.Shown);
+                "Your ship", "Ship bay", "Core shop", "Other", "Operations", "Minds >"), stage.Hud.Works.Host.Side.Shown);
             Track(stage, QuestAt("dray", "stickney"));
             stage.Hud.Works.Draw();
             StringAssert.Contains("◆ Light yard 6", stage.Hud.Works.Host.Side.Shown);

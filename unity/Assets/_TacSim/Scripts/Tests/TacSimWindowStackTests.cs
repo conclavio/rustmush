@@ -21,7 +21,7 @@ namespace TacSim.Tests
             ("SolarSystemMapOverlay", stage => stage.Hud.SolarMap.SetOpen(true)),
             ("PlanetaryGroundChartModal", stage => stage.Hud.GroundChart.SetOpen(true)),
             ("OocArenaLobbyModal", stage => stage.Hud.Overlays.ShowArenaLobbyModal(true)),
-            ("CharacterShipSheetModal", stage => stage.Hud.CharacterSheet.SetOpen(true)),
+            (TacSimDossier.Name, stage => stage.Hud.OpenDossier()),
             ("InventoryManifestModal", stage => stage.Hud.Cargo.SetOpen(true)),
             ("OpsDirectoryModal", stage => stage.Hud.OpsDirectory.SetOpen(true)),
             ("QuestAndOpsJournalModal", stage => stage.Hud.QuestJournal.SetOpen(true)),
@@ -200,7 +200,7 @@ namespace TacSim.Tests
         [TestCase("Nav_Journal", "QuestAndOpsJournalModal")]
         [TestCase("Nav_Social", "SocialMailCommsModal")]
         [TestCase("Nav_Nav", "OpsDirectoryModal")]
-        [TestCase("Nav_Sheet", "CharacterShipSheetModal")]
+        [TestCase("Nav_Sheet", TacSimDossier.Name)]
         [TestCase("Nav_Map", "SolarSystemMapOverlay")]
         [TestCase("Nav_Help", "KeybindsAndMacrosModal")]
         public void AWordBringsACoveredWindowToTheFront_AndClosesItOnTop(string word, string window) => With("main-log", stage =>

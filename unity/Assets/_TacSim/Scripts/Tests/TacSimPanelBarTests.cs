@@ -303,7 +303,7 @@ namespace TacSim.Tests
         [Test]
         public void AWindowThatOpensTakesThePlaceOfTheMenu() => With("esc-menu", stage =>
         {
-            stage.Hud.CharacterSheet.ToggleOpen();
+            stage.Hud.ToggleDossier();
             Frame(stage);
             StringAssert.StartsWith("sheet", stage.Open);
         });

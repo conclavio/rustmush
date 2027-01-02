@@ -266,12 +266,12 @@ namespace TacSim.Core
             {
                 case PlayerAvatarPreset.StellarTrooperMale:
                 {
-                    string[] labels = { "Jose — Fair", "Jose — Warm", "Jose — Deep", "Minho — Fair", "Minho — Warm", "Minho — Deep" };
+                    string[] labels = { "Face 1, fair skin", "Face 1, warm skin", "Face 1, deep skin", "Face 2, fair skin", "Face 2, warm skin", "Face 2, deep skin" };
                     return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
                 }
                 case PlayerAvatarPreset.StellarTrooperFemale:
                 {
-                    string[] labels = { "Fair Skin", "Warm Skin", "Deep Skin" };
+                    string[] labels = { "Fair skin", "Warm skin", "Deep skin" };
                     return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
                 }
                 case PlayerAvatarPreset.CyberpunkStreetFighterMale:
@@ -281,13 +281,13 @@ namespace TacSim.Core
                 }
                 case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
                 {
-                    string[] labels = { "Look 01", "Look 02", "Look 03", "Look 04", "Look 05" };
+                    string[] labels = { "Face 1", "Face 2", "Face 3", "Face 4", "Face 5" };
                     return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
                 }
                 case PlayerAvatarPreset.StellarGirlAstra:
-                    return face == 1 ? "Circuit Glow" : "Standard";
+                    return face == 1 ? "Circuit glow" : "Standard";
                 case PlayerAvatarPreset.StellarGirlCeleste:
-                    return face == 1 ? "Warm Complexion" : "Standard";
+                    return face == 1 ? "Warm skin" : "Standard";
                 default:
                     return $"Face {face + 1}";
             }
@@ -316,7 +316,7 @@ namespace TacSim.Core
         {
             if (GetMaxBangsIndex(archetype) == 0) return "N/A";
             if (bangs <= 0) return "Off";
-            return GetMaxBangsIndex(archetype) > 1 ? $"Fringe {bangs}" : "On";
+            return GetMaxBangsIndex(archetype) > 1 ? $"Bangs {bangs}" : "On";
         }
 
         public static string GetGearLabel(PlayerAvatarPreset archetype, AvatarGearFlags flag)
@@ -459,7 +459,6 @@ namespace TacSim.Core
         public Color GetSuitColor() => ParseHexColor(SuitHex, new Color(0.21f, 0.35f, 0.51f));
         public Color GetTrimColor() => ParseHexColor(TrimHex, Color.white);
         public Color GetSkinColor() => ParseHexColor(SkinHex, Color.white);
-        public Color GetAccentColor() => ParseHexColor(AccentHex, new Color(0.20f, 0.87f, 1.0f));
 
         public string ToWireSpec()
         {

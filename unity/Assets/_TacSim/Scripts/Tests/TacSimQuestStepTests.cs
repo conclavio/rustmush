@@ -149,7 +149,7 @@ namespace TacSim.Tests
         {
             var act = TacSimPortActs.License(View(RecordedPortServer.Sample("port_operations.json"), "license"), "Buy a prospecting license, 7 days");
             Assert.AreEqual(("Buy a prospecting license, 7 days", "2,500 cr", "+license/buy go", TacSimPortActs.LicenseId), (act.Label, act.Price, act.Command, act.Id));
-            Assert.AreEqual("pays 2,500 cr for 7 days (168 game days) of the prospecting license", act.Names);
+            Assert.AreEqual("pays 2,500 cr for 7 days (168 game days) of the prospecting license.", act.Names);
         }
 
         [Test]

@@ -153,7 +153,7 @@ Nothing here holds up the next cuts.
 | 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | written |
 | 8 | Sailing: runs from here, departure, filed plan and "To file" | XL | written |
-| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm (§13) and the works (§14) are written. The rest waits |
+| 9 | Helm, rig, combat, works, Dossier, simulator | XL | the quiet helm (§13), the works (§14), the rig (§15) and the Dossier (§20) are written. The rest waits |
 
 ## 7. What cuts 2 to 8 leave for the later ones
 
@@ -171,7 +171,7 @@ Nothing here holds up the next cuts.
   names of the data. Rooms for the staff are left out of the map.
 - **The time that is left of an offer** is in Unity only.
 - **The Journal** has no page for a filed plan nor for a charter. Their rows open the desks that have the acts. The buyout and
-  the hand-back of a ship stay in the sheet until the board of the Dossier.
+  the hand-back of a ship are in the Dossier (§20).
 - **The vehicle bay, the hold and the crew quarters** have the plain form of the side panel, with all their acts and no board of
   their own. The jobs board, the haul board and the escort jobs are in the trade terminal (§18).
 - **The sum of a sale.** The counter of a talk and the trade terminal show what the player gets (`TacSimSale`). The quick act `Sell ashore` is still before the port's part and the Co-op's
@@ -451,7 +451,7 @@ This comes on top of §3. The owner can overrule each.
 | D1 | `Arrive at` | It is on the pages `Departure` and `Tonight` | An hour of arrival needs the flight beside it |
 
 Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Sell Volatiles`, `+ Sell Alloys`, which picked for the player, `Standing Orders`
-(`+ship/orders` can be typed, and the palette and the sheet have it), and the texts `EMPTY HOLD TIP` and `DEST TOP BIDS`. **The owner has not ruled on these six.**
+(`+ship/orders` can be typed, and the palette has it), and the texts `EMPTY HOLD TIP` and `DEST TOP BIDS`. **The owner has not ruled on these six.**
 
 ### What a designer has to know for the next boards
 
@@ -480,7 +480,7 @@ Gone with the old tab: `Queue Top Loop`, `Queue Backhaul`, `+ Buy Metals`, `+ Se
   frames made by hand.
 - **What has to be looked at in a running client:** typing in a limit while an answer comes, Esc in the search of a list, the wheel over the left side of Departure, and the
   time that a frame takes with the list of 43 goods.
-- **The cards of the helm, the chart and the sheet** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
+- **The cards of the helm and the chart** still say `Fuel for this trip is already spent.` That changes with the server (doc 55).
 - **The other two clients** have their old sailing desks, and say `she`.
 
 ## 12. The page Tonight (board E) as it is built
@@ -591,7 +591,7 @@ What it does is in [07](07-unity-client.md#the-works). The pictures to put besid
 | 9b-3 | `bay-whole`, `bay-salvaged`, `bay-for-sale`, `bay-away`, `bay-aboard`, `bay-none` |
 | 34-1 | `trade-cores`, `cores-away`, `cores-working`, `cores-two`, `cores-none`, `cores-offer` |
 | 35-1 | `trade-operations`, `operations-notice`, `operations-terms`, `operations-bond`, `operations-people`, `operations-units`, `operations-drop`, `operations-declare`, `operations-settling`, `operations-none`, `operations-other` |
-| Without a board | `trade-posture`, `trade-captives`, `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
+| Without a board | `works-aboard`, `works-funded`, `works-no-front`, `bay-launch-mind`, `bay-launch-minds`, `trade-bench`, `trade-mind-berth` |
 | The parts alone | `kit-desk` |
 
 ### What differs from the boards
@@ -600,7 +600,6 @@ The owner can overrule each.
 
 | Board | Drawn | Built | Why |
 |---|---|---|---|
-| All | Eleven sections | A twelfth, `Posture and captives` | They go to the Dossier with its own slice, and captives stand in no other window today |
 | All | A box with the server's replies at the foot | Gone | The log beside the window has every line, and a refusal stands under its row too |
 | All | `9 units of work` | `23 min (9.0 game hours)` | The player's own time first |
 | 9a-1 | `Deliver` in the band as an outline | Filled | It is the real act. An outline only leads somewhere. One amber button at most |
@@ -845,7 +844,6 @@ The owner can overrule each.
 - **Nothing tells of a signature that came** but the log: the form keeps the payment, and the player sends it again.
 - **Aboard, `Post an offer` can have `Step ashore` twice:** in the band of the quest and on the page.
 - **That a bid for a part is delivered into a locker** was read in the code and not followed to its end.
-- **Charter and license** stay in the sheet, until its own slice.
 - **Not run against a real server.** The 24 weeks of the chart are invented, since the recorded world is a week old. Most crowded frames are made by hand.
 
 ## 18. The fight on the ground, with squad and orders (boards 16a and 16b) as it is built
@@ -919,7 +917,6 @@ The owner can overrule each.
 ### Left
 
 - **The end of a match** (board 16c) and the window of the simulator (17a). The view closes at the end as before.
-- **The sheet of the character** still has the chance to hit, the cover and the count of the living in its arena part. It goes with the dossier.
 - **Not from the server:** who holds the zone, the whole time of a reload, what a slot was ordered by somebody else, and how a player answered an order.
 - **Orders on the map** of the sites of a field (claims, crates) are not drawn.
 - **Not run against a real server**, and nobody pressed it by hand. The frames are recorded stories and what is made out of them.
@@ -1000,3 +997,67 @@ The owner can overrule each.
 - **The quest `Work worth signing`** still tells the player to finish within seven game days. The server gives 28.
 - **The web and the terminal** keep their own desk of the jobs, and `jobs_desk_words.json` holds those two alone.
 - **Not run against a real server:** a claim, a hire, an organization, a second player. Nobody pressed it by hand.
+
+## 20. The Dossier (boards 12-1 to 12-5) as it is built
+
+What it does is in [07](07-unity-client.md#the-dossier). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 12-1 | `sheet-pilot`, `look-none`, `look-celeste`, `look-remove`, `license-grace`, `license-none`, `license-other` |
+| 12-2 | `avatar-hair`, `avatar-gear`, `avatar-colors`, `self-held`, `self-stranded`, `self-treated` |
+| 12-3 | `coop-charter`, `charter-desk`, `charter-enough`, `charter-walk`, `charter-ended`, `charter-not-in-force`, `sheet-ship`, `trade-posture`, `trade-captives`, `ship-none`, `ship-stopped`, `ship-berth-owed` |
+| 12-4 | `sheet-space-fit`, `space-fit-port`, `space-fit-work`, `space-fit-untold` |
+| 12-5 | `sheet-ground`, `rigs-two`, `rigs-past-term`, `rigs-none`, `rigs-no-bay`, `sheet-page`, `sheet-refused`, `sheet-missing` |
+| The parts alone | `kit-dossier` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | `Step out of character` always on | By the room: off with its reason aboard and in the field, and `Return to character` out of it | The server refuses it there |
+| 12-1 | A body and an outfit that are picked have a line and a fill | Their name stands beside the label too | No state by color alone |
+| 12-1 | `1 of 6` faces | `1 of 3` | So many has that body |
+| 12-1 | Suit colors with a tick | `as the outfit` and no tick, until the outfit is `Custom Trim` | Every other outfit has colors of its own |
+| 12-1, 12-2 | `Saved` after the press | `Sent`, and `Saved` when the server holds it | It can refuse. Without a connection nothing is saved, not even on this computer |
+| 12-2 | The game's line for the look on the screen | Left out, and the line says that it is about the saved look | The board calls it proposed |
+| 12-3 | Both acts of the charter and the posture on together | Never together | A ship is handed back at the desk, and the posture is set aboard |
+| 12-3 | No way to the desk | `Walk to the Registry & Co-op Desk`, ashore at its port with the ship there | It is the one thing that the player can do about the reason |
+| 12-3 | One ship with its charter | A charter that is not in force stands under the rows of the ship at the top, with its figures and the reasons of the server | The server lists no ship without a charter in force |
+| 12-3 | The rate of a berth always | Only where one debt and one berth are all there are | The debt names neither port nor ship |
+| 12-3 | `Confirm` for a release | Red, `Confirm release` | It cannot be undone, as in the works before |
+| 12-4 | `Sensors intact` | The damaged systems alone, and else `No system is damaged.`, or `Its systems are not told to you.` | The server sends faults and no list of what there is |
+| 12-4 | One patch | Damage control works on one, and each of the others says what it follows and how long both take | Its own time stands still until its turn |
+| 12-4 | One state | `As the helm has it now.` or `As the ship bay has it.` | The cockpit knows the guns only in an encounter |
+| 12-4 | Scan and emissions | Left out | They are at the helm |
+| 12-5 | `Vehicle bay` ashore | Aboard alone, and it walks. Elsewhere a line says where the acts are | The server refuses them ashore |
+| 12-5 | Two pages on one board | Each over the whole width, in two columns | |
+| 12-5 | Chassis and vitals | Left out, and Unity no longer asks for them | This game has no vitals, and the sections stand in the ship bay and in the fight |
+| 12-5 | A sheet | Where there never was one, the words of the server, `+chargen` and `Try again`. One that came before stays, paler, under the line of the server | A character has none until the player makes one |
+
+### What the player had and finds elsewhere
+
+| Before, in the sheet | Now |
+|---|---|
+| `SAVE`, `RESET` | `Save look`, and for the second `Undo changes` and `Remove my look` |
+| `STEP OOC`, `RETURN IC` | One word at the tabs |
+| `BUY HER OUT`, `HAND HER BACK` | `Buy the ship`, `Hand the ship back` |
+| `EXTRACT`, `MEDICAL / CONDITION` | The condition on `Pilot and look` |
+| `Posture and captives` of the works | `Ship` |
+| The credit line with what is posted and held | `Money`, `Accounts` |
+| Quest, tour, next command | The tracker and the Journal |
+| `TAC SCAN`, `EMCON GHOST`, `EMCON STANDARD` | The helm |
+| `SIMULATOR HONORS` | The window of the simulator |
+| Rover and arena rig | `Rigs`; the rest on the screens of the rig and of the fight |
+
+- **Gone by the rules:** `BUYOUT FORECAST`, the chances to hit, the damage at the lock, the time of flight.
+- **Gone as figures:** `Corridor Readiness`, the estimated pay of the cargo, the relay lag, the ships at the berth, the chassis and the vitals.
+- **Typed:** `+ship`, `+ship/orders`, `+tv/1`, `+tv/1 scan`, and in a fight `STATUS`.
+
+### Left
+
+- **Not from the server:** whether `+ooc` is open and why not, the rent of a berth on the row of its ship, the kind of a reason that an act is off.
+- **The bought figures were not in the pictures**, so bodies, faces and hair have to be looked at in a running client.
+- **Not run against a real server.** Most crowded frames are made by hand.

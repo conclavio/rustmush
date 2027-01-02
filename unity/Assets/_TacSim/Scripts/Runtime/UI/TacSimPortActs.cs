@@ -22,7 +22,7 @@ namespace TacSim.UI
             act.Label = label;
             act.Id = LicenseId;
             act.Price = Money(row, "fee_minor");
-            if (act.Command != null) act.Names = $"pays {act.Price} for {Term(row["term_ic_days"])} of the prospecting license";
+            if (act.Command != null) act.Names = $"pays {act.Price} for {Term(row["term_ic_days"])} of the prospecting license.";
             return act;
         }
 
@@ -69,8 +69,15 @@ namespace TacSim.UI
         internal static string Term(JsonNode gameDays) => gameDays.IsNumber ? $"{OwnDays(gameDays.AsLong())} ({GameDays(gameDays.AsLong())})" : TacSimFeedWords.Unknown;
 
         /// <summary>`6 d 23 h left (167 game days)`, of the seconds of the game that are left.</summary>
-        internal static string Left(long gameSeconds) =>
-            $"{TacSimJournalRows.Left((long)(gameSeconds / TacSimIcRate.Now))} ({(gameSeconds >= Day ? GameDays(gameSeconds / Day) : $"{gameSeconds / 3_600L} game hours")})";
+        internal static string Left(long gameSeconds)
+        {
+            var (real, game) = SpanOf(gameSeconds);
+            return $"{real} left {game}";
+        }
+
+        /// <summary>The same in two parts, `6 d 23 h` and `(167 game days)`, for a row that has a name of its own.</summary>
+        internal static (string Real, string Game) SpanOf(long gameSeconds) =>
+            (TacSimJournalRows.Span((long)(gameSeconds / TacSimIcRate.Now)), $"({(gameSeconds >= Day ? GameDays(gameSeconds / Day) : $"{gameSeconds / 3_600L} game hours")})");
 
         private const long Day = 86_400L;
 

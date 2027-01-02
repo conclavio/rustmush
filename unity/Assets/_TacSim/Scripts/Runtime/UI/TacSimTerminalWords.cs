@@ -19,7 +19,7 @@ namespace TacSim.UI
     /// <summary>The words of that head: by the tab, the place and the ship, and never by who opened the window.</summary>
     internal static class TacSimTerminalWords
     {
-        private const string Between = " · ";
+        internal const string Between = " · ";
         internal const string WholePort = "Commodity Exchange";
 
         /// <param name="place">Where the player stands, or the empty place while nobody has told.</param>
@@ -83,7 +83,8 @@ namespace TacSim.UI
 
         private static string PartFor(string good) => good == "propellant" ? Tank : good == "provisions" ? Stores : Hold;
 
-        private static IEnumerable<(string Part, string Words)> PartsOf(TacSimTradeAndShipState trade)
+        /// <summary>What has room in the ship, and how much there is, part by part.</summary>
+        internal static IEnumerable<(string Part, string Words)> PartsOf(TacSimTradeAndShipState trade)
         {
             string unknown = TacSimFeedWords.Unknown;
             yield return (Hold, trade.KnowsHoldMass ? $"{Hold} {TacSimTradeWords.Thousands(trade.HoldMassKg)}/{trade.HoldMassLimitTonnes} t" : $"{Hold} {unknown}");

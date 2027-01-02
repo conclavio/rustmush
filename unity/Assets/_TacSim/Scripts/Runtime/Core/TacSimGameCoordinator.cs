@@ -263,8 +263,6 @@ namespace TacSim.Core
                 Hud.ReplayHud.BindArena(ArenaStage);
             if (Hud.Minimap != null)
                 Hud.Minimap.BindWorldSources(StationWorld, ShipInterior, SpaceStage, ArenaStage);
-            if (Hud.CharacterSheet != null)
-                Hud.CharacterSheet.BindSources(TradeState, SpaceStage, SurfaceStage, ArenaStage);
             if (Hud.TacticalBrackets != null)
                 Hud.TacticalBrackets.BindControllers(SpaceStage, ArenaStage);
             if (Hud.TacticalOverview != null)
@@ -639,67 +637,8 @@ namespace TacSim.Core
                 };
             }
 
-            if (Hud.CharacterSheet != null)
-            {
-                Hud.CharacterSheet.BindAssetCatalog(AssetCatalog);
-                Hud.CharacterSheet.OnAvatarPresetSelected += preset =>
-                {
-                    _activeAvatarPreset = preset;
-                    if (_activeAvatarProfile == null)
-                        _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(preset);
-                    else
-                        _activeAvatarProfile.SwitchArchetype(preset);
-                    if (Player != null && Player.VisualSpawner != null)
-                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    Hud.AppendLogLine(TacSimLogLine.Note("Avatar", $"Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE keeps it."));
-                };
-                Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
-                {
-                    if (profile == null) return;
-                    _activeAvatarProfile = profile.Clone();
-                    _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    if (Player != null && Player.VisualSpawner != null)
-                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                };
-                Hud.CharacterSheet.OnAvatarProfileSaved += profile =>
-                {
-                    if (profile == null) return;
-                    _activeAvatarProfile = profile.Clone();
-                    _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    if (Player != null && Player.VisualSpawner != null)
-                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    string wire = _activeAvatarProfile.ToWireSpec();
-                    _ownAvatarSent = _ws != null && _ws.IsConnected;
-                    if (_ownAvatarSent)
-                    {
-                        _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
-                        ExecutePlayerCommand($"+avatar/set {wire}");
-                        return;
-                    }
-                    Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
-                    Hud.AppendLogLine(TacSimLogLine.Note("Avatar", "Saved the look on this computer. Connect and press SAVE to show it to others."));
-                };
-                Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
-                {
-                    _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(_activeAvatarPreset);
-                    TacSimAvatarProfile.ClearLocal(ActiveAvatarCharacterKey);
-                    _ownAvatarSent = true;
-                    if (Player != null && Player.VisualSpawner != null)
-                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    if (_ws != null && _ws.IsConnected)
-                        ExecutePlayerCommand("+avatar/reset");
-                };
-                Hud.CharacterSheet.OnCommandRequested += cmd => GivePanelCommand(cmd);
-                Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
-                Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
-                    OpenTerminal(TradeTerminalTab.Exchange);
-                Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.Cargo?.SetOpen(true);
-                Hud.CharacterSheet.OnOpenSailingPlanRequested += () => OpenSailing(TacSimSailingPage.Plan);
-                Hud.CharacterSheet.OnOpenSolarChartRequested += () => Hud.SolarMap?.SetOpen(true);
-                Hud.CharacterSheet.OnOpenQuestJournalRequested += () => Hud.QuestJournal?.SetOpen(true);
-                Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
-                Hud.CharacterSheet.OnRefreshUnitAndVitalsRequested += RequestLiveVitalsAndUnitHydration;
-            }
+            FollowLook();
+            Hud.OnSheetWanted += AskForSheet;
             if (Hud.TacticalBrackets != null)
             {
                 Hud.TacticalBrackets.OnOrbitalBracketClicked += (id, isRock) =>
@@ -823,7 +762,7 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayUiClick();
                     switch (act)
                     {
-                        case "ui:sheet": Hud.CharacterSheet?.SetOpen(true); break;
+                        case "ui:sheet": Hud.OpenDossier(); break;
                         case "ui:inventory":
                         case "ui:cargo": Hud.Cargo?.SetOpen(true); break;
                         case "ui:solar_map": Hud.SolarMap?.SetOpen(true); break;
@@ -945,14 +884,11 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("tacsim.marks");
                 if (_ws.HasAdvertisedPanel("tacsim.avatar"))
                     _ws.SendPanelSubscribe("tacsim.avatar");
-                Hud?.CharacterSheet?.ResetVitalsWatermarks();
                 // Review B-38: Clear stale remote avatars and reset local avatar state on character switch/hello.
                 StationWorld?.ClearRemoteAvatars();
                 ShipInterior?.ClearRemoteAvatars();
                 _peopleFrame = null;
                 SetNextPeople(new List<MushRoomView>());
-                RequestLiveSheetHydration();
-                RequestLiveVitalsAndUnitHydration();
                 AskForUpdateAgain();
             };
             _ws.OnWhoReceived += list => Hud?.SocialModal?.ApplyWhoEntries(list);
@@ -960,6 +896,11 @@ namespace TacSim.Core
             {
                 Hud?.SocialModal?.ApplyMailNotice(unread);
                 Hud?.ShowMailNotice(unread);
+            };
+            _ws.OnSheetRefused += words =>
+            {
+                Hud?.Dossier?.State.RefuseSheet(words);
+                Hud?.Dossier?.Draw();
             };
             _ws.OnGameTimeReceived += (ic, sentMs) => TradeState?.Rigs.Clock.Read(ic, sentMs);
             _ws.OnRoomReceived += HandleServerRoomView;
@@ -987,6 +928,7 @@ namespace TacSim.Core
                 Hud?.Ground?.Refusals.Sent(line);
                 Hud?.Fight?.HearSent(line);
                 Hud?.Cargo?.Refusals.Sent(line);
+                Hud?.Dossier?.Sent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.Money?.Sent(line);
                 Hud?.Prices?.Sent(line);
@@ -1014,12 +956,40 @@ namespace TacSim.Core
         /// <summary>The picked look waits until no void offer is open.</summary>
         private bool _ownAvatarWaits;
 
+        private void ShowOwnLook(TacSimAvatarProfile look)
+        {
+            _activeAvatarProfile = look.Clone();
+            if (Player != null && Player.VisualSpawner != null)
+                Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+        }
+
+        /// <summary>The player's figure shows the look that is picked, and what goes to the server is kept for the next login.</summary>
+        private void FollowLook()
+        {
+            Hud.LookCatalog = AssetCatalog;
+            Hud.Look.OnBody += body => Hud.AppendLogLine(TacSimLogLine.Note("Avatar", $"Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(body)}</b>. Save look keeps it."));
+            Hud.Look.OnPreview += ShowOwnLook;
+            Hud.Look.OnWent += look =>
+            {
+                ShowOwnLook(look);
+                _ownAvatarSent = _ws != null && _ws.IsConnected;
+                if (_ownAvatarSent) _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
+            };
+            Hud.Look.OnMissed += () => Hud.AppendLogLine(TacSimLogLine.Note("Avatar", "The game did not confirm your new look, so it was not kept. You can pick it again in the dossier [C]."));
+            Hud.Look.OnRemoved += () =>
+            {
+                TacSimAvatarProfile.ClearLocal(ActiveAvatarCharacterKey);
+                // The look that was picked at the login does not go out after this.
+                _ownAvatarSent = true;
+            };
+        }
+
         /// <summary>Takes the server's look for this character, or the default after a reset (null).</summary>
         private void AdoptOwnAvatar(TacSimAvatarProfile look, string characterId)
         {
             _ownAvatarWaits = false;
-            string storedWire = look != null ? look.ToWireSpec() : string.Empty;
-            if (look != null)
+            bool isHeld = look != null;
+            if (isHeld)
                 look.SaveLocal(characterId);
             else
             {
@@ -1027,9 +997,8 @@ namespace TacSim.Core
                 look = TacSimAvatarProfile.CreateDefault();
                 Hud?.SelectAvatar(look.Archetype);
             }
-            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.AdoptServerAvatar(look, storedWire)) return;
+            if (Hud != null && !Hud.Look.Adopt(isHeld ? look : null)) return;
             _activeAvatarProfile = look;
-            _activeAvatarPreset = look.Archetype;
             Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, look);
         }
 
@@ -1040,16 +1009,17 @@ namespace TacSim.Core
         private void AnswerNoStoredAvatar(string characterId)
         {
             if (_ownAvatarSent) return;
-            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.HasUnsentAvatar)
+            if (Hud != null && !Hud.Look.IsUnsent)
             {
                 AdoptOwnAvatar(null, characterId);
                 return;
             }
-            string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
+            string wire = (Hud != null ? Hud.Look.Kept : _activeAvatarProfile).ToWireSpec();
             if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
             _ownAvatarWaits = MayHoldVoidOffer;
             if (_ownAvatarWaits) return;
             _ownAvatarSent = true;
+            Hud?.Look.WentByItself();
             string line = $"+avatar/set {wire}";
             OnCommandDispatched?.Invoke(line);
             if (_ws != null && _ws.IsConnected) _ws.SendLine(line);
@@ -1118,7 +1088,6 @@ namespace TacSim.Core
         }
 
         private float _nextUnitFrameSyncAt;
-        private PlayerAvatarPreset _activeAvatarPreset = PlayerAvatarPreset.StellarTrooperFemale;
         private TacSimAvatarProfile _activeAvatarProfile = TacSimAvatarProfile.CreateDefault();
         internal TacSimAvatarProfile ActiveAvatarProfileForTests => _activeAvatarProfile;
 
@@ -1507,17 +1476,6 @@ namespace TacSim.Core
 
             Hud.OpsDirectory?.UpdateLiveRoom(_lastRoomView, stage);
             Hud.CommandPalette?.SetActiveStage(stage);
-
-            if (Hud.CharacterSheet != null)
-            {
-                string pilotName = _ws != null && _ws.ActiveCharacter != null && !string.IsNullOrEmpty(_ws.ActiveCharacter.Name)
-                    ? _ws.ActiveCharacter.Name
-                    : "Pilot";
-                string locName = _lastRoomView != null && !string.IsNullOrEmpty(_lastRoomView.Name)
-                    ? _lastRoomView.Name
-                    : (StationWorld?.Pack?.Name ?? "Ceres Freeport");
-                Hud.CharacterSheet.SetPilotContext(pilotName, locName, HullBadge, stage, _activeAvatarPreset);
-            }
 
             if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
             {
@@ -2045,14 +2003,12 @@ namespace TacSim.Core
                 _pendingAvatarCharacterKey = chosen.Key ?? string.Empty;
                 _ownAvatarSent = false;
                 _ownAvatarWaits = false;
-                _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
                 bool pickedNow = _activeAvatarProfile.Archetype != avatar || !TacSimAvatarProfile.HasLocal(chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                Hud.CharacterSheet?.AdoptServerAvatar(_activeAvatarProfile, pickedNow ? string.Empty : _activeAvatarProfile.ToWireSpec());
-                Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", HullBadge, ActiveStage, avatar);
+                Hud.Look.Begin(_activeAvatarProfile, pickedNow);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
                 Hud.ShowLoginOverlay(false);
@@ -3939,6 +3895,7 @@ namespace TacSim.Core
                 Hud.Ground?.Refusals.Hear(line);
                 Hud.Fight?.HearLine(line);
                 Hud.Cargo?.Hear(line);
+                Hud.Dossier?.Hear(line);
                 Hud.SocialModal?.Hear(line);
             }
 
@@ -3955,13 +3912,13 @@ namespace TacSim.Core
             if (!string.IsNullOrEmpty(selfId))
             {
                 // A reconnect of the same character leaves an edit in the box.
-                if (selfId != _pendingAvatarCharacterKey) Hud?.CharacterSheet?.ClearLookParts();
+                if (selfId != _pendingAvatarCharacterKey) Hud?.Look.Forget();
                 _pendingAvatarCharacterKey = selfId;
             }
 
             // What people read of the player. A change brings the part that changed.
-            if (data.ContainsKey("self_line")) Hud?.CharacterSheet?.SetLookLine(data.Str("self_line", null));
-            if (data.ContainsKey("self_description")) Hud?.CharacterSheet?.SetOwnDescription(data.Str("self_description", null));
+            if (data.ContainsKey("self_line")) Hud?.Look.TellLine(data.Str("self_line", null));
+            if (data.ContainsKey("self_description")) Hud?.Look.TellOwn(data.Str("self_description", null));
 
             if (data.ContainsKey("self_avatar"))
             {
@@ -3970,7 +3927,11 @@ namespace TacSim.Core
                 if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
                     AdoptOwnAvatar(parsedSelf, selfId);
                 else
+                {
+                    // One that this client cannot read is there, and is not called none.
+                    if (string.IsNullOrEmpty(selfSpec)) Hud?.Look.ToldNone();
                     AnswerNoStoredAvatar(selfId);
+                }
             }
 
             var avatarsMap = data["avatars"]?.AsObject();
@@ -4146,8 +4107,6 @@ namespace TacSim.Core
                         Hud?.SolarMap?.ApplyChartFrame(chart);
                         ShipInterior?.ApplySolarChartFrame(chart);
                         Hud?.QuestJournal?.RefreshForChartUpdate();
-                        if (Hud?.CharacterSheet != null && Hud.CharacterSheet.IsOpen)
-                            Hud.CharacterSheet.RefreshContents();
                         if (Hud?.OpsDirectory != null && Hud.OpsDirectory.IsOpen)
                             Hud.OpsDirectory.RefreshModalContents();
                         Hud?.RefreshTradeTerminal();
@@ -4235,17 +4194,17 @@ namespace TacSim.Core
                     if (!string.IsNullOrEmpty(feed))
                     {
                         if (feed.EndsWith(".sheet", StringComparison.Ordinal))
-                            Hud?.CharacterSheet?.ApplySheetPanel(data);
-                        else if (feed.EndsWith(".vitals", StringComparison.Ordinal))
-                            Hud?.CharacterSheet?.ApplyVitalsPanel(feed, data);
-                        else if (feed.EndsWith(".unit", StringComparison.Ordinal))
-                            Hud?.CharacterSheet?.ApplyUnitChassisPanel(data);
+                        {
+                            Hud?.Dossier?.State.TellSheet(data);
+                            Hud?.Dossier?.Draw();
+                        }
                     }
                     break;
             }
         }
 
-        private void RequestLiveSheetHydration()
+        /// <summary>The sheet of the character that plays. A page of the dossier wants it, and nothing asks for it at the login.</summary>
+        private void AskForSheet()
         {
             if (_ws == null || !_ws.IsConnected) return;
             foreach (string feed in _ws.AdvertisedPanels)
@@ -4254,20 +4213,6 @@ namespace TacSim.Core
                 {
                     _ws.SendSheetQuery();
                     return;
-                }
-            }
-        }
-
-        private void RequestLiveVitalsAndUnitHydration()
-        {
-            if (_ws == null || !_ws.IsConnected) return;
-            foreach (string feed in _ws.AdvertisedPanels)
-            {
-                if (string.IsNullOrEmpty(feed)) continue;
-                if (feed.EndsWith(".vitals", StringComparison.Ordinal) ||
-                    feed.EndsWith(".unit", StringComparison.Ordinal))
-                {
-                    _ws.SendPanelSubscribe(feed);
                 }
             }
         }

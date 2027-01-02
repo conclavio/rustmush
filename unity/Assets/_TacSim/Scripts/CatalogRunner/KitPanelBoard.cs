@@ -111,7 +111,7 @@ namespace TacSim.Tests
                 column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, Act("ice:buy", isShort ? "Buy 10 t water ice" : "Sell 30 t metal concentrate from the hold of the Drift Barge 31 at Ice and fuel",
                     price: isShort ? "970 cr" : "+8,400 cr", names: "buys 10 t water ice at Ice and fuel for 970 cr"));
                 column.Label("Desk");
-                column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, Act("license:buy", "Buy a prospecting license, 7 days", price: "2,500 cr", names: "pays 2,500 cr for 7 days (168 game days) of the prospecting license"));
+                column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, Act("license:buy", "Buy a prospecting license, 7 days", price: "2,500 cr", names: "pays 2,500 cr for 7 days (168 game days) of the prospecting license."));
                 column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, Act("rig:lease", "Lease a surface rig", price: "1,400 cr + 5,000 cr deposit",
                     reason: "The Drift Barge 31 has no vehicle bay; +coop/refit prospector at the Co-op office in Ceres Freeport fits one."));
                 column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, Opens("shop:ice", "Open shop: Ice and fuel"), Opens("chart", "Ground chart"));

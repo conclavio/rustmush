@@ -126,7 +126,7 @@ namespace TacSim.UI
             {
                 case Look.Tab:
                     fill = Clear;
-                    words = _isOn ? TacSimPalette.Text : over ? TacSimPalette.TextSecondary : TacSimPalette.TextMuted;
+                    words = _off ? TacSimPalette.TextOff : _isOn ? TacSimPalette.Text : over ? TacSimPalette.TextSecondary : TacSimPalette.TextMuted;
                     break;
                 case Look.Mode:
                     if (_isOn) fill = TacSimPalette.Cyan;

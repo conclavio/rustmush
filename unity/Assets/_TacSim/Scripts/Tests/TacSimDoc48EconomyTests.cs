@@ -431,11 +431,6 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.IsHelmTransitActivityVisible);
                 StringAssert.Contains("Stickney Yards", hud.HelmPrimarySummarySnapshot);
-                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
-                hud.CharacterSheet.SetOpen(true);
-                StringAssert.Contains("Relay +", hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("~3500cr", hud.CharacterSheet.ShipOrdersSnapshot);
-                hud.CharacterSheet.SetOpen(false);
 
                 hud.TriggerHelmTransitSimForTests();
                 hud.TriggerHelmTransitMarketPrepForTests();
@@ -897,74 +892,6 @@ namespace TacSim.Tests
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
                 Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
                 Assert.AreEqual("HULL WRECKED", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveMK_CoopCharterBuyoutLiquidationAndCorridorRunForecast()
-        {
-            var rootGo = new GameObject("WaveMKCoopForecastTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                // Shortfall = 2,000.00cr (Cash 18,000 / Buyout 20,000), Lay = 150‰ (15%)
-                CharterFeed.Give(trade, @"{""share_permille"":150,""buyout_minor"":2000000,""buyout_gap_minor"":200000}", 1800000L);
-
-                // 1. Hold carries 10t Metals (avg cost 200cr -> Stickney bid 300cr -> gross 3,000cr, margin 1,000cr, 15% lay = 150cr -> net 2,850cr >= 2,000cr shortfall -> +850cr surplus!)
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""best_ask_qty"": 20, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""best_bid_qty"": 20, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#990"", ""hull_name"": ""Salt Moth"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""avg_cost_minor"": 20000, ""cost_source"": ""purchased"" }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
-                StringAssert.Contains("Hold cargo closes buyout!", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
-                StringAssert.Contains("Stickney Yards (~2850cr net after 15% lay) leaves +850cr surplus", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
-                StringAssert.Contains("BUYOUT FORECAST:", hud.CharacterSheet.ShipOrdersSnapshot);
-
-                // 2. Empty hold: 20t spread * 100cr = 2,000cr gross profit * 85% keeper = 1,700cr/run -> ~2 runs for 2,000cr shortfall
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""ship"": {
-                        ""hull_id"": ""#990"", ""hull_name"": ""Salt Moth"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": []
-                        }
-                    }
-                }"));
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("~2 runs to buyout on Metal Concentrate (Ceres Freeport -> Stickney Yards) (~1700cr/run net after 15% lay)", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
             }
             finally
             {
@@ -2268,35 +2195,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewB83_B143_UnityTradePortFixes()
+        public void ReviewB143_UnityTradePortFixes()
         {
-            // B-83: Co-op buyout lay computes strictly from price above reference (0 lay when bid <= reference)
-            var coopTrade = new TacSimTradeAndShipState();
-            coopTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                ""enabled"": true, ""venue"": ""ceres"",
-                ""market_bulletins"": {
-                    ""by_good"": {
-                        ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 10, ""is_current_port"": false }
-                        ]
-                    }
-                },
-                ""ship"": {
-                    ""hull_id"": ""#905"", ""hull_name"": ""Dray"", ""docked"": true,
-                    ""stowage"": {
-                        ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
-                        ""items"": [
-                            { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 10, ""unit"": ""t"", ""reference_minor"": 20000 }
-                        ]
-                    }
-                }
-            }"));
-            // Gross = 300,000; ref = 200,000; above-ref = 100,000; 25% lay = 25,000 -> holdNet = 275,000 (NOT 225,000 gross*75%!)
-            Assert.IsTrue(coopTrade.TryEvaluateCoopBuyoutForecast("in_force", 275000L, 250, out var forecast));
-            Assert.AreEqual(300000L, forecast.HoldLiquidationGrossMinor);
-            Assert.AreEqual(275000L, forecast.EffectiveHoldNetMinor);
-            Assert.IsTrue(forecast.HoldClosesBuyout);
-
             // B-143: Exact kg stowage (no whole-tonne flooring) + listing-order-independent haul ref price + 0 free hold before stowage arrives
             var noStowTrade = new TacSimTradeAndShipState();
             Assert.IsTrue(noStowTrade.TryResolveWashFamilyOreMarket("metals", out var preStowQuote));

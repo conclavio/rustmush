@@ -20,8 +20,8 @@ that a look cannot: how your character moves, a scar, a voice.
   +avatar/reset        Forget your saved look. The line goes with it.
 
 Change the look itself in your client: "Customize Avatar" on the character
-sheet of the web client, the Pilot tab of the sheet in Unity, or Ctrl-F in the
-full-screen terminal. The same windows show both parts, and you can write your
+sheet of the web client, the page "Pilot and look" of the dossier in Unity, or
+Ctrl-F in the full-screen terminal. The same windows show both parts, and you can write your
 description there. The line changes when you save the look.
 
 With no saved look there is no line, and people read only your description.

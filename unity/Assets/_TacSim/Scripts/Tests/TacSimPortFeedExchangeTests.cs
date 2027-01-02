@@ -578,41 +578,6 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""berth""]}" }, _server.Asked);
         }
 
-        // ---- The credit line --------------------------------------------------------------------------------
-
-        [Test]
-        public void TheSheetShowsTheCreditLine_ThatThereIsNone_AndWhatIsUnknown()
-        {
-            OpenClient();
-            Follow();
-            _server.Asked.Clear();
-            _coord.Hud.CharacterSheet.SetOpen(true);
-            Follow();
-            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit"",""coop""]}");
-            CollectionAssert.DoesNotContain(_sent, "+credit");
-            string Line()
-            {
-                _coord.Hud.CharacterSheet.RefreshContents();
-                return _coord.Hud.CharacterSheet.PilotSummarySnapshot.Split('\n').Single(l => l.Contains("CREDIT LINE:"));
-            }
-            string Sum(string name) => Section("port.finance", "credit").Str(name);
-            StringAssert.EndsWith($"Posted {Sum("posted_text")} · Held {Sum("held_text")} · Available <b>{Sum("available_text")}</b>", Line());
-            Section("port.finance", "credit").RemoveKey("held_text");
-            _server.Change("port.finance/credit");
-            Follow();
-            StringAssert.Contains("Held unknown", Line());
-            _server.Frames["port.finance"]["credit"] = JsonNode.Null;
-            _server.Change("port.finance/credit");
-            Follow();
-            StringAssert.EndsWith("No credit account open", Line());
-            _coord.Hud.CharacterSheet.SetOpen(false);
-            Follow(0);
-            _server.Asked.Clear();
-            _server.Change("port.finance/credit");
-            Follow();
-            CollectionAssert.IsEmpty(_server.Asked.Where(ask => ask.StartsWith("port.finance")));
-        }
-
         // ---- The proving bench ------------------------------------------------------------------------------
     }
 }

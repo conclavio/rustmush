@@ -161,8 +161,11 @@ namespace TacSim.Tests
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
             Frames(2);
             StringAssert.Contains(label, string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Select(text => text.text)));
-            _coord.Hud.CharacterSheet.SetOpen(true);
-            _coord.Hud.CharacterSheet.RefreshContents();
+            foreach (var page in TacSimDossier.Pages)
+            {
+                _coord.Hud.OpenDossier(page);
+                Frames(2);
+            }
             _coord.Hud.OpsDirectory.SetOpen(true);
             _coord.Hud.OpsDirectory.RefreshModalContents();
             Frames(2);

@@ -81,7 +81,7 @@ namespace TacSim.Tests
         [TestCase("-5", "Buy 5 1,000 cr")]
         [TestCase("2.5", "Buy 5 1,000 cr")]
         [TestCase("", "Buy 5 1,000 cr")]
-        [TestCase("99999999999999", "Buy 5 1,000 cr")]
+        [TestCase("99999999999999", "Buy 100 20,000 cr", Description = "the field takes seven letters")]
         public void AnAmountCanBeTyped_AndWhatIsNoneChangesNothing(string typed, string reads) => With(stage =>
         {
             stage.PressNamed("ExchangeLot_5");

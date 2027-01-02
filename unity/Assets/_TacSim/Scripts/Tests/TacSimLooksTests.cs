@@ -280,10 +280,9 @@ namespace TacSim.Tests
                         ws.PumpMainThread();
                     }
                 }
-                coord.Hud.CharacterSheet.SetOpen(true);
+                coord.Hud.OpenDossier(TacSimDossierPage.Pilot);
                 Connect("#7", "A scar.");
-                var bodies = typeof(TacSimCharacterSheet).GetField("_subTabBodies", BindingFlags.Instance | BindingFlags.NonPublic);
-                var box = ((GameObject[])bodies.GetValue(coord.Hud.CharacterSheet))[3].GetComponentInChildren<InputField>(true);
+                var box = ((TacSimPilotPage)coord.Hud.Dossier.PageOf(TacSimDossierPage.Pilot)).Read.Words.Input;
                 Assert.AreEqual("A scar.", box.text);
                 box.text = "A scar, and half a sent";
                 Connect("#7", "A scar.");
@@ -298,49 +297,17 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheSheet_OffersTipsWhereTheHairCanHaveThem()
-        {
-            var root = new GameObject("LooksTips");
-            try
-            {
-                var coord = root.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                var sheet = coord.Hud.CharacterSheet;
-                sheet.SetOpen(true);
-                var bodies = typeof(TacSimCharacterSheet).GetField("_subTabBodies", BindingFlags.Instance | BindingFlags.NonPublic);
-                var pane = ((GameObject[])bodies.GetValue(sheet))[0];
-                var row = pane.GetComponentsInChildren<Transform>(true).Single(t => t.name == "HairTipSwatches").gameObject;
-                foreach (JsonNode body in Sample()["bodies"].AsArray())
-                {
-                    string id = body.Str("id", string.Empty);
-                    TacSimAvatarProfile.TryParseArchetype(id, out var archetype);
-                    sheet.SetAvatarProfile(TacSimAvatarProfile.CreateDefault(archetype), markSynced: false);
-                    Assert.AreEqual(body.Bool("tips", false), row.activeSelf, id);
-                }
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void TheSheet_ShowsBothPartsOfWhatPeopleRead_AndSavesOnlyThePlayersOwn()
+        public void TheDossier_ShowsBothPartsOfWhatPeopleRead_AndSavesOnlyThePlayersOwn()
         {
             var root = new GameObject("LooksParts");
             try
             {
                 var coord = root.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                var sent = new List<string>();
-                coord.OnCommandDispatched += sent.Add;
-                var sheet = coord.Hud.CharacterSheet;
-                sheet.SetOpen(true);
-                var bodies = typeof(TacSimCharacterSheet).GetField("_subTabBodies", BindingFlags.Instance | BindingFlags.NonPublic);
-                var pane = ((GameObject[])bodies.GetValue(sheet))[3];
-                bool Shows(string words) => pane.GetComponentsInChildren<Text>(true).Any(t => t.text == words);
-                var box = pane.GetComponentInChildren<InputField>(true);
-                var save = pane.GetComponentInChildren<Button>(true);
+                coord.Hud.OpenDossier(TacSimDossierPage.Pilot);
+                var card = ((TacSimPilotPage)coord.Hud.Dossier.PageOf(TacSimDossierPage.Pilot)).Read;
+                bool Shows(string words) => card.Block.Root.GetComponentsInChildren<Text>().Any(t => t.text == words);
+                string Goes() => TacSimReadCard.ActOf(card.Words, coord.Hud.Look.IsOwnTold).Command;
 
                 JsonNode look = Sample()["looks"].AsArray()[0];
                 string line = look.Str("line", string.Empty);
@@ -348,28 +315,24 @@ namespace TacSim.Tests
                     @"{ ""self_id"": ""#7"", ""self_avatar"": """ + look.Str("saved", string.Empty) + @""", ""self_line"": """ + line +
                     @""", ""self_description"": ""A scar."" }"));
                 Assert.IsTrue(Shows(line));
-                Assert.AreEqual("A scar.", box.text);
-                Assert.IsFalse(save.interactable, "nothing to save");
+                Assert.AreEqual("A scar.", card.Words.Input.text);
+                Assert.IsNull(Goes(), "nothing to save");
 
-                box.text = "Two scars.\n\n A limp. ";
-                Assert.IsTrue(save.interactable);
+                card.Words.Input.text = "Two scars.\n\n A limp. ";
                 // A room view brings both parts meanwhile, and leaves the edit.
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_line"": ""Another line."", ""self_description"": ""A scar."" }"));
                 Assert.IsTrue(Shows("Another line."));
-                Assert.AreEqual("Two scars.\n\n A limp. ", box.text);
-                sent.Clear();
-                save.onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "@desc me=Two scars. A limp." }, sent);
-                Assert.IsTrue(save.interactable, "it is saved when the server says so");
+                Assert.AreEqual("Two scars.\n\n A limp. ", card.Words.Input.text);
+                Assert.AreEqual("@desc me=Two scars. A limp.", Goes());
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_description"": ""Two scars. A limp."" }"));
-                Assert.IsFalse(save.interactable);
+                Assert.IsNull(Goes());
 
                 // No look: no line. The next character starts with neither part.
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_line"": null }"));
                 Assert.IsTrue(Shows("None, as you have no saved look."));
-                sheet.ClearLookParts();
-                Assert.AreEqual(string.Empty, box.text);
-                Assert.IsFalse(save.interactable);
+                coord.Hud.Look.Forget();
+                Assert.AreEqual(string.Empty, card.Words.Input.text);
+                Assert.IsFalse(Shows("None, as you have no saved look."), "nobody has told that of the next one");
             }
             finally
             {

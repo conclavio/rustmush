@@ -53,6 +53,7 @@ namespace TacSim.Tests
                     stage.PressAct("kit:order");
                 }),
             },
+            new ScreenPicture { Id = "kit-dossier", At = "StationWalk", Words = "And one thing more.", Go = Ways(KitDossierBoard.Dossier, KitDossierBoard.Focus, KitDossierBoard.Write) },
             new ScreenPicture { Id = "kit-ground", At = "StationWalk", Words = "Rig 1: Mining metal ore at J45, cycle 1 of 4", Go = Ways(KitGroundBoard.Ground) },
             new ScreenPicture { Id = "kit-fight", At = "StationWalk", Words = "Power is off. A thermal sight finds a cold machine only from close by.", Go = Ways(KitFightBoard.Fight) },
             new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },

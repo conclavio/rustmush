@@ -33,12 +33,11 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// The posture of a ship, the captives, the pilot's own condition and the claims of the Registry (doc 53 unit CL.38b): what
-    /// `hulls`, `captives` and `crew_status` of `port.fleet` and `claims` of `port.operations` say, and what the player may do
-    /// there, as `docs/interface/08-panel-feeds.md` describes it. The twin is `fieldDesk.ts` on the web. Both make the same rows
-    /// with the same words, and `web/src/lib/fixtures/field_desk_words.json` holds them to that. The rules are those of
-    /// <see cref="TacSimBayDesk"/>. In the terminal these commands are typed. The rigs, their cabs and their loans are in
-    /// <see cref="TacSimSquadFeeds"/>.
+    /// The claims of the Registry (doc 53 unit CL.38b): what `claims` of `port.operations` says, and what the player may do there, as
+    /// `docs/interface/08-panel-feeds.md` describes it. The twin is `fieldDesk.ts` on the web. Both make the same rows with the same
+    /// words, and `web/src/lib/fixtures/field_desk_words.json` holds them to that. The rules are those of <see cref="TacSimBayDesk"/>.
+    /// In the terminal these commands are typed. The pilot's condition is in <see cref="TacSimConditionRows"/>, and the rigs, their
+    /// cabs and their loans in <see cref="TacSimSquadFeeds"/>.
     /// </summary>
     internal static class TacSimFieldDesk
     {
@@ -67,70 +66,6 @@ namespace TacSim.UI
 
         // ---- The pilot ----------------------------------------------------------------------------------
 
-        /// <summary>How long it is until a moment, as `+sortie/condition` tells it: whole hours, rounded up.</summary>
-        private static string InAbout(JsonNode row, string key, long? now)
-        {
-            long? left = Until(row, key, now);
-            return left == null ? "in an unknown time" : $"in about {TacSimBayDesk.IcTime((Math.Max(0, left.Value) + 3_599) / 3_600, "hour")}";
-        }
-
-        /// <summary>The player's own condition, and whether a recovery service may fetch them.</summary>
-        public static List<TacSimBayGroup> Condition(JsonNode row, long? nowIc)
-        {
-            var lines = new List<TacSimBayLine>();
-            var at = row["location"];
-            if (TacSimBayDesk.Is(row, "record_unreadable", true)) lines.Add(Line("Your record cannot be read, so nobody knows your condition.", true));
-            else
-            {
-                bool told = IsText(row, "condition");
-                bool isFit = told && row.Str("condition") == "fit";
-                lines.Add(Line(told ? $"You are {row.Str("condition")}." : "Your condition is unknown.", !isFit));
-                lines.Add(Place(row, nowIc));
-                if (Until(at, "extract_from_ic", nowIc) > 0) lines.Add(Line($"A recovery service may negotiate your release {InAbout(at, "extract_from_ic", nowIc)}."));
-                var coming = row["extraction"];
-                if (!row.ContainsKey("extraction")) lines.Add(Line("Whether somebody is on the way to you is unknown."));
-                else if (!coming.IsNull)
-                {
-                    string who = TacSimBayDesk.Is(coming, "forced", true) ? "A pickup after your ejection" : "A recovery service";
-                    lines.Add(Line($"{who} takes you to {Said(coming, "port_name")} {InAbout(coming, "due_ic", nowIc)}."));
-                }
-                var under = row["treatment"];
-                if (!row.ContainsKey("treatment")) lines.Add(Line("Whether you are under treatment is unknown."));
-                else if (!under.IsNull)
-                {
-                    string room = TacSimBayDesk.Is(under, "medical", true) ? ", in its medical room" : string.Empty;
-                    string waits = TacSimBayDesk.Is(under, "waiting_for_bed", true) ? " Every bed of its medical room is taken, and it is sooner when one is free." : string.Empty;
-                    lines.Add(Line($"You are under treatment at {Said(under, "port_name")}{room}: fit again {InAbout(under, "due_ic", nowIc)}, if you stay at the port.{waits}"));
-                }
-                else if (told && !isFit) lines.Add(Line("Treatment begins at the next port that you stand in."));
-            }
-            string kind = at.Str("kind");
-            string does = kind == "captured" ? "Ask a recovery service to negotiate your release" : "Ask a recovery service to bring you to a port";
-            var gate = PortGateButton.From(row, "can_extract");
-            string names = TacSimBayDesk.Deed(does, kind == "stranded" ? ": your unit, its cargo and its log stay where they are" : string.Empty, gate);
-            lines.Add(Line("Somebody who is stranded or held can be fetched.", act: TacSimBayDesk.Act("Request Extraction", names, "+sortie/extract", gate)));
-            return new List<TacSimBayGroup> { new TacSimBayGroup { Title = "Your condition", Lines = lines } };
-        }
-
-        private static TacSimBayLine Place(JsonNode row, long? nowIc)
-        {
-            if (TacSimBayDesk.IsNullIn(row, "location")) return Line("The field has nothing on you.");
-            var at = row["location"];
-            string Of(string name, string id) => $"{Said(at, name)} ({Said(at, id)})";
-            switch (at.Str("kind"))
-            {
-                case "unit": return Line($"You are aboard the {Of("unit_name", "unit_id")}.");
-                case "carrier": return Line($"You are aboard the {Of("hull_name", "hull_id")}, which carries your unit.");
-                case "stranded": return Line($"You are stranded on {Said(at, "port_name")} in the {Of("unit_name", "unit_id")}.", true);
-                case "port": return Line($"You are at {Said(at, "port_name")}.");
-                case "captured": return Line($"You are held aboard the {Of("carrier_name", "carrier_id")}, in the custody of {Said(at, "captor_name")}.", true);
-                case "processing":
-                    string fee = TacSimBayDesk.IsNullIn(at, "charge_obligation_id") ? string.Empty : $" The release fee is charged: debt {Said(at, "charge_obligation_id")}.";
-                    return Line($"You are in processing at {Said(at, "port_name")}, and free {InAbout(at, "release_due_ic", nowIc)}.{fee}", true);
-                default: return Line("Where you are is unknown.");
-            }
-        }
-
         /// <summary>
         /// In how many seconds after the answer a captive may ask for extraction, or null when that is not ahead. No hint tells of it.
         /// </summary>
@@ -139,8 +74,6 @@ namespace TacSim.UI
             double? left = TacSimTravelFeeds.SecondsTo(status["location"]["extract_from_ic"], frame["now_ic"], TacSimIcRate.Now, 0);
             return left > 0 ? left : null;
         }
-
-        // ---- The ship and whom she holds ----------------------------------------------------------------
 
         // ---- Claims -------------------------------------------------------------------------------------
 

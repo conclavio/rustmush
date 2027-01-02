@@ -34,7 +34,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] LogSourceNames =
         ["Note", "Command", "Room", "Way", "QuestWay", "Speech", "Weather", "Page", "Ooc", "Channel", "Mail", "System", "Notice", "Fight", "Cockpit"];
     internal static readonly string[] TradeTerminalTabNames = ["Exchange", "Prices", "Jobs", "Industry", "Sailing", "Money"];
-    internal static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
+    internal static readonly string[] DossierPageNames = ["Pilot", "Ship", "SpaceFit", "Rigs", "Sheet"];
     internal static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
     internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
     internal static readonly string[] SceneIntelTabNames = ["RpScene", "SignalContacts", "FactionsClocks", "TerritoryChronicle", "RecordTickets", "NpcIntel", "FieldRigs", "SiteBuilder"];
@@ -285,7 +285,7 @@ public static partial class TacSimStateExtractor
         AddModalIfRelevant(hud.Modals, ReadQuestJournalModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadSidePanelModal(reader, hudInst, "<QuestionPanel>k__BackingField", "question", "Question Of The Game"));
         AddModalIfRelevant(hud.Modals, ReadSidePanelModal(reader, hudInst, "<CoopPanel>k__BackingField", "coop_desk", "Co-op Desk"));
-        AddModalIfRelevant(hud.Modals, ReadCharacterSheetModal(reader, hudInst));
+        AddModalIfRelevant(hud.Modals, ReadDossierModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadInventoryModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadOpsDirectoryModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadSocialModal(reader, hudInst));
@@ -419,18 +419,17 @@ public static partial class TacSimStateExtractor
         };
     }
 
-    private static ModalSnapshot ReadCharacterSheetModal(MonoMemoryReader reader, ulong hudInst)
+    private static ModalSnapshot ReadDossierModal(MonoMemoryReader reader, ulong hudInst)
     {
-        ulong cs = reader.ReadObjectFieldPtr(hudInst, "<CharacterSheet>k__BackingField");
-        bool open = MonoMemoryReader.IsValidPtr(cs) && reader.IsUnityGameObjectFieldActive(cs, "_modalRoot");
+        ulong dossier = reader.ReadObjectFieldPtr(hudInst, "<Dossier>k__BackingField");
+        bool open = MonoMemoryReader.IsValidPtr(dossier) && reader.IsUnityGameObjectFieldActive(dossier, "_modalRoot");
         return new ModalSnapshot
         {
             Id = "character_sheet",
-            DisplayName = "Character & Vessel Sheet",
+            DisplayName = "Dossier",
             IsOpen = open,
-            ActiveTab = MonoMemoryReader.IsValidPtr(cs) ? EnumName(CharacterSheetTabNames, reader.ReadInt32Field(cs, "<ActiveTab>k__BackingField")) : null,
-            Title = open ? CleanUiText(reader.ReadUnityUiTextField(cs, "_titleText")) : null,
-            Subtitle = open ? CleanUiText(reader.ReadUnityUiTextField(cs, "_subtitleText")) : null
+            ActiveTab = MonoMemoryReader.IsValidPtr(dossier) ? EnumName(DossierPageNames, reader.ReadInt32Field(dossier, "<Page>k__BackingField")) : null,
+            Title = open ? CleanUiText(reader.ReadUnityUiTextField(dossier, "_titleText")) : null
         };
     }
 

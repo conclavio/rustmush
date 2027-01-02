@@ -61,7 +61,6 @@ namespace TacSim.Tests
         [TestCase("trade-operations", "op:1:out:#6", "@op/withdraw op1=#6", true)]
         [TestCase("operations-bond", "op:term", "@op/terms op1/bond=43:10000", false)]
         [TestCase("operations-units", "op:take", "@op/withdraw op1=#88", true)]
-        [TestCase("trade-captives", "release:#892", "+ship/release #892", true)]
         public void EachAct_SendsItsCommand(string picture, string id, string command, bool takesTwo) => TacSimTerminalTabsTests.With(picture, stage =>
         {
             // The picture can have pressed once already.
@@ -80,7 +79,7 @@ namespace TacSim.Tests
             foreach (string id in new[] { "trade-works", "trade-works-quote", "works-org", "works-orders", "works-orders-goods", "works-strip-two", "works-quest-order", "works-quest-supply", "works-quest-collect", "trade-refit", "refit-cargo",
                          "trade-bay", "trade-bay-workshop", "bay-elsewhere", "bay-whole", "bay-under-way", "bay-field", "bay-aboard", "bay-away", "bay-salvaged", "bay-armor", "bay-scrap", "bay-stow",
                          "trade-cores", "cores-away", "cores-working", "cores-two", "cores-offer",
-                         "trade-operations", "operations-drop", "operations-declare", "operations-bond", "operations-units", "operations-settling", "trade-captives" })
+                         "trade-operations", "operations-drop", "operations-declare", "operations-bond", "operations-units", "operations-settling" })
                 TacSimTerminalTabsTests.With(id, stage =>
                 {
                     var amber = Buttons(stage).Where(button => button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way).Select(button => button.Says).ToList();
@@ -213,34 +212,20 @@ namespace TacSim.Tests
             Assert.AreEqual(0f, list.Down);
         }
 
-        /// <summary>The same for a unit that is taken out of an operation, and for the last captive of a long list.</summary>
-        [TestCase("trade-operations", "op:1:out:#8")]
-        [TestCase("trade-captives", "release:#950")]
-        public void TheSentenceOfTheLastRow_ComesIntoView(string picture, string id)
+        /// <summary>The same for a unit that is taken out of an operation.</summary>
+        [Test]
+        public void TheSentenceOfTheLastUnit_ComesIntoView()
         {
-            using var stage = new ScreenStage(new ScreenPicture { Id = "last-row", Before = it =>
-            {
-                ScreenPictures.All.First(one => one.Id == picture).Before?.Invoke(it);
-                if (picture != "trade-captives") return;
-                var rows = it.Server.Frames["port.fleet"]["captives"]["rows"].AsArray();
-                for (int i = 931; i <= 950; i++)
-                {
-                    var one = rows[0].Clone();
-                    one["person_id"] = JsonNode.FromString($"#{i}");
-                    rows.Add(one);
-                }
-            } });
+            const string id = "op:1:out:#8";
+            using var stage = new ScreenStage(new ScreenPicture { Id = "last-row", Before = it => ScreenPictures.All.First(one => one.Id == "trade-operations").Before?.Invoke(it) });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            stage.Hud.OpenWorks(picture == "trade-captives" ? TacSimWorksSection.Posture : TacSimWorksSection.Operations);
+            stage.Hud.OpenWorks(TacSimWorksSection.Operations);
             stage.Pass(ScreenStage.SettleMs);
-            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.Parts;
-            if (picture == "trade-operations")
-            {
-                WorksOrdersStage.Wait(1f);
-                stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
-                stage.Pass(ScreenStage.SettleMs);
-            }
+            var list = stage.Hud.OperationsPage.Parts;
+            WorksOrdersStage.Wait(1f);
+            stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
+            stage.Pass(ScreenStage.SettleMs);
             list.Show(id.Replace(":out:", ":unit:"));
             float was = list.Down;
             Assert.Greater(was, 0f);

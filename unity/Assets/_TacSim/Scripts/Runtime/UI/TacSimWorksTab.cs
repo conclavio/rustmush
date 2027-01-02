@@ -58,7 +58,6 @@ namespace TacSim.UI
                 case TacSimWorksSection.CoopYard: return "Co-op yard";
                 case TacSimWorksSection.ShipBay: return "Ship bay";
                 case TacSimWorksSection.CoreShop: return "Core shop";
-                case TacSimWorksSection.Posture: return "Posture and captives";
                 default: return section.ToString();
             }
         }
@@ -76,7 +75,7 @@ namespace TacSim.UI
             return new[]
             {
                 Group("Orders", TacSimWorksSection.Orders), Group("Works", TacSimWorksSection.Refining, TacSimWorksSection.Munitions, TacSimWorksSection.Parts, TacSimWorksSection.Modules),
-                Group("Shipyard", TacSimWorksSection.LightYard, TacSimWorksSection.HeavyYard, TacSimWorksSection.CoopYard), Group("Your ship", TacSimWorksSection.ShipBay, TacSimWorksSection.CoreShop, TacSimWorksSection.Posture),
+                Group("Shipyard", TacSimWorksSection.LightYard, TacSimWorksSection.HeavyYard, TacSimWorksSection.CoopYard), Group("Your ship", TacSimWorksSection.ShipBay, TacSimWorksSection.CoreShop),
                 new TacSimKitSideGroup(other.Label, other.Rows.Append(new TacSimKitSideRow(Minds, "Minds", isLink: true)).ToArray()),
             };
         }

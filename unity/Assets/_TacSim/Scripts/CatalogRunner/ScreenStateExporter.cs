@@ -174,13 +174,12 @@ namespace TacSim.Tests
                     bodyPreview: shown ? Truncate(CleanUiText(panel.WordsText.text), 600) : null));
             }
 
-            var cs = hud.CharacterSheet;
-            bool csOpen = cs != null && GoActive(cs, "_modalRoot");
+            var dossier = hud.Dossier;
+            bool dossierOpen = dossier != null && GoActive(dossier, "_modalRoot");
             arr.Add(MakeModal(
-                "character_sheet", "Character & Vessel Sheet", csOpen,
-                activeTab: cs?.ActiveTab.ToString(),
-                title: csOpen ? CleanUiText(UiText(cs, "_titleText")) : null,
-                subtitle: csOpen ? CleanUiText(UiText(cs, "_subtitleText")) : null));
+                "character_sheet", "Dossier", dossierOpen,
+                activeTab: dossier?.Page.ToString(),
+                title: dossierOpen ? CleanUiText(UiText(dossier, "_titleText")) : null));
 
             var inv = hud.Cargo;
             bool invOpen = inv != null && GoActive(inv, "_modalRoot");

@@ -51,11 +51,11 @@ namespace TacSim.UI
 
         /// <summary>
         /// In each frame. `listings` has the player's own bids among the others and does not say which ones they are, so this section is asked for while that
-        /// matters: under Wanted for somebody who has goods here, and while the cargo window needs it.
+        /// matters: under Wanted for somebody who has goods here, and while the cargo window needs it, and for the dossier, which says that a ship is for sale.
         /// </summary>
         private void FollowOwnListings(PortFeedStore feeds) => _ownListings.Follow(
             IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Exchange && Exchange.View == TacSimTradeView.Wanted && _boundTradeState is { } trade &&
-            (trade.HoldStock.Any() || trade.LockerStock.Any()) || Cargo is { NeedsReasons: true }, feeds);
+            (trade.HoldStock.Any() || trade.LockerStock.Any()) || Cargo is { NeedsReasons: true } || Dossier is { } dossier && dossier.Shows(TacSimDossierPage.Ship), feeds);
 
         /// <summary>Null while nobody told. When it could not be read the sale stands, and the server answers it.</summary>
         private bool? IsOwnBid(ulong listing)

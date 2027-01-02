@@ -492,7 +492,7 @@ namespace TacSim.Tests
             var figure = Part<RectTransform>("CardContent").GetComponentsInChildren<Text>().Single(text => text.text == "in force");
             Assert.AreEqual(TacSimPalette.Green, figure.color);
             license.Button.onClick.Invoke();
-            StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license", Card);
+            StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license.", Card);
             license.Button.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
         }

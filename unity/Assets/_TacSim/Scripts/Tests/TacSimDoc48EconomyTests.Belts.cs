@@ -186,14 +186,14 @@ namespace TacSim.Tests
                 StringAssert.Contains("License: not read yet", hud.Overlays.OrbitalCollarSnapshot);
 
                 Read(@"{""status"":""unlicensed"",""authorized"":false,""remaining_ic_secs"":null}");
-                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for 7 days (168 game days) of the prospecting license";
+                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for 7 days (168 game days) of the prospecting license.";
                 Assert.AreEqual("Buy license 2,500 cr", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Wait();
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseAction());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
                 Assert.AreEqual("Confirm 2,500 cr", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Read(null);
-                StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license", hud.SolarMap.ClusterLicenseStatusSnapshot);
+                StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license.", hud.SolarMap.ClusterLicenseStatusSnapshot);
                 Assert.IsEmpty(mapCmds);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseAction());
                 CollectionAssert.AreEqual(new[] { "+license/buy go" }, mapCmds);

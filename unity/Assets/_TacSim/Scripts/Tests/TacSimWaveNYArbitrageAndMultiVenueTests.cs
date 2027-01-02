@@ -134,8 +134,6 @@ namespace TacSim.Tests
             var spreads = _trade.ComputeBulletinSpreadMatrix();
             CollectionAssert.AreEqual(new[] { "metals luna", "metals stickney", "metals titan", "volatiles stickney" }, spreads.ConvertAll(run => $"{run.GoodSlug} {run.SellPortId}"));
             CollectionAssert.AreEqual(metals, TacSimSpreads.Runs(_trade, true, "metal", TacSimSpreadOrder.ByGood).ConvertAll(run => run.To));
-            // What takes one run takes the best, and not the nearest.
-            Assert.AreEqual("titan", TacSimTradeAndShipState.BestRun(spreads)?.SellPortId);
         }
 
         [Test]

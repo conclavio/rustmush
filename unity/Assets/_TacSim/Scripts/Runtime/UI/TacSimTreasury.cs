@@ -95,43 +95,7 @@ namespace TacSim.UI
 
         // ---- The Co-op ----------------------------------------------------------------------------------
 
-        /// <summary>The charter, which is `coop`.</summary>
-        public static TacSimActCard CharterCard(JsonNode row)
-        {
-            if (IsTrue(row, "record_unreadable")) return new TacSimActCard("<b>Your charter cannot be read.</b>");
-            string ship = Plain(row, "hull_name");
-            var left = row["release_forfeits"];
-            const string unread = "an amount that cannot be read";
-            string stores = $"{Plain(left, "reaction_mass_t", unread)} t of reaction mass and {Plain(left, "crew_days", unread)} crew-days of stores";
-            string buyout = Plain(row, "buyout_text");
-            var lines = new List<string>
-            {
-                $"The Co-op takes {Plain(row, "share_words")} of the trading margin. The buyout is {buyout}.",
-                $"Sales: {Plain(row, "sales")}, with a margin of {Plain(row, "margin_text")}. The Co-op has had {Plain(row, "shares_text")} of it."
-            };
-            if (row["buyout_gap_minor"].IsNumber && row.Long("buyout_gap_minor") == 0) lines.Add("You have enough for the buyout.");
-            else if (!IsNullField(row, "buyout_gap_minor")) lines.Add($"You still have to save {Plain(row, "buyout_gap_text")}.");
-            else if (IsTrue(row, "in_force")) lines.Add("What you still have to save cannot be read.");
-            if (!IsNullField(row, "release_forfeits")) lines.Add($"Handing her back leaves aboard: {stores}.");
-            return Card($"{ship} ({Plain(row, "mark")}) — {CharterWords(row)}", lines, CharterActs(row));
-        }
-
-        /// <summary>BUY HER OUT, and HAND HER BACK.</summary>
-        public static TacSimAct[] CharterActs(JsonNode row)
-        {
-            string ship = Plain(row, "hull_name");
-            string buyout = Plain(row, "buyout_text");
-            var left = row["release_forfeits"];
-            return new[]
-            {
-                Ends("BUY HER OUT", PortGateButton.From(row, "can_buy_out"), "+coop/buyout",
-                    $"pays {buyout} and takes the ship's title", IsText(row, "buyout_text")),
-                Ends("HAND HER BACK", PortGateButton.From(row, "can_release"), "+coop/release",
-                    $"gives up the {ship}, with {Plain(left, "reaction_mass_t")} t of reaction mass and {Plain(left, "crew_days")} crew-days of stores",
-                    IsText(row, "hull_name") && left["reaction_mass_t"].IsNumber && left["crew_days"].IsNumber)
-            };
-        }
-
+        /// <summary>How a charter stands, in words.</summary>
         public static string CharterWords(JsonNode row)
         {
             switch (row.Str("status"))
@@ -201,18 +165,12 @@ namespace TacSim.UI
             return view.State == PortSectionState.Loading ? "License: not read yet" : $"License: {view.Notice}";
         }
 
-        /// <summary>The reader's license, which is `license` of `port.operations`.</summary>
-        public static TacSimActCard LicenseCard(JsonNode row) => Card(
-            $"Prospecting license: {LicenseWords(row)}",
-            new[] { $"It costs {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])}, and has a grace of {TacSimPortActs.Term(row["grace_ic_days"])} after them." },
-            new[] { LicenseAct(row) });
-
         public static TacSimAct LicenseAct(JsonNode row)
         {
             string status = row.Str("status");
             return Ends(status == "in_force" || status == "grace" ? "EXTEND LICENSE" : "BUY LICENSE",
                 PortGateButton.From(row, "can_buy"), BuyLicense,
-                $"pays {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])} of the prospecting license",
+                $"pays {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])} of the prospecting license.",
                 IsText(row, "fee_text") && row["term_ic_days"].IsNumber);
         }
 
