@@ -44,7 +44,7 @@ namespace TacSim.Tests
                     string what = $"{low} to {high}: {string.Join(", ", scale.Lines)}";
                     Assert.That(scale.Lines.Count, Is.InRange(3, 5), what);
                     long step = scale.Lines[1] - scale.Lines[0];
-                    Assert.That(step.ToString().TrimEnd('0'), Is.AnyOf("1", "2", "5"), what);
+                    CollectionAssert.Contains(new[] { "1", "2", "5" }, step.ToString().TrimEnd('0'), what);
                     Assert.IsTrue(scale.Lines.All(line => line % step == 0L && line >= 0L && scale.At(line) >= -1e-9 && scale.At(line) <= 1d + 1e-9), what);
                     Assert.LessOrEqual(scale.Lines[0], low, $"{what}: the chart says that it starts there");
                     Assert.IsTrue(scale.At(low) >= 0d && scale.At(high) <= 1d, what);
