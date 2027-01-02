@@ -152,8 +152,9 @@ namespace TacSim.Tests
             }
             Assert.AreEqual("port.fleet hulls | port.fleet passengers", Hears("Aitken Highport").Replace("passengers | ", "passengers"));
             Assert.AreEqual("port.fleet hulls | ", Hears("Aitken Highport"), "nothing of them is new");
-            Opens(stage, TacSimJobsSection.Crew);
-            StringAssert.DoesNotContain("passengers", Hears("Ceres Freeport"));
+            // The board reads the ships too.
+            Opens(stage, TacSimJobsSection.Board);
+            Assert.AreEqual("port.fleet hulls | ", Hears("Ceres Freeport"));
         });
 
         private static void Walk(ScreenStage stage, string id)
