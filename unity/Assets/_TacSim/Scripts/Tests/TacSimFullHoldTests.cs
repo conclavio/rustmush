@@ -135,78 +135,7 @@ namespace TacSim.Tests
             StringAssert.Contains("no other buyer in the bulletin", InHold("metal_ore"));
         }
 
-        [Test]
-        public void TheCargoWindowSellsFromTheHoldToo()
-        {
-            FullHoldFeed.Fill(_server);
-            OpenClient();
-            Follow();
-            _coord.Hud.InventoryModal.SetOpen(true);
-            Follow();
-            StringAssert.Contains("Sells here: 70.00cr/t", Words("InventoryItem_metal_ore"));
-            Assert.IsNull(RowButton("InventoryItem_metals", "SELL"));
-            _sent.Clear();
-            RowButton("InventoryItem_metal_ore", "SELL 51 (+3123cr)").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
-            Assert.IsFalse(RowButton("InventoryItem_metal_ore", TacSimHudController.SentLabel).interactable, "it goes out once");
-        }
-
         // ---- The locker -------------------------------------------------------------------------------------
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void CargoThatStaysAboardSaysWhy_AndIsSoldWhereItCouldBeStashed(bool open)
-        {
-            FullHoldFeed.Fill(_server);
-            var locker = TradeFrame["locker"];
-            locker["open"] = JsonNode.FromBool(open);
-            if (open)
-            {
-                locker["vault_id"] = JsonNode.FromLong(77);
-                locker["items"] = JsonNode.NewArray();
-                locker["items"].Add(FullHoldFeed.Lot("volatiles", "water ice", 4, "purchased", null));
-            }
-            OpenClient();
-            Follow();
-            _coord.Hud.InventoryModal.SetOpen(true);
-            _coord.Hud.InventoryModal.SetLockerViewOpen(true);
-            Follow();
-            var body = Card("PortLockerTransferBody");
-            string[] Buttons() => body.GetComponentsInChildren<Button>().Select(Label).ToArray();
-            Assert.AreEqual(FullHoldFeed.StaysAboard, Card("StaysAboard").GetComponent<Text>().text);
-            CollectionAssert.DoesNotContain(Buttons(), "OPEN LOCKER");
-            Assert.IsFalse(Buttons().Any(label => label.StartsWith("STASH") || label.StartsWith("STOW") || label.StartsWith("CHARTER") || label.StartsWith("NOTHING TO STOW")), string.Join("|", Buttons()));
-            StringAssert.DoesNotContain("SELL ONLY", _coord.Hud.InventoryModal.LockerSummarySnapshot);
-            CollectionAssert.Contains(Buttons(), "SELL 51 (+3123cr)");
-            // What is in the locker can still go aboard.
-            Assert.AreEqual(open, Buttons().Contains("<- LOAD"));
-            _sent.Clear();
-            RowButton("HoldTransfer_metal_ore", "SELL").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
-        }
-
-        [Test]
-        public void CargoThatCanLeaveHasBothButtons_AndUnitsHaveNames()
-        {
-            FullHoldFeed.Fill(_server);
-            var stowage = TradeFrame["ship"]["stowage"];
-            stowage["stays_aboard"] = JsonNode.Null;
-            stowage["charter_locked"] = JsonNode.FromBool(false);
-            stowage["supplies"] = JsonNode.Parse(@"[{""good"":""provisions"",""label"":""voyage provisions"",""unit"":""crew_day"",""qty"":117,""movable_qty"":117}]");
-            TradeFrame["locker"]["open"] = JsonNode.FromBool(true);
-            TradeFrame["locker"]["vault_id"] = JsonNode.FromLong(77);
-            OpenClient();
-            Follow();
-            _coord.Hud.InventoryModal.SetOpen(true);
-            _coord.Hud.InventoryModal.SetLockerViewOpen(true);
-            Follow();
-            Assert.IsNotNull(RowButton("HoldTransfer_metal_ore", "SELL 51"));
-            Assert.IsTrue(RowButton("HoldTransfer_metal_ore", "STASH ->").interactable);
-            StringAssert.Contains("voyage provisions · 117 crew-days", Words("HoldTransfer_provisions"));
-            StringAssert.DoesNotContain("crew_day", Words("PortLockerTransferBody"));
-            Assert.IsTrue(Trade.TryEvaluateHaulPostReadiness(5, "metal_ore", "stickney", 100, out var haul));
-            StringAssert.Contains("5t metal ore", haul.StatusText);
-        }
 
         // ---- The whole board --------------------------------------------------------------------------------
 
@@ -373,10 +302,9 @@ namespace TacSim.Tests
             Assert.AreEqual(("No locker", false), BuyMetals);
             StringAssert.StartsWith("No ship of yours is here. Buys need a locker. An empty one costs nothing. What lies in it costs 1 cr a started tonne each hour (each game day). | Open a locker\n", _coord.Hud.Sale.Words);
 
-            _coord.Hud.InventoryModal.SetOpen(true);
-            _coord.Hud.InventoryModal.SetLockerViewOpen(true);
+            _coord.Hud.Cargo.SetOpen(true);
             Follow();
-            CollectionAssert.Contains(Card("PortLockerTransferBody").GetComponentsInChildren<Button>().Select(Label), "OPEN LOCKER");
+            Assert.IsTrue(_coord.Hud.Cargo.ButtonOf(TacSimLockerCard.OpenId).Button.interactable);
         }
 
         [Test]
@@ -470,10 +398,9 @@ namespace TacSim.Tests
 
             // What a button of the cargo window opened ends with the window.
             CloseTrade();
-            _coord.Hud.InventoryModal.SetOpen(true);
+            _coord.Hud.Cargo.SetOpen(true);
             Follow();
-            _coord.Hud.InventoryModal.SelectItemByGoodId("metal_ore");
-            Press("SELL HERE");
+            _coord.Hud.Cargo.ButtonOf(TacSimCargoWindow.SellId).Button.onClick.Invoke();
             Follow();
             Assert.AreEqual(TacSimTradeView.InHold, _coord.Hud.Exchange.View);
             CloseTrade();
@@ -520,10 +447,9 @@ namespace TacSim.Tests
             _server.Change("port.trade/listings");
             Frames(3);
             Assert.AreEqual("stickney", Trade.ActiveVenue);
-            _coord.Hud.InventoryModal.SetOpen(true);
+            _coord.Hud.Cargo.SetOpen(true);
             Frames(2);
-            _coord.Hud.InventoryModal.SelectItemByGoodId("metal_ore");
-            Press("SELL HERE");
+            _coord.Hud.Cargo.ButtonOf(TacSimCargoWindow.SellId).Button.onClick.Invoke();
             Frames(2);
             Assert.AreEqual(TacSimTradeView.InHold, _coord.Hud.Exchange.View);
         }
@@ -630,10 +556,9 @@ namespace TacSim.Tests
             StringAssert.Contains("not known yet", row);
             StringAssert.DoesNotContain("+", row);
             Assert.IsNull(Trade.EstimateCargoLotNetProfitMinor(Trade.CargoLots[0]));
-            _coord.Hud.InventoryModal.SetOpen(true);
-            _coord.Hud.InventoryModal.SelectItemByGoodId("metals");
-            StringAssert.Contains("Cost not known yet", Words("InventoryItem_metals"));
-            _coord.Hud.InventoryModal.SetOpen(false);
+            _coord.Hud.Cargo.SetOpen(true);
+            StringAssert.Contains(" | not known yet", string.Join("\n", _coord.Hud.Cargo.List.Table.Shown), "the same words in both windows");
+            _coord.Hud.Cargo.SetOpen(false);
             OpensPlainly();
             // As many as before came aboard: the sum divides evenly, and is as wrong.
             Loads(86, Mixed("metals", 70, 700_000));

@@ -230,10 +230,6 @@ namespace TacSim.Tests
                 stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
             }),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
-            new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Named("Nav_Cargo")) },
-            new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
-            new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
-            new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
             new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
         };
 
@@ -326,7 +322,7 @@ namespace TacSim.Tests
         public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(MoneyPictures()).Concat(PricesPictures()).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
-            .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures())
+            .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures()).Concat(CargoPictures())
             .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
             .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures())
             .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures())

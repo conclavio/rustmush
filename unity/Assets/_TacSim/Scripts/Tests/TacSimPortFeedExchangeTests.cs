@@ -433,60 +433,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SuppliesSayThatTheyAreOnTheirWay_AndTwoPurchasesGoOutInTurn()
-        {
-            OpenClient();
-            Follow();
-            var hold = _coord.Hud.InventoryModal;
-            hold.SetOpen(true);
-            Follow();
-            _sent.Clear();
-            Button Of(string field) => (Button)typeof(TacSimInventoryModal).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(hold);
-            Button fuel = Of("_turnaroundFuelBtn"), stores = Of("_turnaroundStoresBtn"), all = Of("_turnaroundAllBtn");
-            string[] rest = { Label(fuel), Label(stores), Label(all) };
-            fuel.onClick.Invoke();
-            StringAssert.StartsWith("CONFIRM", Label(fuel));
-            fuel.onClick.Invoke();
-            Assert.AreEqual(("SENT", false), (Label(fuel), fuel.interactable));
-            Assert.AreEqual(("SENT", false), (Label(all), all.interactable), "it buys the fuel too");
-            Assert.AreEqual((rest[1], true), (Label(stores), stores.interactable));
-            stores.onClick.Invoke();
-            stores.onClick.Invoke();
-            Assert.AreEqual(("SENT", false), (Label(stores), stores.interactable));
-            Follow();
-            Assert.AreEqual(1, _sent.Count, "the second one waits for the first");
-            Settles(101);
-            Assert.AreEqual((2, "SENT"), (_sent.Count, Label(fuel)));
-            StringAssert.StartsWith("+market/buy #65=", _sent[0]);
-            StringAssert.StartsWith("+market/buy #66=", _sent[1]);
-            Settles(102);
-            foreach (var button in new[] { fuel, stores, all })
-                Assert.AreEqual(("SENT", false), (Label(button), button.interactable), "the board was not read again yet");
-            Follow();
-            CollectionAssert.AreEqual(rest, new[] { fuel, stores, all }.Select(Label));
-            Assert.IsTrue(fuel.interactable && stores.interactable && all.interactable);
-
-            // A run that stops sends nothing more, and the log says what.
-            all.onClick.Invoke();
-            all.onClick.Invoke();
-            Follow();
-            Assert.AreEqual(("SENT", false), (Label(all), all.interactable));
-            _coord.CoordinatorBatchQueueForTests.Stop("You have not enough credits.");
-            Follow();
-            Follow();
-            Assert.AreEqual((3, rest[2]), (_sent.Count, Label(all)));
-            StringAssert.Contains("You have not enough credits. 1 of 2 went out. Not sent: +market/buy #66=", string.Join("\n", _coord.Hud.GetRecentCommsLogLines()));
-
-            // A press does not outlive the window.
-            fuel.onClick.Invoke();
-            hold.SetOpen(false);
-            hold.SetOpen(true);
-            Assert.AreEqual(rest[0], Label(fuel));
-            fuel.onClick.Invoke();
-            Assert.AreEqual(3, _sent.Count);
-        }
-
-        [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
             HasEmptyTanks();
@@ -575,9 +521,9 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.Exchange);
             StringAssert.StartsWith("hold 0.3/100 t · ", ShipLine);
             StringAssert.Contains(" · tank 1/80 t · ", ShipLine);
-            _coord.Hud.InventoryModal.SetOpen(true);
+            _coord.Hud.Cargo.SetOpen(true);
             Follow();
-            StringAssert.Contains(" 0.3/100t (", _coord.Hud.InventoryModal.HoldCrateBarSnapshot);
+            Assert.AreEqual("Hold 0.3 of 100 t", _coord.Hud.Cargo.Meters[0].Says);
         }
 
         /// <summary>What the head of the Trade window says of the ship.</summary>

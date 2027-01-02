@@ -102,7 +102,6 @@ namespace TacSim.Tests
             ("a port in the trade views", stage => stage.Hud.PlanTripTo("isidis")),
             ("the chart", stage => Raise(stage.Hud.SolarMap, "OnOpenSailingPlanRequested")),
             ("the ground chart", stage => Raise(stage.Hud.GroundChart, "OnOpenSailingPlanRequested")),
-            ("the cargo window", stage => Raise(stage.Hud.InventoryModal, "OnPlotCourseRequested")),
             ("Top up supplies", stage => stage.Game.ExecutePlayerCommand(TacSimShops.TopUpFor("isidis"))),
         };
 

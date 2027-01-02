@@ -279,18 +279,8 @@ namespace TacSim.Tests
         [Test]
         public void APartSellsOneAtATimeWhateverButtonIsPressed()
         {
-            _root = new GameObject("PartSaleRoot");
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var sent = new List<string>();
-            coord.OnCommandDispatched += sent.Add;
-            var sell = typeof(TacSimGameCoordinator).GetMethod(
-                "HandleMarketSellRequested",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             var bid = new MarketListingRow { ListingId = 14UL, GoodCode = Plant, IsWantedBid = true };
-            sell.Invoke(coord, new object[] { bid, 3, true });
-            sell.Invoke(coord, new object[] { bid, 3, false });
-            CollectionAssert.AreEqual(new[] { "+market/sell 14=1", "+market/sell 14=1" }, sent.Where(c => c.StartsWith("+market/sell")));
+            foreach (bool all in new[] { true, false }) Assert.AreEqual("+market/sell 14=1", TacSimTradeAndShipState.SellCommandFor(bid, 3, all));
         }
 
         [Test]
@@ -318,61 +308,6 @@ namespace TacSim.Tests
             {
                 StringAssert.EndsWith($" as={org} go", TacSimEconomyParsers.FormatHaulPostCommand(5, "metals", "luna", 100, asOrg: org));
                 StringAssert.EndsWith($" as={org} go", TacSimEconomyParsers.FormatEscortPostByModeCommand("haul", null, null, null, "42", 100, asOrg: org));
-            }
-        }
-
-        [Test]
-        public void TheLockerDeskMovesLooseGoodsOnly()
-        {
-            var trade = Trade(
-                hold: Lot("tacsim.part.plant.light_mk1", 1, 0) + "," + Lot("metals", 5, 2),
-                locker: Lot("volatiles", 4, 3));
-            _root = new GameObject("LockerRoot");
-            var modal = _root.AddComponent<TacSimInventoryModal>();
-            var sent = new List<string>();
-            modal.BuildModal(_root.transform, null);
-            modal.BindTradeState(trade);
-            modal.OnTransferCommandRequested += sent.Add;
-            modal.SetLockerViewOpen(true);
-            foreach (var button in _root.GetComponentsInChildren<UnityEngine.UI.Button>(true).Where(b =>
-                         Regex.IsMatch(b.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty, @"^(STASH|<- LOAD|SEALED)( \d+)?( ->)?$")).ToList())
-                if (button.interactable) button.onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "@inv/move 41/metals:2=77", "@inv/move 77/volatiles:3=41" }, sent);
-        }
-
-        [Test]
-        public void ALockerThatTheServerCannotReadIsNotShownAsNone()
-        {
-            Assert.IsFalse(new TacSimTradeAndShipState().PortLockerUnread, "no frame yet");
-            var trade = Apply(@"{ ""enabled"": true, ""venue"": ""ceres"", ""locker"": null }");
-            _root = new GameObject("UnreadLockerRoot");
-            var modal = _root.AddComponent<TacSimInventoryModal>();
-            modal.BuildModal(_root.transform, null);
-            modal.BindTradeState(trade);
-            modal.SetLockerViewOpen(true);
-            StringAssert.Contains(TacSimTradeAndShipState.LockerUnreadText, modal.LockerSummarySnapshot);
-            var title = _root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Single(t => t.text.StartsWith("PORT LOCKER ("));
-            Assert.AreEqual("PORT LOCKER (not known)", title.text);
-            var open = _root.GetComponentsInChildren<UnityEngine.UI.Button>(true)
-                .Single(b => b.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "OPEN LOCKER");
-            Assert.IsFalse(open.gameObject.activeSelf);
-        }
-
-        [Test]
-        public void TheLockerSellsDirectlyIntoAPlayersBidAlone()
-        {
-            foreach (bool personal in new[] { false, true })
-            {
-                _root = new GameObject("LockerSaleRoot");
-                var modal = _root.AddComponent<TacSimInventoryModal>();
-                var sent = new List<string>();
-                modal.BuildModal(_root.transform, null);
-                modal.BindTradeState(Trade(locker: Lot("metals", 5, 4), listings: Listing(134, "bid", "metals", 9, 20000, personal)));
-                modal.OnTransferCommandRequested += sent.Add;
-                modal.SetLockerViewOpen(true);
-                Assert.AreEqual(personal, modal.TriggerLockerDirectSellForTests("metals"));
-                CollectionAssert.AreEqual(personal ? new[] { "+market/sell 134=all from=77" } : new string[0], sent);
-                Object.DestroyImmediate(_root);
             }
         }
 

@@ -42,8 +42,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace", "Bench"];
     internal static readonly string[] ContentStudioTabNames = ["Stations", "Npcs", "Quests", "Units", "Looks", "Components", "Corridor", "Workspace"];
     internal static readonly string[] ConnectionStateNames = ["Disconnected", "Connecting", "Online", "Reconnecting", "SessionEnded"];
-    internal static readonly string[] InventoryFilterNames = ["All", "Cargo", "Supplies", "Ores", "PartsAmmo"];
-    internal static readonly string[] InventorySortNames = ["Default", "Value", "Profit", "Mass", "Name"];
+    internal static readonly string[] InventorySortNames = ["Name", "Mass", "Paid"];
     internal static readonly string[] OrbitalZoneFilterNames = ["All", "Core", "Frontier"];
     internal static readonly string[] GroundSiteFilterNames = ["All", "Open", "Rich", "MyClaims"];
     internal static readonly string[] DisplayModeNames = ["Windowed", "BorderlessFullscreen", "ExclusiveFullscreen"];
@@ -436,17 +435,15 @@ public static partial class TacSimStateExtractor
 
     private static ModalSnapshot ReadInventoryModal(MonoMemoryReader reader, ulong hudInst)
     {
-        ulong inv = reader.ReadObjectFieldPtr(hudInst, "<InventoryModal>k__BackingField");
+        ulong inv = reader.ReadObjectFieldPtr(hudInst, "<Cargo>k__BackingField");
         bool open = MonoMemoryReader.IsValidPtr(inv) && reader.IsUnityGameObjectFieldActive(inv, "_modalRoot");
         Dictionary<string, object?>? extra = null;
         if (open)
         {
             extra = new Dictionary<string, object?>
             {
-                ["categoryFilter"] = EnumName(InventoryFilterNames, reader.ReadInt32Field(inv, "_activeFilter")),
-                ["sortMode"] = EnumName(InventorySortNames, reader.ReadInt32Field(inv, "_sortMode")),
-                ["inspectorTitle"] = CleanUiText(reader.ReadUnityUiTextField(inv, "_inspectorTitleText")),
-                ["inspectorSubtitle"] = CleanUiText(reader.ReadUnityUiTextField(inv, "_inspectorSubtitleText"))
+                ["sortMode"] = EnumName(InventorySortNames, reader.ReadInt32Field(inv, "_sort")),
+                ["search"] = reader.ReadStringField(inv, "_searchQuery")
             };
         }
         return new ModalSnapshot

@@ -484,7 +484,7 @@ namespace TacSim.UI
             line = line?.Trim();
             if (_out.Exists(lines => Array.Exists(lines.Split('\n'), one => one.Trim() == line))) return;
             _listens = false;
-            // The cargo window sells too, and what the server says against that is not about the next row.
+            // Other places trade too, and what the server says against that is not about the next row.
             if (TacSimTradeActs.IsTrade(line)) _out.Add(line);
         }
 

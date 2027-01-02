@@ -43,14 +43,6 @@ namespace TacSim.Tests
             return $"{Body(stage)} {(Body(stage) == TacSimHudController.MoneyBodyName ? stage.Hud.Money.OpenSection : Body(stage) == TacSimHudController.PricesBodyName ? stage.Hud.Prices.OpenSection : string.Empty)}".Trim();
         }
 
-        /// <summary>`CHECK DEBTS` in the window of the cargo.</summary>
-        private static void AskForDebts(ScreenStage stage)
-        {
-            stage.Hud.InventoryModal.SetOpen(true);
-            stage.Hud.GetComponentsInChildren<Button>(true).First(one => one.GetComponentInChildren<Text>(true)?.text == "CHECK DEBTS").onClick.Invoke();
-            Assert.IsFalse(stage.Hud.InventoryModal.IsOpen);
-        }
-
         [Test]
         public void TheSixTabs_StandInTheirOrder_WithRoomForHelpAndRefresh() => With((stage, _, __) =>
         {
@@ -72,7 +64,7 @@ namespace TacSim.Tests
             var hud = stage.Hud;
             Assert.AreEqual("PricesTabBody Prices", Does(stage, () => hud.OpenPrices()), "the first time");
             Assert.AreEqual("MoneyTabBody Overview", Does(stage, () => stage.PressNamed("TradeTab_Money")));
-            Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => AskForDebts(stage)));
+            Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenMoney(TacSimMoneySection.Debts)));
             hud.CloseTradeTerminal();
             Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenTerminal(TradeTerminalTab.Money)), "the last one of this session");
             Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenMoney(null)));

@@ -81,7 +81,7 @@ namespace TacSim.UI
             _mark.raycastTarget = false;
             _state = TacSimBarParts.Word(_bar, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
 
-            Add("Nav_Cargo", KeyCode.I, "I", "Cargo", "InventoryManifestModal", () => _hud.InventoryModal.ToggleOpen());
+            Add("Nav_Cargo", KeyCode.I, "I", "Cargo", TacSimCargoWindow.Name, () => _hud.Cargo.ToggleOpen());
             Add("Nav_Journal", KeyCode.J, "J", "Journal", "QuestAndOpsJournalModal", () => _hud.QuestJournal.ToggleOpen());
             Add("Nav_Social", KeyCode.O, "O", "Social", "SocialMailCommsModal", () => _hud.SocialModal.ToggleOpen());
             Add("Nav_Nav", KeyCode.N, "N", "Nav", "OpsDirectoryModal", () => _hud.OpsDirectory.ToggleOpen());

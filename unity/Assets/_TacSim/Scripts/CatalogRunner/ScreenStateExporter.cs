@@ -182,16 +182,14 @@ namespace TacSim.Tests
                 title: csOpen ? CleanUiText(UiText(cs, "_titleText")) : null,
                 subtitle: csOpen ? CleanUiText(UiText(cs, "_subtitleText")) : null));
 
-            var inv = hud.InventoryModal;
+            var inv = hud.Cargo;
             bool invOpen = inv != null && GoActive(inv, "_modalRoot");
             JsonNode invExtra = null;
             if (invOpen)
             {
                 invExtra = JsonNode.NewObject();
-                SetStr(invExtra, "categoryFilter", Field(inv, "_activeFilter")?.ToString());
-                SetStr(invExtra, "sortMode", Field(inv, "_sortMode")?.ToString());
-                SetStr(invExtra, "inspectorTitle", CleanUiText(UiText(inv, "_inspectorTitleText")));
-                SetStr(invExtra, "inspectorSubtitle", CleanUiText(UiText(inv, "_inspectorSubtitleText")));
+                SetStr(invExtra, "sortMode", Field(inv, "_sort")?.ToString());
+                SetStr(invExtra, "search", Field(inv, "_searchQuery")?.ToString());
             }
             arr.Add(MakeModal(
                 "inventory", "Cargo Hold & Inventory", invOpen,

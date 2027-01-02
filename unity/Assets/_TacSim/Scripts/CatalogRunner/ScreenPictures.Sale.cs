@@ -54,7 +54,7 @@ namespace TacSim.Tests
         /// <summary>The player types an amount, and is still in the field.</summary>
         private static Action<ScreenStage> Types(ulong listing, int amount) => stage =>
         {
-            stage.Hud.Sale.Type(listing);
+            stage.Hud.Sale.Type(TacSimSaleBoard.KeyOf(listing));
             stage.Hud.Sale.Field.Input.text = amount.ToString();
         };
 

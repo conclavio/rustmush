@@ -174,9 +174,8 @@ Nothing here holds up the next cuts.
   the hand-back of a ship stay in the sheet until the board of the Dossier.
 - **The vehicle bay, the hold and the crew quarters** have the plain form of the side panel, with all their acts and no board of
   their own. The jobs board, the haul board and the escort jobs are still in the trade terminal.
-- **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
-  (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
-  share. The cargo window has its own board in a later batch.
+- **The sum of a sale.** The counter of a talk and the trade terminal show what the player gets (`TacSimSale`). The quick act `Sell ashore` is still before the port's part and the Co-op's
+  share. The cargo window sells nothing any more (§16).
 - **One tab of the terminal** (jobs) has its old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
 - **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
@@ -728,7 +727,56 @@ The owner can overrule each.
 - **Not from the server:** the cell of the ramp, so slot 6 says `the drive and 13 s` also beside it, what a rig has in tow, whether the player may mine a claimed block, and how much is left in a pocket.
 - **Not run against a real server.** Maps and states come from recorded stories and frames made out of them.
 
-## 16. Money, and prices and listings (boards 10a and 10b) as they are built
+## 16. The sale from the locker, and the cargo window (boards 13-1 to 13-3) as it is built
+
+What it does is in [07](07-unity-client.md#the-cargo-window). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 13-1 | `cargo-charter`, `cargo-hold`, `cargo-hold-full`, `cargo-locker`, `cargo-charter-locker`, `cargo-charter-all` |
+| 13-2 | `cargo-own`, `cargo-many` |
+| 13-3 | `cargo-under-way`, `cargo-aboard`, `cargo-empty`, `cargo-no-ship`, `cargo-rent` |
+| Without a board | `trade-wanted-locker`, `cargo-cleared`, `cargo-pilot`, `cargo-no-place`, `cargo-stopped`, `cargo-lost-connection` |
+
+No locker with goods in it was ever recorded, so the frames of all lockers are made.
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| None | | Under `Wanted` a row under each bid of a person: `from your locker` | The cargo window stops selling, and the Exchange could not sell from the locker while the ship is there |
+| None | | The locker sells while the ship is cleared to leave | The server asks nothing of the ship for it |
+| All | `Selling is on the Exchange, under In hold: one place, with one sum.` | `Refresh` stands there | The sentence speaks of the screen, and what lies in the locker sells under `Wanted` |
+| 13-1 | The rent as a line of the table | `Its rent is 1 cr a started tonne each hour (each game day).` | It has no room beside its name |
+| 13-2 | The volume in a column of its own | Under the mass where goods can move | The acts need the room |
+| 13-2 | `All`, off when the typed amount is too much | `All 14 t` or `What fits, 4 t`, whatever is typed | As ruled |
+| 13-2 | A lot of the locker goes back whole | The same acts on both sides. In the locker they stand on a row under the name | They have no room beside it at 362 |
+| 13-2 | Fuel and provisions have no act | On an own ship they go into the locker too | It was so before |
+| 13-3 | The small states beside the list | Away from a port the list has the whole width | There is no locker to show |
+| None | | A press on a row opens it | The card at the right had that. Its place is the locker's |
+
+### What the player had and finds elsewhere
+
+- **`SELL`, `SELL HERE`, the best offers and what each port pays** are in `In hold`. **`SELL LOCKER`** is the row under a bid in `Wanted`.
+- **`TURNAROUND`, `FUEL`, `STORES`, `ALL`** are the top-up of the Exchange and of `Departure`. `Fuel and stores` leads to the shop.
+- **`STASH`, `LOAD`** are `Into the locker` and `Into the hold`. **`STOW ALL`, `LOAD ALL`** are `All that fits`. `LOAD ALL` counted the tonnes alone, and the server refused the rest.
+- **`CHECK DEBTS`** is `Pay the rent`. **`CO-OP / REFIT`, `WORKS / YARD`, `CREW & JOBS`** are on the panel bar and in the tabs.
+- **Gone by the rule that nothing is picked or praised:** the worth of the cargo and of the locker, the gain, what each port pays for all of it, the sorts by worth and by gain,
+  the reference price, and what refining would bring.
+- **Gone:** the filters by kind of good (the search finds them, and the supplies stand apart), the icon, the category and the code of a good, its share of the hold in percent, and the rent for seven days.
+
+### Left
+
+- **Not from the server:** why a part of a good is held, and out of which store a listing sells. A sale out of the locker sends no hint for `port.trade/locker` before the goods leave, so the client asks by itself after its
+  own sales, and one that was typed in another client shows only then.
+- **What a ship takes at all** (`accepts`) counts in the cargo window alone. The Exchange still offers ore to a ship that has no place for it, and the server refuses the sale.
+- **`Pay the rent` and the money** open the older tab with the debts, and the two links to the jobs the older tab `Jobs & crew`: `OpenRent` and `OpenJobsFromCargo` change that in one place each.
+- **With rent that is owed** and three goods in the locker the card scrolls by half a row at 1600 by 900.
+- **Not run against a real server:** a sale out of the locker beside a docked hold, a pilot of an organization, a ship for sale. Nobody pressed it by hand.
+
+## 17. Money, and prices and listings (boards 10a and 10b) as they are built
 
 What they do is in [07](07-unity-client.md#money). The pictures to put beside the boards:
 

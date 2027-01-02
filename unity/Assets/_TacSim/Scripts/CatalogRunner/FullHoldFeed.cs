@@ -62,6 +62,15 @@ namespace TacSim.Tests
             stowage["cargo_kg"] = JsonNode.FromLong(lots.Sum(lot => lot.Long("total_mass_kg")));
             stowage["cargo_l"] = JsonNode.FromLong(lots.Sum(lot => lot.Long("total_volume_l")));
             stowage["cargo_limit_kg"] = JsonNode.FromLong(limit * 1000L);
+            // The recorded ship is a Dray, whose hold takes no ore. One that has ore aboard is another ship.
+            if (lots.Any(lot => World.TacSimReference.HasGood(lot.Str("good")) && World.TacSimReference.Text("goods", lot.Str("good"), "stowage") == "stow.ore")) Accepts(trade, "stow.bulk", "stow.ore", "stow.propellant", "stow.provisions");
+        }
+
+        /// <summary>The kinds of stowage that the ship takes.</summary>
+        public static void Accepts(JsonNode trade, params string[] kinds)
+        {
+            var accepts = trade["ship"]["stowage"]["accepts"] = JsonNode.NewArray();
+            foreach (string kind in kinds) accepts.Add(JsonNode.FromString(kind));
         }
 
         /// <summary>What the server says while sales of the player have to settle first, and that ends by itself.</summary>

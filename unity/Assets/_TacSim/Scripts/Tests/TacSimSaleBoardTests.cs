@@ -225,7 +225,7 @@ namespace TacSim.Tests
             string Of(int typed, int quest, bool max = false) => Act(Board(trade, more: ask =>
             {
                 (ask.Lot, ask.IsMax, ask.QuestAmount) = (25, max, _ => quest);
-                if (typed > 0) ask.Typed = new Dictionary<ulong, int> { [1] = typed };
+                if (typed > 0) ask.Typed = new Dictionary<string, int> { [TacSimSaleBoard.KeyOf(1)] = typed };
             }));
             Assert.AreEqual("Buy 25 | 1,000 cr | on", Of(0, 0));
             Assert.AreEqual("Buy 40 | 1,600 cr | on", Of(0, 40));
