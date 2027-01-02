@@ -330,6 +330,62 @@ pub(crate) fn command_of(
     (match_id, Some(team), wingman.unwrap_or(Command::None))
 }
 
+/// The seat of `actor` in the running match of the centre that `match_id` is, with their side and
+/// whether they lead it. `None` aboard a ship and in a field, where nobody has a slot of the centre.
+fn centre_seat(w: &World, actor: ObjId, match_id: MatchId) -> Option<(Seat, bool)> {
+    if crate::match_::ship_sim::hosts(w, match_id) || crate::field::hosts(w, match_id) {
+        return None;
+    }
+    let seat = flying(w, actor)?;
+    let centre = w.module_state::<crate::match_::MatchBook>()?.centre();
+    if centre.match_id != Some(match_id) {
+        return None;
+    }
+    let slot = centre.slot_of_pilot(seat.driver)?;
+    let leads = centre.leads_side(slot.team, slot.account);
+    Some((seat, leads))
+}
+
+/// **Whether `actor` leads their side**, so whether `SIM CONCEDE` takes it from them: what
+/// [`crate::match_::lobby::concede`] itself asks. `None` for who holds no slot of the centre.
+pub(crate) fn leads(w: &World, actor: ObjId, match_id: MatchId) -> Option<bool> {
+    centre_seat(w, actor, match_id).map(|(_, leads)| leads)
+}
+
+/// **Whom `actor` may order now**, by the callsigns of the match: the `command` of their own
+/// keyframe. [`command_of`] says it, which `ORDER` itself asks. `None` for who may order nobody: a
+/// lead whose side is people alone, a wreck, a pair that a person flies.
+pub(crate) fn may_order(w: &World, actor: ObjId, held: &CockpitFrame) -> Option<serde_json::Value> {
+    if held.frame.wreck {
+        return None;
+    }
+    let (seat, _) = centre_seat(w, actor, held.match_id)?;
+    match command_of(w, &seat).2 {
+        Command::Squads(rosters) if !rosters.is_empty() => {
+            let record = w
+                .module_state::<crate::match_::MatchBook>()?
+                .get(held.match_id)?;
+            let squads: Vec<serde_json::Value> = rosters
+                .iter()
+                .map(|roster| {
+                    let units: Vec<String> = roster
+                        .units
+                        .iter()
+                        .filter_map(|unit| record.callsigns.get(unit))
+                        .map(ToString::to_string)
+                        .collect();
+                    serde_json::json!({ "id": roster.id.to_string(), "units": units })
+                })
+                .collect();
+            Some(serde_json::json!({ "squads": squads, "wingman": null }))
+        }
+        Command::Wingman { callsign, .. } => {
+            Some(serde_json::json!({ "squads": [], "wingman": callsign.to_string() }))
+        }
+        Command::Squads(_) | Command::None => None,
+    }
+}
+
 /// **`ORDER <squad|ALL> <objective> [HOLD FIRE]`** — command the side's machines
 /// (16b cut Y.1; doc 16 §3.7, §6; 16c N3, Q38).
 ///

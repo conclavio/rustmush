@@ -2719,6 +2719,22 @@ sensors hold the target, but whose side it is on is not. So a round on the pilot
 only while their own platform reads that contact as friendly. On any other target it counts, since a count
 that stood still after `Hit.` would give the friend away.
 
+The frame also says what the world knows beside it. Every frame has it, whatever asked for it: the push, the
+answer to a `PanelSubscribe`, `VIEW`, and a read order such as `SCAN` or `STATUS`.
+
+| Key | Meaning |
+| --- | --- |
+| `time_left_ms` | How long the match still has. Left out in an open field, which has no end |
+| `objective.hold_s` | In a hold: the whole seconds for which the square has to be held, as `SIM MODE` prints them. The square is `2 * radius_cells + 1` cells wide |
+| `leads` | In the simulator center: whether the pilot leads their side, so whether `SIM CONCEDE` takes it from them. It is there for every pilot with a slot, also in a detachment and in a wreck, and left out elsewhere |
+| `command` | In the center: whom `ORDER` takes an order for now, or left out for nobody. `{ "squads": [{ "id": "red-1", "units": ["RD", "RT"] }], "wingman": null }` for who leads and has machines, `{ "squads": [], "wingman": "RB" }` for a pilot beside whom a machine flies. In a detachment it is left out: `detachment` has the prefills there |
+| `ship_sim` | Aboard a ship: the simulator bay, its drill and the voyage |
+| `ship_sim.others` | Whether another person sits in a pod of this bay now. With the last one who leaves the match ends |
+
+`t_ms`, `age_ms` and `ready_in_ms` are of the moment when the arena made the frame. A read order sends the same
+frame again, so a client counts them from the time when it first saw that `t_ms`, and not from each arrival.
+The samples are `cockpit_hold.json` and `cockpit_detachment.json` in `web/src/lib/fixtures/cockpit/`.
+
 **After a match**, `arena.replay` has the whole count, wherever the playback stands and even when shots or
 keyframes were cut from the replay. Every round on one's own side is left out here.
 

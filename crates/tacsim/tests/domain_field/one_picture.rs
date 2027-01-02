@@ -200,6 +200,9 @@ async fn cf4_one_picture_of_the_site_in_both_layers_and_what_a_party_remembers()
         None,
         "a field has no time limit to show"
     );
+    for key in ["leads", "command", "ship_sim"] {
+        assert_eq!(frame_a.get(key), None, "`{key}` is of a simulator");
+    }
     let campaign = &frame_a["campaign"];
     assert_eq!(campaign["field"], json!(1), "{campaign}");
     assert_eq!(campaign["site"], json!("Ahuna Flank"));

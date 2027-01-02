@@ -270,6 +270,27 @@ pub fn contact_health(
     Some(reading.bands.tier(mask))
 }
 
+/// **The one path for a keyframe of `arena.cockpit`.** Every place that hands a pilot a frame (the
+/// push of the pulse, the query of the feed, `VIEW`, the read verbs, the refresh of a detachment)
+/// sends it through here, so each of them says the same: what the world knows of the pilot's
+/// authority and clock, a field's picture, and the simulator of a ship.
+#[must_use]
+pub(crate) fn pilot_payload(
+    w: &World,
+    reads: Option<&dyn crate::port::site_map::SurfaceReads>,
+    actor: ObjId,
+    payload: serde_json::Value,
+) -> serde_json::Value {
+    let payload = crate::detachment::commands::enrich(w, actor, payload);
+    // Doc 32 cut CF.4 (Q-CF-49, Q-CF-50): a field's campaign layer, sensed ground and rig panel;
+    // nothing on a simulator frame.
+    let payload = match reads {
+        Some(reads) => crate::port::site_map::cockpit_payload(w, reads, actor, payload),
+        None => payload,
+    };
+    crate::match_::ship_sim::cockpit_payload(w, actor, payload)
+}
+
 /// **The cockpit keyframe with each contact's `range_m` held** (16b cut B.4,
 /// `T-60`) against `ranges` — [`status_frame`]'s payload, its rows built by
 /// [`frame_contacts_held`]. What the bridge sends every pulse and what every read
@@ -1201,13 +1222,12 @@ pub fn view_frame_held(
     frame: &Frame,
     ranges: &BTreeMap<ContactId, u64>,
 ) -> serde_json::Value {
-    let payload = crate::detachment::commands::enrich(
+    let payload = pilot_payload(
         ctx.w,
+        Some(ctx),
         ctx.actor,
         status_frame_held(match_id, frame, ranges),
     );
-    // Doc 32 cut CF.4: a field's picture, as every cockpit keyframe carries it.
-    let payload = crate::port::site_map::cockpit_payload(ctx.w, ctx, ctx.actor, payload);
     let Some(ground) = ctx
         .w
         .module_state::<ArenaRegistry>()

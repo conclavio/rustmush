@@ -2982,13 +2982,19 @@ pub fn row_of_offer(
     found[0].clone()
 }
 
-/// The payload without the time left of the match, which the world adds and no frame holds.
+/// The payload without what the world adds and no frame holds: the time left of the match, and
+/// whether the pilot leads their side.
 pub fn without_time_left(mut payload: serde_json::Value) -> serde_json::Value {
-    let left = payload
-        .as_object_mut()
-        .and_then(|object| object.remove("time_left_ms"))
+    let object = payload.as_object_mut().expect("a frame");
+    let left = object
+        .remove("time_left_ms")
         .and_then(|left| left.as_i64())
         .expect("a match says how long it still has");
     assert!((1..=900_000).contains(&left), "{left}");
+    let leads = object.remove("leads");
+    assert!(
+        leads.is_some_and(|leads| leads.is_boolean()),
+        "a match says who leads"
+    );
     payload
 }
