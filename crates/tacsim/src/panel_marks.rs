@@ -19,7 +19,7 @@ use mush_core::{
 use mush_economy::{EconomicEvent, EconomyObserver, EconomyStore, ObligationId, VaultId, Written};
 use mush_inventory::{EndpointRef, InventoryHandles};
 
-use crate::port::berth::{berth_billed, berth_debtor_for};
+use crate::port::berth::{berth_billed, berth_debtor_for, locker_billed};
 use crate::port::credit::own_account_of;
 use crate::port::epoch::EpochKey;
 use crate::port::families::PortHandles;
@@ -297,13 +297,26 @@ fn mind_changed(w: &mut World, hull: ObjId) {
 }
 
 /// **The debt `id` was made, paid or ended.** When it is for the berth of a ship, those who may see her
-/// and read what is owed for her are told. The charge itself, which repeats, is in no row of hers.
-fn berth_debt_changed(w: &mut World, id: ObligationId) {
+/// and read what is owed for her are told, and when it is the rent of a locker, its owner while they
+/// stand at its port. The charge itself, which repeats, is in no row of either.
+fn port_debt_changed(w: &mut World, id: ObligationId) {
     let economy = w.module_state::<EconomyStore>();
     let debt = economy.and_then(|economy| economy.snapshot().obligation(id));
-    let debt = debt.filter(|debt| debt.schedule.cadence.is_none());
-    let billed = debt.and_then(|debt| Some((debt.debtor.clone(), berth_billed(debt)?.1)));
-    let Some((debtor, hull)) = billed else { return };
+    let Some(debt) = debt.filter(|debt| debt.schedule.cadence.is_none()) else {
+        return;
+    };
+    if let Some((venue, player)) = locker_billed(debt) {
+        let store = w.module_state::<TacsimStore>();
+        let locker = store.and_then(|store| store.lockers.get(&(player, venue.into())));
+        if let Some(vault) = locker.map(|locker| VaultId(locker.vault)) {
+            locker_changed(w, vault);
+        }
+        return;
+    }
+    let Some((_, hull)) = berth_billed(debt) else {
+        return;
+    };
+    let debtor = debt.debtor.clone();
     tell(w, everybody(w), |marks, w, sails| {
         if sails.may_see(w, hull)
             && berth_debtor_for(w, sails.actor, hull).as_ref() == Some(&debtor)
@@ -330,8 +343,9 @@ fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     }
 }
 
-/// A locker was opened. Its owner has a row for it from now on, while they stand at its port.
-pub(crate) fn locker_opened(w: &mut World, vault: VaultId) {
+/// A locker was opened, or a debt for its rent changed: its owner has a row with both, while they
+/// stand at its port.
+pub(crate) fn locker_changed(w: &mut World, vault: VaultId) {
     goods_changed(w, &BTreeSet::from([EndpointRef(vault)]));
 }
 
@@ -397,14 +411,14 @@ pub(crate) fn open_quotes_changed(w: &mut World, buyer: ObjId) {
     }
 }
 
-/// **The economy's word on a player's money and their berths.**
+/// **The economy's word on a player's money and what they owe a port.**
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
 
 impl EconomyObserver for PanelMoney {
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, ev: &EconomicEvent) {
         match ev {
-            EconomicEvent::ObligationChanged { id, .. } => berth_debt_changed(ctx.w, *id),
+            EconomicEvent::ObligationChanged { id, .. } => port_debt_changed(ctx.w, *id),
             EconomicEvent::ContractChanged { .. }
             | EconomicEvent::TransactionPosted { .. }
             | EconomicEvent::HoldChanged { .. }

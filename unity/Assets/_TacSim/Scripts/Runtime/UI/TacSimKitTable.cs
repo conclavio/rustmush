@@ -704,12 +704,14 @@ namespace TacSim.UI
                 WriteOpen(view);
                 PaintFill(view);
                 WritePart(view);
+                float end = 0f;
                 for (int i = 0; i < Mathf.Max(view.Cells.Count, row.Cells?.Length ?? 0); i++)
                 {
                     if (i == view.Cells.Count) view.Cells.Add(new CellView());
                     var cell = row.Cells != null && i < row.Cells.Length ? row.Cells[i] : null;
                     int at = i;
                     float need = WriteCell(view, view.Cells[i], cell, () => view.Row?.Cells?[at]), part = PartIn(view, i);
+                    if (cell?.Span > 1 && i + cell.Span >= columns.Count && IsOneLine(cell)) end = need + 2f * columns[i].Air;
                     if (i >= view.Needs.Length || cell == null && part <= 0f || cell?.Span > 1) continue;
                     view.Needs[i] = need + part + (i == 0 ? Indent(row) : 0f) + 2f * columns[i].Air;
                 }
@@ -722,7 +724,8 @@ namespace TacSim.UI
                 Say(ref view.Second, view.Root, row.Says ?? row.Second, 12, TacSimFace.Body, TacSimPalette.TextMuted);
                 if (view.Second != null && view.Second.horizontalOverflow != HorizontalWrapMode.Wrap) view.Second.horizontalOverflow = HorizontalWrapMode.Wrap;
                 WriteMarks(view);
-                if (view.Needs.Length > 0) view.Needs[view.Needs.Length - 1] = NeedOfActs(view);
+                // A figure that stands where other rows have their acts does not wrap, and needs its room also where no row has one.
+                if (view.Needs.Length > 0) view.Needs[view.Needs.Length - 1] = Mathf.Max(NeedOfActs(view), end);
                 // Its column has no words, and would give all its width to one that lacks some: the ring then stands on the name.
                 if ((row.Radio != null || row.Tick != null) && view.Needs.Length > 0) view.Needs[0] = Mathf.Max(view.Needs[0], RadioColumn);
             }

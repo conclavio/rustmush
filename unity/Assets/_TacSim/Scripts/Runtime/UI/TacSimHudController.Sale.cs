@@ -45,10 +45,9 @@ namespace TacSim.UI
 
         // ---- The player's own listings ------------------------------------------------------------------------
 
-        private const string FinanceFeed = "port.finance", MyListings = "my_listings";
-        private readonly PortFeedPane _ownListings = new PortFeedPane(FinanceFeed, MyListings);
+        private readonly PortFeedPane _ownListings = new PortFeedPane(TacSimMarketBooks.Feed, TacSimListingRows.Listings);
         /// <summary>What the player has listed, and the organizations that they act for.</summary>
-        internal PortSectionView OwnListings => _ownListings.View(MyListings);
+        internal PortSectionView OwnListings => _ownListings.View(TacSimListingRows.Listings);
 
         /// <summary>
         /// In each frame. `listings` has the player's own bids among the others and does not say which ones they are, so this section is asked for while that

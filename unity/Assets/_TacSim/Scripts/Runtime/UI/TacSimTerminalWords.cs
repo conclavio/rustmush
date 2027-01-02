@@ -57,7 +57,8 @@ namespace TacSim.UI
 
         private static string TitleOf(TradeTerminalTab tab) => tab switch
         {
-            TradeTerminalTab.History => "24-week history",
+            TradeTerminalTab.Prices => "Prices and listings",
+            TradeTerminalTab.Money => "Money",
             TradeTerminalTab.Jobs => "Jobs and crew",
             TradeTerminalTab.Industry => "Works and shipyard",
             TradeTerminalTab.Sailing => "Sailing plan",

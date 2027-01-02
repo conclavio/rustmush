@@ -33,7 +33,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
     internal static readonly string[] LogSourceNames =
         ["Note", "Command", "Room", "Way", "QuestWay", "Speech", "Weather", "Page", "Ooc", "Channel", "Mail", "System", "Notice", "Fight", "Cockpit"];
-    internal static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing"];
+    internal static readonly string[] TradeTerminalTabNames = ["Exchange", "Prices", "Jobs", "Industry", "Sailing", "Money"];
     internal static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
     internal static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
     internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
@@ -349,13 +349,8 @@ public static partial class TacSimStateExtractor
         bool open = reader.IsUnityGameObjectFieldActive(hudInst, "_tradePanel");
         string? tab = EnumName(TradeTerminalTabNames, reader.ReadInt32Field(hudInst, "<ActiveTradeTab>k__BackingField"));
         Dictionary<string, object?>? extra = null;
-        ulong econ = reader.ReadObjectFieldPtr(hudInst, "<EconomyPanels>k__BackingField");
-        if (open && MonoMemoryReader.IsValidPtr(econ))
-        {
-            var openSubs = OpenSubPanels(reader, hudInst, econ, tab);
-            if (openSubs.Count > 0)
-                extra = new Dictionary<string, object?> { ["openSubPanels"] = openSubs };
-        }
+        if (open && OpenSubPanels(reader, hudInst, tab) is { Count: > 0 } openSubs)
+            extra = new Dictionary<string, object?> { ["openSubPanels"] = openSubs };
         return new ModalSnapshot
         {
             Id = "trade_terminal",
@@ -368,39 +363,14 @@ public static partial class TacSimStateExtractor
         };
     }
 
-    /// <summary>
-    /// The desks that are open on this tab of the trade terminal, the one in front first, and at the works its open section. A desk stays open when the
-    /// player turns to another tab, where nobody sees it. Of the History desks only one shows, and the others wait behind it.
-    /// </summary>
-    private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong hudInst, ulong econ, string? tab)
+    /// <summary>Where the tab of the trade terminal is a desk with a sidebar, its open section, by the name that the client gives it.</summary>
+    private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong hudInst, string? tab)
     {
-        var open = new List<string>();
-        void Add(string name, ulong panel)
-        {
-            if (reader.IsUnityGameObjectActive(panel)) open.Add(name);
-        }
-        if (tab == "History")
-        {
-            ulong front = reader.ReadObjectFieldPtr(econ, "_frontDesk");
-            // Without a front desk that is open, the client shows the last of these.
-            var desks = new List<(string Name, ulong Panel)>
-            {
-                ("Vaults", reader.ReadObjectFieldPtr(econ, "_vaultsPanel")),
-                ("Assets", reader.ReadObjectFieldPtr(econ, "_assetsPanel")),
-                ("TreasuryDesk", reader.ReadObjectFieldPtr(econ, "_treasuryDeskPanel")),
-                ("LotInspector", reader.ReadObjectFieldPtr(econ, "_lotInspectorPanel"))
-            };
-            foreach (var (name, panel) in desks.OrderByDescending(desk => desk.Panel == front)) Add(name, panel);
-            Add("PostAsk", reader.ReadObjectFieldPtr(econ, "_postAskPanel"));
-            Add("PostBid", reader.ReadObjectFieldPtr(econ, "_postBidPanel"));
-        }
-        else if (tab == "Industry")
-        {
-            // The works has one section open at a time, by the name that the client gives it.
-            ulong works = reader.ReadObjectFieldPtr(hudInst, "<Works>k__BackingField");
-            if (MonoMemoryReader.IsValidPtr(works) && reader.ReadStringField(works, "<OpenSection>k__BackingField") is { Length: > 0 } section) open.Add(section);
-        }
-        return open;
+        ulong works = tab == "Industry" ? reader.ReadObjectFieldPtr(hudInst, "<Works>k__BackingField") : 0;
+        ulong desk = tab == "Money" ? reader.ReadObjectFieldPtr(hudInst, "<Money>k__BackingField") : tab == "Prices" ? reader.ReadObjectFieldPtr(hudInst, "<Prices>k__BackingField") : 0;
+        string? section = MonoMemoryReader.IsValidPtr(works) ? reader.ReadStringField(works, "<OpenSection>k__BackingField")
+            : MonoMemoryReader.IsValidPtr(desk) ? reader.ReadStringField(desk, "<OpenSection>k__BackingField") : null;
+        return section is { Length: > 0 } ? [section] : [];
     }
 
     private static ModalSnapshot ReadQuestDialogModal(MonoMemoryReader reader, ulong hudInst)

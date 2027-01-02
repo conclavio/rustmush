@@ -472,33 +472,6 @@ namespace TacSim.Tests
             });
         }
 
-        [Test]
-        public void ThePortWindowKeepsItsHeightWithAPaneOpen()
-        {
-            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings" })
-                With(id, (stage, _) =>
-                {
-                    var body = stage.Hud.EconomyPanels.HistoryTabBody;
-                    var panes = body.transform.Cast<Transform>().Select(pane => (RectTransform)pane).Where(Seen).ToList();
-                    foreach (var pane in panes.Where(pane => pane.anchorMin.y == 1f))
-                        Assert.GreaterOrEqual(pane.offsetMin.y, -stage.Hud.Terminal.BodyHeight - 0.01f, $"{id}: {pane.name}");
-                    // What the server answers to a button of the pane stands below it.
-                    var log = panes.Single(pane => pane.name == "HistoryViewport");
-                    float height = (log.anchorMax.y - log.anchorMin.y) * stage.Hud.Terminal.BodyHeight + log.offsetMax.y - log.offsetMin.y;
-                    Assert.GreaterOrEqual(height, 40f, id);
-                });
-        }
-
-        [Test]
-        public void TheButtonOfADeskBringsItToTheFront_AndClosesItThere() => With("coop-vaults", (stage, _) =>
-        {
-            var panels = stage.Hud.EconomyPanels;
-            stage.Press("Assets");
-            Assert.IsTrue(panels.IsAssetsOpen, "it was behind the vaults");
-            stage.Press("Assets");
-            Assert.IsFalse(panels.IsAssetsOpen);
-        });
-
         // ---- Words ------------------------------------------------------------------------------------------
 
         [Test]

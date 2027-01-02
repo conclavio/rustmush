@@ -113,10 +113,16 @@ namespace TacSim.Tests
             }
             Draw(new TacSimKitBoxLook { Words = "Stickney Yards", Aside = "Shipyard on Phobos, Mars" });
             Assert.AreEqual("Stickney Yards | Shipyard on Phobos, Mars", box.Shown);
+            Assert.IsTrue(box.SaysAll);
             Assert.AreEqual(TacSimPalette.ControlBorder, Skin(box.Root).Ring);
             // In CI a letter is 8 wide: 112 and 192.
             Draw(new TacSimKitBoxLook { Words = "Stickney Yards", Aside = "Shipyard on Phobos, Mars" }, 330f);
             Assert.AreEqual("Stickney Yards", box.Shown, "it is not cut");
+            Assert.IsFalse(box.SaysAll);
+            Draw(new TacSimKitBoxLook { Words = "Stickney Yards" }, 100f);
+            Assert.IsFalse(box.SaysAll, "its own words are cut");
+            Draw(new TacSimKitBoxLook { Words = "Stickney Yards" }, 330f);
+            Assert.IsTrue(box.SaysAll);
             Draw(new TacSimKitBoxLook { Words = "Stickney Yards", IsOpen = true });
             Assert.AreEqual(TacSimPalette.Cyan, Skin(box.Root).Ring);
             Draw(new TacSimKitBoxLook { Hint = "Pick a place" });
