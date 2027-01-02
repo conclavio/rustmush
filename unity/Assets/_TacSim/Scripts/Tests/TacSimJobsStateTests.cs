@@ -14,7 +14,8 @@ namespace TacSim.Tests
     [TestFixture]
     internal sealed class TacSimJobsStateTests
     {
-        private const string Opening = "port.jobs board work | port.fleet passengers", OneKind = "survey";
+        /// <summary>The ships are for the filed plan: the board says which jobs end at a port of it.</summary>
+        private const string Opening = "port.jobs board work | port.fleet passengers hulls", OneKind = "survey";
         private static readonly int? None = null;
 
         /// <summary>The client beside the recorded server, in the Exchange Hall, with the window closed.</summary>
@@ -88,7 +89,7 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, Asks(stage));
             Assert.AreEqual((PortSectionState.Data, PortSectionState.Data), (state.Finished.State, state.Passengers.State));
             Assert.AreEqual(1, state.CountOf(TacSimJobsSection.Passengers));
-            Assert.AreEqual(string.Empty, Opens(stage, TacSimJobsSection.Board));
+            Assert.AreEqual("port.fleet hulls", Opens(stage, TacSimJobsSection.Board));
             stage.Server.Change("port.fleet/passengers");
             Assert.AreEqual("port.fleet passengers", Asks(stage), "the finished ones are not on the screen");
         });
@@ -166,7 +167,13 @@ namespace TacSim.Tests
             var all = state.Board;
             Assert.AreEqual((PortSectionState.Data, 9), (all.State, state.CountOf(TacSimJobsSection.Board)));
             state.Ask(null, OneKind);
-            Assert.AreEqual(PortSectionState.Loading, state.Board.State);
+            Assert.AreEqual((PortSectionState.Data, false, string.Empty), (state.Board.State, state.AsksForOneKind, Asks(stage)), "all jobs are here already");
+            state.Ask(null, null);
+            MoreThanItSends(stage, true);
+            state.AskAgain(TacSimJobsSection.Board);
+            Asks(stage);
+            state.Ask(null, OneKind);
+            Assert.AreEqual((PortSectionState.Loading, true), (state.Board.State, state.AsksForOneKind));
             Assert.AreEqual(9, state.CountOf(TacSimJobsSection.Board), "the number of all jobs stays");
             stage.Server.Frames["port.jobs"]["board"] = List(3);
             stage.Server.Frames["port.jobs"]["board"]["venue"] = JsonNode.FromString("ceres");
@@ -177,20 +184,41 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, Asks(stage), "the same pick again");
             state.Ask("stickney", OneKind);
             Assert.AreEqual((true, None), (state.Whole == null, state.CountOf(TacSimJobsSection.Board)), "nobody has read all jobs of that port");
-            Assert.AreEqual("port.jobs kind=survey venue=stickney board", Asks(stage));
+            Assert.AreEqual("port.jobs venue=stickney board", Asks(stage), "the one kind is asked for only when the board does not have all");
+            Assert.AreEqual(3, state.CountOf(TacSimJobsSection.Board));
+            MoreThanItSends(stage, true);
+            state.AskAgain(TacSimJobsSection.Board);
+            Assert.AreEqual("port.jobs venue=stickney board | port.jobs kind=survey venue=stickney board", Asks(stage), "now it does not");
             state.Ask("stickney", null);
-            Assert.IsNull(state.CountOf(TacSimJobsSection.Board));
             Assert.AreEqual("port.jobs venue=stickney board", Asks(stage));
             Assert.AreEqual(3, state.CountOf(TacSimJobsSection.Board));
             Assert.AreEqual(("stickney", (string)null), (state.Venue, state.Kind));
+        });
+
+        private static void MoreThanItSends(ScreenStage stage, bool more) => stage.Server.Frames["port.jobs"]["board"]["more_posted"] = JsonNode.FromBool(more);
+
+        /// <summary>No hint tells of the time of a job on the board either.</summary>
+        [Test]
+        public void AJobOfTheBoardThatRunsOut_IsAskedAboutOnce() => With((stage, _) =>
+        {
+            Opens(stage, TacSimJobsSection.Board);
+            MoneyStage.After(stage, 50f);
+            Assert.AreEqual(string.Empty, Asks(stage));
+            MoneyStage.After(stage, 15f);
+            Assert.AreEqual("port.jobs board", Asks(stage));
+            Assert.AreEqual(string.Empty, Asks(stage));
+        }, server =>
+        {
+            var frame = server.Frames["port.jobs"];
+            frame["board"]["rows"][0]["term"] = JsonNode.Parse($@"{{""kind"":""by"",""deadline_ic"":{frame.Long("now_ic") + 60 * 24}}}");
         });
 
         [Test]
         public void APickBeforeTheTabOpens_IsAskedForWhenItDoes() => With((stage, state) =>
         {
             stage.Hud.OpenJobs(TacSimJobsSection.Board, OneKind);
-            Assert.AreEqual("port.jobs kind=survey board | port.jobs work | port.fleet passengers", Asks(stage));
-            Assert.AreEqual((OneKind, None), (state.Kind, state.CountOf(TacSimJobsSection.Board)));
+            Assert.AreEqual(Opening, Asks(stage), "whether all of them come with the board is not known before");
+            Assert.AreEqual((OneKind, (int?)9), (state.Kind, state.CountOf(TacSimJobsSection.Board)));
             stage.Hud.OpenJobs(TacSimJobsSection.Crew);
             Assert.AreEqual(OneKind, state.Kind, "a way to another section leaves the pick");
         });
@@ -205,8 +233,8 @@ namespace TacSim.Tests
             Asks(stage);
             Assert.AreEqual(("luna", OneKind), (state.Venue, state.Kind), "a walk in the same port leaves it");
             MoveTo(stage, "stickney");
-            StringAssert.Contains("port.jobs kind=survey board", Asks(stage));
-            Assert.AreEqual(((string)null, OneKind, None), (state.Venue, state.Kind, state.CountOf(TacSimJobsSection.Board)));
+            StringAssert.Contains("port.jobs board", Asks(stage));
+            Assert.AreEqual(((string)null, OneKind, (int?)9), (state.Venue, state.Kind, state.CountOf(TacSimJobsSection.Board)));
         });
 
         [Test]
@@ -310,17 +338,17 @@ namespace TacSim.Tests
         {
             var hud = stage.Hud;
             var pages = TacSimMoneySections.Ids(TacSimJobsSection.Board).ToList();
-            DeskStandIn.Fill(hud.Jobs, pages.Skip(1));
+            DeskStandIn.Fill(hud.Jobs, pages.Take(5));
             hud.OpenJobs(TacSimJobsSection.Crew, OneKind);
             stage.Pass(ScreenStage.SettleMs);
             Assert.AreEqual(("JobsTabBody", TradeTerminalTab.Jobs, (string)null, false), (BodyOf(stage), hud.ActiveTradeTab, hud.JobsState.Kind, hud.Jobs.IsOpen));
             Assert.IsFalse(stage.Hud.Terminal.Root.GetComponentsInChildren<Transform>(true).First(one => one.name == TacSimTerminal.RefreshName).gameObject.activeSelf);
             StringAssert.Contains("crew_for_hire", Asks(stage), "the older body asks for its own");
             hud.CloseTradeTerminal();
-            DeskStandIn.Fill(hud.Jobs, pages.Take(1));
+            DeskStandIn.Fill(hud.Jobs, pages.Skip(5));
             stage.Server.Asked.Clear();
             hud.OpenJobs(TacSimJobsSection.InHand);
-            Assert.AreEqual(Opening, Asks(stage), "the older body asks for nothing any more");
+            Assert.AreEqual("port.jobs board work | port.fleet passengers", Asks(stage), "the older body asks for nothing any more");
             Assert.AreEqual(TacSimHudController.JobsBodyName, BodyOf(stage));
         }, stands: false);
 
@@ -430,7 +458,6 @@ namespace TacSim.Tests
             ScreenStage.AMoment();
             band.Button.Button.onClick.Invoke();
             Assert.AreEqual(("Board", "survey"), (stage.Hud.Jobs.OpenSection, state.Kind));
-            Assert.AreEqual("port.jobs kind=survey board", Asks(stage));
             Assert.AreEqual(SignedWords, Band(stage).Words, "they stand there now");
             Opens(stage, TacSimJobsSection.Salvage);
             Assert.AreEqual($"{SignedWords}\nShow the surveys", band.Words, "the pick is still there, and the board is not");

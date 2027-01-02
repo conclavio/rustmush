@@ -71,7 +71,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-jobs", stage =>
+        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-jobs-passengers", stage =>
         {
             stage.Press("Post Escort");
             Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
@@ -84,7 +84,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-jobs", stage =>
+        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-jobs-passengers", stage =>
         {
             // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
             stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
@@ -366,7 +366,7 @@ namespace TacSim.Tests
 
         [TestCase("trade-exchange", 1)]
         [TestCase("offer-bid", 7)]
-        [TestCase("trade-jobs", 6)]
+        [TestCase("trade-jobs-passengers", 6)]
         [TestCase("trade-jobs-salvage", 9)]
         [TestCase("trade-operations", 3)]
         [TestCase("sailing-plan", 3)]

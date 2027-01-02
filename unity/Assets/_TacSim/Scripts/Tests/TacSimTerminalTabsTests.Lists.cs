@@ -16,7 +16,7 @@ namespace TacSim.Tests
     {
         // ---- The room -----------------------------------------------------------------------------------------
 
-        [TestCase("trade-jobs")]
+        [TestCase("trade-jobs-passengers")]
         [TestCase("trade-jobs-salvage")]
         public void TheListsHaveTheHeight_AndNothingStandsOnAnotherPart(string id) => With(id, stage =>
         {
@@ -47,7 +47,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-jobs", stage =>
+        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-jobs-passengers", stage =>
         {
             float From(string name) => Place(stage, name).Top;
             var before = From("JobCardsPanel");
@@ -64,7 +64,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-jobs", stage =>
+        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-jobs-passengers", stage =>
         {
             var content = Body(stage).transform.Find("JobCardsPanel").GetComponent<ScrollRect>().content;
             Answers(stage, 64);

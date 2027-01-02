@@ -36,7 +36,7 @@ namespace TacSim.UI
                 ShowDeskTab(TradeTerminalTab.Jobs);
                 return;
             }
-            if (section == TacSimJobsSection.Board && kind != null) JobsState.Ask(JobsState.Venue, kind);
+            if (section == TacSimJobsSection.Board && kind != null) JobsBoard.Turn(JobsState.Venue, kind);
             Jobs.Turn(section?.ToString());
             ShowDeskTab(TradeTerminalTab.Jobs);
         }

@@ -64,6 +64,39 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The same in a sentence, behind what is done with it: `the haul of 3 t of metal concentrate to Stickney Yards`, `the escort of Poster Moth at Ahuna Flank`.</summary>
+        internal static string The(JsonNode row)
+        {
+            string kind = NameOf(row.Str("kind")).ToLowerInvariant();
+            if (row.Str("kind") != "escort") return $"the {kind} of {About(row)}";
+            var about = AboutOf(row);
+            var way = about["journey"];
+            return $"the {kind} of {Plain(about, "hull_name", "whoever takes the haul")} {(way.Str("kind") == "passage" ? "from " : string.Empty)}{Journey(way)}";
+        }
+
+        /// <summary>Whether the server said all that a player has to know before they take this job: what it is about, the pay, the bond and the time.</summary>
+        internal static bool SaysItsTerms(JsonNode row)
+        {
+            bool IsNamed(JsonNode place) => IsText(place, "port_name");
+            bool IsToldAbout()
+            {
+                var about = AboutOf(row);
+                switch (row.Str("kind"))
+                {
+                    case "haul": return about["qty"].IsNumber && IsText(about, "good_label") && IsNamed(about["to"]);
+                    case "escort":
+                        var way = about["journey"];
+                        return about.ContainsKey("hull_name") && (way.Str("kind") == "passage" ? IsNamed(way["from"]) && IsNamed(way["to"]) : way.Str("kind") == "field" && IsNamed(way));
+                    case "retrieval": return IsText(about, "hull_name") && IsNamed(about["to"]);
+                    case "survey": return IsText(about, "block") && IsNamed(about) && about["pocket_count"].IsNumber;
+                    default: return false;
+                }
+            }
+            var term = row["term"];
+            bool hasTime = term.Str("kind") == "from_acceptance" ? term["term_ic_secs"].IsNumber : term.Str("kind") == "by" ? term["deadline_ic"].IsNumber : term.Str("kind") == "on_performance";
+            return row["pay_minor"].IsNumber && (row["bond_minor"].IsNumber || IsNullField(row, "bond_minor")) && hasTime && IsToldAbout();
+        }
+
         private static string Goods(JsonNode haul)
         {
             string name = Named(haul, "good_label"), good = haul.Str("good");
@@ -143,7 +176,7 @@ namespace TacSim.UI
         }
 
         /// <summary>A game day is an hour of the player.</summary>
-        private static bool IsDayAnHour => !TacSimIcRate.IsStopped && TacSimIcRate.Now == UsualRate;
+        internal static bool IsDayAnHour => !TacSimIcRate.IsStopped && TacSimIcRate.Now == UsualRate;
 
         /// <summary>
         /// The wage of a person: `20 cr an hour (game day)`, and under it `480 cr a real day`. At another rate of the clock `20 cr a game day` alone.

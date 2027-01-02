@@ -35,6 +35,8 @@ namespace TacSim.UI
     internal sealed class TacSimKitCell
     {
         public string Words;
+        /// <summary>A bold word before them, such as the kind of a job. They go on behind it, and from their second line on they begin at the left. Not with parts, a figure or a unit.</summary>
+        public string Lead;
         /// <summary>Behind the figure, quieter, such as "cr a tonne".</summary>
         public string Unit;
         /// <summary>The unit is a word and no part of the figure, such as "tomorrow" behind an hour.</summary>
@@ -71,7 +73,7 @@ namespace TacSim.UI
 
         internal bool ReadsAs(TacSimKitCell other)
         {
-            if (other == null || Words != other.Words || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || TagIsFirst != other.TagIsFirst || OverTag != other.OverTag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
+            if (other == null || Words != other.Words || Lead != other.Lead || Unit != other.Unit || UnitIsWords != other.UnitIsWords || IsWhole != other.IsWhole || Second != other.Second || SecondIsFigure != other.SecondIsFigure || First != other.First || Third != other.Third || SecondInk != other.SecondInk || ThirdInk != other.ThirdInk || Tag != other.Tag || TagIsFirst != other.TagIsFirst || OverTag != other.OverTag || IsFigure != other.IsFigure || IsStrong != other.IsStrong ||
                 Ink != other.Ink || Span != other.Span || IsStacked != other.IsStacked || (Parts?.Count ?? -1) != (other.Parts?.Count ?? -1)) return false;
             for (int i = 0; Parts != null && i < Parts.Count; i++)
                 if (Parts[i].Words != other.Parts[i].Words || (Parts[i].Open == null) != (other.Parts[i].Open == null)) return false;
@@ -209,6 +211,8 @@ namespace TacSim.UI
         private const float NameLine = 17f, SmallLine = 16f, GroupLine = 18f, Air = 11f, UnderRow = 8f;
         /// <summary>Between a figure and its unit, as wide as a letter of the face.</summary>
         private const float UnitGap = 8f;
+        /// <summary>Between a bold word and the words behind it.</summary>
+        private const float LeadGap = 4f;
         /// <summary>A name that wraps still gets so much of a line.</summary>
         private const float LeastWords = 90f;
         /// <summary>The line under a figure widens the column up to this, and wraps beyond.</summary>
@@ -237,6 +241,8 @@ namespace TacSim.UI
         private sealed class CellView
         {
             public Text First, Words, Unit, Second, Third;
+            /// <summary>The bold word before the words, and what of them has no room on its line.</summary>
+            public Text Lead, Tail;
             public TacSimKitTag Tag;
             public readonly List<PartView> Parts = new List<PartView>();
             public int PartsUsed;
@@ -835,6 +841,9 @@ namespace TacSim.UI
             var color = ColorOf(cell?.Ink ?? TacSimKitInk.Plain);
             float need = 0f;
             if (Say(ref on.Words, view.Root, parts ? null : cell?.Words, isSmall ? 12 : 13, face, color)) need = WidthOf(on.Words);
+            bool leads = !parts && !string.IsNullOrEmpty(cell?.Lead);
+            if (Say(ref on.Lead, view.Root, leads ? cell.Lead : null, 13, TacSimFace.Strong, color)) need += LeadGap + WidthOf(on.Lead);
+            Say(ref on.Tail, view.Root, leads ? cell.Words : null, 13, face, color);
             if (Say(ref on.Unit, view.Root, parts ? null : cell?.Unit, 13, cell?.UnitIsWords == true ? TacSimFace.Body : TacSimFace.Number, TacSimPalette.TextMuted)) need += UnitGap + WidthOf(on.Unit);
             if (Say(ref on.First, view.Root, cell?.First, 12, TacSimFace.Body, TacSimPalette.TextMuted)) need = Mathf.Max(need, WidthOf(on.First));
             if (Say(ref on.Second, view.Root, cell?.Second, 12, cell?.SecondIsFigure == true ? TacSimFace.Number : TacSimFace.Body, cell?.SecondInk is { } quiet ? ColorOf(quiet) : TacSimPalette.TextMuted))
@@ -1116,6 +1125,7 @@ namespace TacSim.UI
                 y += SmallLine;
             }
             if (cell.Parts != null) y += LayParts(on, cell, left, room, isRight, y, measuresOnly);
+            else if (!string.IsNullOrEmpty(cell.Lead)) y += LayLead(on, cell, left, room, y, measuresOnly);
             else if (!string.IsNullOrEmpty(cell.Words) || !string.IsNullOrEmpty(cell.Unit))
             {
                 bool wraps = !IsOneLine(cell);
@@ -1156,6 +1166,38 @@ namespace TacSim.UI
                 y = Mathf.Max(y, top + cell.OverTag + TacSimKitTag.Height);
             }
             return y - top;
+        }
+
+        /// <summary>A bold word, and behind it as many of the words as have room. The others go on under it, over the whole width.</summary>
+        private static float LayLead(CellView on, TacSimKitCell cell, float left, float room, float top, bool measuresOnly)
+        {
+            float from = Mathf.Min(room, WidthOf(on.Lead) + LeadGap), behind = room - from;
+            string words = cell.Words ?? string.Empty, head = words, rest = string.Empty;
+            bool any = words.Length > 0;
+            if (any)
+            {
+                on.Words.horizontalOverflow = HorizontalWrapMode.Overflow;
+                on.Words.text = words;
+                if (WidthOf(on.Words) > behind)
+                {
+                    head = TacSimKitWords.Broken(on.Words, words, behind)[0];
+                    on.Words.text = head;
+                    if (WidthOf(on.Words) > behind) head = string.Empty;
+                    rest = words.Substring(head.Length).TrimStart(' ');
+                }
+                on.Words.text = head;
+                on.Tail.horizontalOverflow = HorizontalWrapMode.Wrap;
+                TacSimKitWords.Switch(on.Words, head.Length > 0);
+                TacSimKitWords.Switch(on.Tail, rest.Length > 0);
+            }
+            float more = rest.Length == 0 ? 0f : NameLine * TacSimKitWords.Lines(on.Tail, rest, room);
+            if (!measuresOnly)
+            {
+                Hang(on.Lead, false, left, top, from, NameLine);
+                if (any) Hang(on.Words, false, left + from, top, behind, NameLine);
+                if (more > 0f) Hang(on.Tail, false, left, top + NameLine, room, more);
+            }
+            return NameLine + more;
         }
 
         private static void Hang(Text text, bool isRight, float x, float y, float width, float height)
@@ -1442,7 +1484,7 @@ namespace TacSim.UI
             {
                 string unit = Of(cell.Unit);
                 Add(Of(cell.First));
-                Add(unit.Length == 0 ? Of(cell.Words) : $"{Of(cell.Words)} {unit}".Trim());
+                Add(Of(cell.Lead).Length > 0 ? $"{Of(cell.Lead)} {Of(cell.Words)} {Of(cell.Tail)}".Replace("  ", " ").Trim() : unit.Length == 0 ? Of(cell.Words) : $"{Of(cell.Words)} {unit}".Trim());
                 if (cell.PartsUsed > 0) Add(string.Join(isStacked ? " / " : " ", cell.Parts.Take(cell.PartsUsed).Where(part => part.Box.gameObject.activeSelf).Select(part => part.Text.text)));
                 Add(Of(cell.Second));
                 Add(Of(cell.Third));

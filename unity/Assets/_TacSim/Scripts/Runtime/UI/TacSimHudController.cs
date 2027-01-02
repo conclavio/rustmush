@@ -207,8 +207,8 @@ namespace TacSim.UI
             BookedPassenger.Follow(feeds);
             FollowOwnListings(feeds);
             Cargo?.FollowFeeds(feeds);
-            // The runs of the Exchange go behind the filed plan too.
-            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange);
+            // The runs of the Exchange go behind the filed plan too, and the job board says which jobs end at a port of it.
+            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange) || isJobs && Jobs.OpenSection == nameof(TacSimJobsSection.Board);
             PlanDraft.Tick();
             FollowHelmState();
             // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.
