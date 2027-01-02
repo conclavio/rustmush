@@ -1,0 +1,693 @@
+{
+  "blocked": false,
+  "callsign": "RZ",
+  "catchup": null,
+  "cell": [
+    6,
+    95
+  ],
+  "contacts": [
+    {
+      "age_ms": 36,
+      "age_s": 0,
+      "alias": null,
+      "aspect": "right",
+      "band": "close",
+      "bearing_deg": 0,
+      "cell": [
+        6,
+        97
+      ],
+      "class": "unknown",
+      "condition": null,
+      "designator": "X1",
+      "facing": "right",
+      "fatal": null,
+      "friendly": false,
+      "health": null,
+      "id": "4f54d4421b11222a",
+      "moving": false,
+      "odds": [],
+      "party": null,
+      "range_m": 50,
+      "reads_dead": false,
+      "relation": "unknown",
+      "relative_deg": 270,
+      "unit_type": null
+    },
+    {
+      "age_ms": 36,
+      "age_s": 0,
+      "alias": null,
+      "aspect": "right",
+      "band": "close",
+      "bearing_deg": 0,
+      "cell": [
+        6,
+        99
+      ],
+      "class": "unknown",
+      "condition": null,
+      "designator": "X2",
+      "facing": "right",
+      "fatal": null,
+      "friendly": false,
+      "health": null,
+      "id": "90bd21f248f3cea5",
+      "moving": false,
+      "odds": [],
+      "party": null,
+      "range_m": 50,
+      "reads_dead": false,
+      "relation": "unknown",
+      "relative_deg": 270,
+      "unit_type": null
+    }
+  ],
+  "detachment": {
+    "all_order_prefill": "ORDER DT:131073:428757924088006202:1 ALL ",
+    "id": "131073",
+    "leader_slot": 1,
+    "my_order": {
+      "from": "Pilot0",
+      "objective": "ADVANCE 64,97",
+      "response": null,
+      "sequence": "1"
+    },
+    "negative_command": "NEGATIVE DT:131073:428757924088006202 1",
+    "revision": "428757924088006202",
+    "slots": [
+      {
+        "callsign": "RD",
+        "controller": "player",
+        "order_prefill": "ORDER DT:131073:428757924088006202:1 1 ",
+        "pilot": "Pilot0",
+        "slot": 1
+      },
+      {
+        "callsign": "RZ",
+        "controller": "player",
+        "order_prefill": "ORDER DT:131073:428757924088006202:1 2 ",
+        "pilot": "Pilot1",
+        "slot": 2
+      },
+      {
+        "callsign": "RN",
+        "controller": "automated",
+        "order_prefill": "ORDER DT:131073:428757924088006202:1 3 ",
+        "pilot": null,
+        "slot": 3
+      }
+    ],
+    "term": "1",
+    "wilco_command": "WILCO DT:131073:428757924088006202 1"
+  },
+  "ecm": null,
+  "heading_deg": 90,
+  "heading_mdeg": 90000,
+  "heat": null,
+  "immobile": false,
+  "leads": false,
+  "lock": null,
+  "lock_designator": null,
+  "lock_p_permille": null,
+  "lock_percent": null,
+  "lock_range_m": null,
+  "match": 1,
+  "max_speed_kph": 54,
+  "mind": {
+    "active": 0,
+    "card": {
+      "schema": {
+        "sections": [
+          {
+            "fields": [
+              {
+                "id": "close_m",
+                "label": "Close distance",
+                "widget": {
+                  "default": 200,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "m"
+                }
+              },
+              {
+                "id": "engage_band_permille",
+                "label": "Engage band",
+                "widget": {
+                  "default": 700,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 1000,
+                  "min": 0,
+                  "scale": 10,
+                  "step": 1,
+                  "unit": "%"
+                }
+              },
+              {
+                "id": "opening",
+                "label": "Opening",
+                "widget": {
+                  "choices": [
+                    "wait",
+                    "search",
+                    "advance"
+                  ],
+                  "default": "wait",
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "choice"
+                }
+              },
+              {
+                "id": "orbit_sense",
+                "label": "Orbit direction",
+                "widget": {
+                  "choices": [
+                    "cw",
+                    "ccw",
+                    "auto"
+                  ],
+                  "default": "auto",
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "choice"
+                }
+              },
+              {
+                "id": "screen_arc",
+                "label": "Screen arc",
+                "widget": {
+                  "default": 120,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 360,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "degrees"
+                }
+              },
+              {
+                "id": "screen_bearing",
+                "label": "Screen bearing",
+                "widget": {
+                  "default": 0,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 359,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "degrees"
+                }
+              },
+              {
+                "id": "stance",
+                "label": "Stance",
+                "widget": {
+                  "choices": [
+                    "hold",
+                    "close",
+                    "orbit",
+                    "hunt",
+                    "screen"
+                  ],
+                  "default": "hold",
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "choice"
+                }
+              },
+              {
+                "id": "turn_into_hits",
+                "label": "Turn into hits",
+                "widget": {
+                  "default": true,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "toggle"
+                }
+              },
+              {
+                "id": "turn_s",
+                "label": "Turn duration",
+                "widget": {
+                  "default": 4,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "s"
+                }
+              }
+            ],
+            "id": "posture",
+            "label": "Posture",
+            "station": "helm"
+          },
+          {
+            "fields": [
+              {
+                "id": "aspect",
+                "label": "Aspect",
+                "widget": {
+                  "choices": [
+                    "any",
+                    "flank",
+                    "rear"
+                  ],
+                  "default": "any",
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "choice"
+                }
+              },
+              {
+                "id": "min_odds_permille",
+                "label": "Minimum odds",
+                "widget": {
+                  "default": 350,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 1000,
+                  "min": 0,
+                  "scale": 10,
+                  "step": 1,
+                  "unit": "%"
+                }
+              },
+              {
+                "id": "reserve_odds_pct",
+                "label": "Reserve odds",
+                "widget": {
+                  "default": 75,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 100,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "%"
+                }
+              },
+              {
+                "id": "reserve_pct",
+                "label": "Reserve",
+                "widget": {
+                  "default": 25,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 100,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "%"
+                }
+              }
+            ],
+            "id": "fire",
+            "label": "Fire discipline",
+            "station": "fire"
+          },
+          {
+            "fields": [
+              {
+                "id": "prefer",
+                "label": "Target preference",
+                "widget": {
+                  "choices": [
+                    "nearest",
+                    "exposed",
+                    "hurt",
+                    "balanced",
+                    "best_odds"
+                  ],
+                  "default": "balanced",
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "choice"
+                }
+              },
+              {
+                "id": "switch_m",
+                "label": "Lock switch advantage",
+                "widget": {
+                  "default": 100,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": "m"
+                }
+              },
+              {
+                "id": "weight_facet",
+                "label": "Facet weight",
+                "widget": {
+                  "default": 40,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": ""
+                }
+              },
+              {
+                "id": "weight_health",
+                "label": "Health weight",
+                "widget": {
+                  "default": 30,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": ""
+                }
+              },
+              {
+                "id": "weight_range",
+                "label": "Range weight",
+                "widget": {
+                  "default": 100,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1,
+                  "step": 1,
+                  "unit": ""
+                }
+              }
+            ],
+            "id": "targeting",
+            "label": "Targeting",
+            "station": "sensors"
+          },
+          {
+            "fields": [
+              {
+                "id": "hunt_after_ms",
+                "label": "Hunt delay",
+                "widget": {
+                  "default": 90000,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1000,
+                  "step": 1,
+                  "unit": "s"
+                }
+              },
+              {
+                "id": "rally_ms",
+                "label": "Rally delay",
+                "widget": {
+                  "default": 20000,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1000,
+                  "step": 1,
+                  "unit": "s"
+                }
+              },
+              {
+                "id": "search_ms",
+                "label": "Search duration",
+                "widget": {
+                  "default": 60000,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 4294967295,
+                  "min": 0,
+                  "scale": 1000,
+                  "step": 1,
+                  "unit": "s"
+                }
+              },
+              {
+                "id": "stand_min_permille",
+                "label": "Fight home health",
+                "widget": {
+                  "default": 175,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 1000,
+                  "min": 0,
+                  "scale": 10,
+                  "step": 1,
+                  "unit": "%"
+                }
+              },
+              {
+                "id": "stop_unseen",
+                "label": "Stop unseen",
+                "widget": {
+                  "default": true,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "toggle"
+                }
+              },
+              {
+                "id": "withdraw_permille",
+                "label": "Break off health",
+                "widget": {
+                  "default": 350,
+                  "help": "Sealed in exact stored units; presets copy values, never behavior.",
+                  "kind": "slider",
+                  "max": 1000,
+                  "min": 0,
+                  "scale": 10,
+                  "step": 1,
+                  "unit": "%"
+                }
+              }
+            ],
+            "id": "survival",
+            "label": "Survival and search",
+            "station": "helm"
+          }
+        ]
+      },
+      "values": {
+        "aspect": "any",
+        "close_m": 200,
+        "engage_band_permille": 700,
+        "hunt_after_ms": 90000,
+        "min_odds_permille": 350,
+        "opening": "wait",
+        "orbit_sense": "auto",
+        "prefer": "balanced",
+        "rally_ms": 20000,
+        "reserve_odds_pct": 75,
+        "reserve_pct": 25,
+        "screen_arc": 120,
+        "screen_bearing": 0,
+        "search_ms": 60000,
+        "stance": "hold",
+        "stand_min_permille": 175,
+        "stop_unseen": true,
+        "switch_m": 100,
+        "turn_into_hits": true,
+        "turn_s": 4,
+        "weight_facet": 40,
+        "weight_health": 30,
+        "weight_range": 100,
+        "withdraw_permille": 350
+      }
+    },
+    "channels": [
+      "helm",
+      "sensors",
+      "fire"
+    ],
+    "class": "I",
+    "core": "II",
+    "name": "Standard Doctrine",
+    "next_switch_ms": null,
+    "off": false,
+    "profiles": [
+      "Line"
+    ],
+    "sealed_rules": []
+  },
+  "mode": "skirmish",
+  "motor": null,
+  "notices": [],
+  "objective": null,
+  "odds_floor_permille": 100,
+  "order": null,
+  "party": "R",
+  "posture": "return",
+  "power": "off",
+  "receiver": null,
+  "reverse_kph": 27,
+  "rules": [],
+  "scan_tables": [],
+  "schema": {
+    "id": "arena.cockpit",
+    "retain": "latest",
+    "version": 10
+  },
+  "scope": "unidentified",
+  "score": null,
+  "sections": [
+    {
+      "condition": "intact",
+      "facets": [],
+      "id": "engine",
+      "internals": 120,
+      "internals_max": 120
+    },
+    {
+      "condition": "intact",
+      "facets": [
+        {
+          "armor": 400,
+          "armor_max": 400,
+          "id": "front"
+        },
+        {
+          "armor": 250,
+          "armor_max": 250,
+          "id": "left"
+        },
+        {
+          "armor": 150,
+          "armor_max": 150,
+          "id": "rear"
+        },
+        {
+          "armor": 250,
+          "armor_max": 250,
+          "id": "right"
+        },
+        {
+          "armor": 100,
+          "armor_max": 100,
+          "id": "top"
+        }
+      ],
+      "id": "hull",
+      "internals": 200,
+      "internals_max": 200
+    },
+    {
+      "condition": "intact",
+      "facets": [
+        {
+          "armor": 120,
+          "armor_max": 120,
+          "id": "left"
+        }
+      ],
+      "id": "left_track",
+      "internals": 100,
+      "internals_max": 100
+    },
+    {
+      "condition": "intact",
+      "facets": [
+        {
+          "armor": 120,
+          "armor_max": 120,
+          "id": "right"
+        }
+      ],
+      "id": "right_track",
+      "internals": 100,
+      "internals_max": 100
+    },
+    {
+      "condition": "intact",
+      "facets": [
+        {
+          "armor": 350,
+          "armor_max": 350,
+          "id": "front"
+        },
+        {
+          "armor": 220,
+          "armor_max": 220,
+          "id": "left"
+        },
+        {
+          "armor": 140,
+          "armor_max": 140,
+          "id": "rear"
+        },
+        {
+          "armor": 220,
+          "armor_max": 220,
+          "id": "right"
+        }
+      ],
+      "id": "turret",
+      "internals": 150,
+      "internals_max": 150
+    }
+  ],
+  "sensor_height_cm": 150,
+  "side_unit_types": [
+    "tacsim.unit.line_tank"
+  ],
+  "sight_m": 600,
+  "speed_cms": 0,
+  "speed_kph": 0,
+  "t_ms": 301,
+  "tempo": "alert",
+  "time_left_ms": 899650,
+  "turn_rate_mdeg_s": 30000,
+  "unit": 90,
+  "unit_type": "tacsim.unit.line_tank",
+  "weapons": [
+    {
+      "armed": null,
+      "bands_cm": [
+        150000,
+        300000
+      ],
+      "heat_per_shot": 0,
+      "id": "cannon",
+      "p_permille": null,
+      "percent": null,
+      "range_band": null,
+      "ready": true,
+      "ready_in_ms": 0,
+      "rounds": 24,
+      "rounds_max": 24
+    },
+    {
+      "armed": null,
+      "bands_cm": [
+        60000,
+        120000
+      ],
+      "heat_per_shot": 0,
+      "id": "machine_gun",
+      "p_permille": null,
+      "percent": null,
+      "range_band": null,
+      "ready": true,
+      "ready_in_ms": 0,
+      "rounds": 600,
+      "rounds_max": 600
+    }
+  ],
+  "weapons_free": true,
+  "wreck": false,
+  "x_cm": 6500,
+  "y_cm": 95500,
+  "z_cm": 100
+}

@@ -65,6 +65,8 @@ namespace TacSim.UI
 
         /// <summary>What the header says on the ground of a site, or null while the player is anywhere else.</summary>
         internal Func<TacSimGroundHeader.Said?> OnGround;
+        /// <summary>The same in a fight, or null while the player sits in none.</summary>
+        internal Func<TacSimGroundHeader.Said?> InFight;
 
         /// <summary>The words are made anew with the next frame.</summary>
         internal void Again() => _next = float.MinValue;
@@ -84,7 +86,7 @@ namespace TacSim.UI
             // A clock that went back is that of the next picture.
             if (now < _next && _next - now <= Every) return;
             _next = now + Every;
-            if (OnGround?.Invoke() is { } ground)
+            if ((InFight?.Invoke() ?? OnGround?.Invoke()) is { } ground)
             {
                 WriteKicker(ground.Kicker.ToUpperInvariant());
                 WriteTitle(ground.Title);

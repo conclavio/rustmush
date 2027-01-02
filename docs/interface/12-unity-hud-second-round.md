@@ -721,7 +721,6 @@ The owner can overrule each.
 ### Left
 
 - **Boards 15b and 15c**, which take `More` and the red row of a field away.
-- **The fight on the ground** still has the older minimap, contacts and brackets.
 - **Not from the server:** the cell of the ramp, so slot 6 says `the drive and 13 s` also beside it, what a rig has in tow, whether the player may mine a claimed block, and how much is left in a pocket.
 - **Not run against a real server.** Maps and states come from recorded stories and frames made out of them.
 
@@ -848,6 +847,82 @@ The owner can overrule each.
 - **That a bid for a part is delivered into a locker** was read in the code and not followed to its end.
 - **Charter and license** stay in the sheet, until its own slice.
 - **Not run against a real server.** The 24 weeks of the chart are invented, since the recorded world is a week old. Most crowded frames are made by hand.
+
+## 18. The fight on the ground, with squad and orders (boards 16a and 16b) as it is built
+
+What it does is in [07](07-unity-client.md#the-fight). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 16a-1 | `fight-cold` |
+| 16a-2 | `fight`, `cockpit-seat`, `fight-heat`, `fight-lost-gun`, `fight-two-guns` |
+| 16a-3 | `fight-hold`, `fight-map-near`, `fight-map-whole`, `fight-crowd`, `fight-crowd-open` |
+| 16a-4 | `target-read`, `target-unread`, `target-far`, `target-unknown`, `target-friend`, `target-neutral`, `target-wreck`, `target-no-lock`, `target-none`, `target-rule-asks` |
+| 16a-5 | `fight-more`, `fight-more-cold`, `fight-concede`, `rules-none`, `rules-four`, `rules-six`, `rules-percent` |
+| 16b-1 | `squad-leader`, `squad-two`, `squad-ordered`, `squad-run-out`, `squad-holds-fire`, `squad-places`, `squad-support`, `squad-refused`, `squad-unread`, `squad-pair` |
+| 16b-2 | `squad-to-me`, `squad-to-me-short`, `squad-answered` |
+| Without a board | `fight-hurt`, `fight-body-tank`, `fight-body-biped`, `fight-drill`, `fight-short`, `fight-wreck`, `fight-field`, `fight-field-line`, `fight-map-window`, `fight-no-map`, `fight-log-open`, `fight-optics`, `fight-jammer`, `fight-immobile`, `fight-exit-center`, `fight-exit-bay`, `fight-refused`, `fight-line-lost`, `fight-beside-panel`, `fight-alerts`, `fight-clean`, `rules-no-room`, `rules-rom`, `rules-and-order`, `fight-palette`, `fight-directory`, `fight-directory-now`, `fight-signals` |
+| The parts alone | `kit-fight` |
+
+The compact HUD changes nothing in a fight, so it has no picture. A test holds that.
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | 1 to 4 set the speed | 1 to 3 fire the gun of their slot. W and S set the speed | As ruled |
+| None | | The chance of each gun in one line of the target card, and in no other place | As ruled. It is the server's own figure, and nothing is ordered by it |
+| All | `Space` under the cannon | It goes to the next gun when the cannon is shot off | That is the gun that the server fires then |
+| 16a-3 | The zone to hold as a ring | A square, on the map and on the ground | The server asks for a square |
+| 16a-5 | `Fire by rule` | It sends the rule alone. The line says `Holding fire, 3 rules wait` while the fire is held | It took back the player's own `Hold fire` before |
+| All | A hostile contact as a red diamond | A red triangle that points down. One that is not told apart has a broken ring, a friend a dot, a neutral one a square and a wreck a cross | The diamond is the quest's, and each side can be told without its color |
+| All | The places as square keys | Round pills | No key drives there |
+| 16a-4 | `intact` in green for each part, over a whole bar | `mostly whole`, `damaged`, `badly damaged`, `destroyed`, over three steps | The reading has four grades and no percent |
+| 16a | The sides in red and blue | The words `red team` and `blue team`. Red is hostile, with a mark for each side | Red had two meanings |
+| None | | An open field has the same screen, without a match, without `Concede` and with `Exit` off | The server sends the same feed there, and no board says a word about it |
+| 16b-1 | The squad aboard a ship | It stands in the center alone, and only for who may order somebody | The server lets nobody order aboard |
+| 16b-1 | | An order says how long it stands, and when it has run out | In the server's own words |
+| 16b-1 | Five orders with a second line in a row | Engage, Advance to and Hold with theirs, then the four others | No room in 352 |
+| 16b-1 | `An order is advice. ...` | Not there | It is a note, and an answer `Wilco` is no deed |
+| 16a | The line over the strip is cut beside a panel | It wraps and grows upward. While a list is open it stands beside the list | No sentence of the server is cut, and nothing lies over `Startup` |
+| 16a | The list `More` with a thick white line | The chevron and the line of the other lists | One look for all lists |
+| 16a | The reason of a slot that is off | In a strip over the line, for what the pointer is on, with the full load of a gun | No slot has room for it |
+| 16a | `Space` in the slot of the main gun at all times | Not while it loads or is out of reach | No room for rounds, word and key. `Fire` has the key |
+| 16a-4 | Two guns out of reach one by one | `Laser 80% · out of reach: Cannon, Machine gun` | No room |
+| 16a-4 | Four buttons without a lock | `Next` alone | The slots and the keys have the others |
+| 16a | The own machine drawn from above | Its parts in words with bars, and a sign where a quarter or less is left | The server tells plates and no drawing |
+| 16a | `Your body` at any height | 180, or one line of 36. The rest of the room goes to the contacts | It has nothing to show between the two |
+| None | | A drill says `14:41 until the match ends` too | The limit runs there as well, and no wait is hidden |
+| 16a-3 | Two rings around the machine | One, the sight, at its true size | The other one was the reach of a gun, and picked one |
+| None | | No tracer and no side when an own plate is hit. The edge of the picture lights at the side of the plate | The server names nobody, and the client had guessed the nearest one |
+| 16b-1 | `Support` with every unit | Who gets the order is not in the list where a squad or the one machine of a pair is picked | The server makes an order to support oneself into one to engage |
+| 16a | `seen 2 s ago` counted on | It is the age that the newest frame tells | The sensors see a contact anew each second and the server sends no frame for that. It sends one as soon as the age passes a second |
+| 16a-1 | The third size of the map reads `whole field` | `all loaded` while a large ground comes in windows | The rest is not loaded |
+
+### What the player had in a fight and finds elsewhere
+
+- **`FIRE BEST`, `FIRE MAIN`** is `Fire`, and **`VOLLEY`** is `Volley`, both in the card of the target. **The gun buttons** are slots 1 to 3, with seconds and no bar, since the whole time of a reload is not sent.
+- **`STARTUP`** is on the line of alerts, **`ALL STOP`** on the strip, **`SCAN` and `HOLD/FREE`** are slots, **`EMCON`** is the jammer in `More`. **`CAM VIEW`, `OPTICS`, `EXIT POD`** are the last three slots.
+- **`NEXT`, `NEXT FOE`** are `Next`. **`FACE`, `DRIVE`, `FLK L`, `FLK R`, `BREAK`, `ANGLE`** are in `More`, against the lock. **`VENT`** is `Hold fire` on the line. **The places** are the pills, and the poles in the view.
+- **`AUTO-LOCK`, `AUTO-FIRE`, `ODDS`, `RULES`, the chips and `CLEAR ALL`**, and **the strip with profiles and postures**, are the drawer. The foot of `Your body` opens it, and so does `Rules and mind` in the palette.
+- **The squad buttons** are the card of the squad. **`WILCO` and `NEGATIVE`** are on the order. The slots of a detachment pick who is ordered, and no longer write into the line of the log.
+- **The log of the fight** is the tab `COMBAT`. **Both drawings of armor** are `Your body` and the parts of the target. **The strip at the top, the compass, the minimap, the list of targets, both frames and the tracker** step back: header, card, map and lists
+  have what they had.
+- **Gone by the rule that nothing is picked for the player:** `LOCK BEST`, the order by the chance to hit, the closest threat, the exposed rear, the advice on the range, the forecast of the heat, cover and line of sight by the client's own sums, and the better side of the own armor.
+- **Gone since nobody can know it:** `RED ALIVE`, `BLUE ALIVE`, and who holds the zone.
+- **Gone:** `REV`, `50%`, `MAX`, `HDG`, `EVADE`, `AMBUSH`, `ASSAULT` (speed and heading by the keys), the filters, the number of the match, the words that drifted over the view, the beam to the lock and the disks under the machines.
+  `DRIVE HOLD` and `DRIVE OFF` are typed.
+- **Gone until the simulator is drawn anew:** the card after the own loss, with `REPLAY`, `COPY DEBRIEF` and `MATCH HISTORY`. The window of the simulator has the history. The ghost, the leader and the medals of a drill stand on its page.
+
+### Left
+
+- **The end of a match** (board 16c) and the window of the simulator (17a). The view closes at the end as before.
+- **The sheet of the character** still has the chance to hit, the cover and the count of the living in its arena part. It goes with the dossier.
+- **Not from the server:** who holds the zone, the whole time of a reload, what a slot was ordered by somebody else, and how a player answered an order.
+- **Orders on the map** of the sites of a field (claims, crates) are not drawn.
+- **Not run against a real server**, and nobody pressed it by hand. The frames are recorded stories and what is made out of them.
 
 ## 19. Jobs and crew (boards 11-1 to 11-5) as they are built
 

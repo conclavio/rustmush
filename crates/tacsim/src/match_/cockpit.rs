@@ -880,7 +880,7 @@ pub use self::frames::{
     map_frame_window, map_frame_window_bounded, map_unseated, mind_json, status_frame,
     status_frame_held, view_frame, view_frame_held, view_window, window_centered_on,
 };
-pub(crate) use self::frames::{objective_json, terrain_rows};
+pub(crate) use self::frames::{objective_json, pilot_payload, terrain_rows};
 #[allow(unused_imports)]
 use self::notices::*;
 pub use self::notices::{
@@ -899,7 +899,7 @@ pub(crate) use self::notices::{
 };
 #[allow(unused_imports)]
 use self::orders::*;
-pub(crate) use self::orders::{Command, command_of};
+pub(crate) use self::orders::{Command, command_of, leads, may_order};
 pub use self::orders::{
     HUMAN_ORDER_TTL_MS, NO_SQUAD_TO_ORDER, NO_SUCH_FRIENDLY, NO_SUCH_SQUAD, ORDER_USAGE,
     ObjectiveWords, OrderWords, SquadWord, order_ack, pair, parse_order,

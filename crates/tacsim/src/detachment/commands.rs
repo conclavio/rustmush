@@ -198,16 +198,45 @@ fn respond(ctx: &mut Ctx<'_>, response: Response) -> Result<(), CmdError> {
 /// Add world-owned authority to the same frame used by query, push and commands.
 pub fn enrich(w: &World, actor: ObjId, mut payload: Value) -> Value {
     if let Some(object) = payload.as_object_mut() {
-        if let Some(detachment) = live::projection(w, actor) {
-            object.insert("detachment".to_owned(), detachment);
+        let held = cockpit::last_frame(w, actor);
+        let held = held.as_ref();
+        let detachment = live::projection(w, actor);
+        // Whom `ORDER` takes an order for. In a detachment its own prefills say it.
+        let command = if detachment.is_none() {
+            held.and_then(|held| cockpit::may_order(w, actor, held))
         } else {
-            object.remove("detachment");
+            None
+        };
+        for (key, value) in [
+            ("detachment", detachment),
+            (
+                "time_left_ms",
+                held.and_then(|held| cockpit::time_left_ms(w, held))
+                    .map(Value::from),
+            ),
+            (
+                "leads",
+                held.and_then(|held| cockpit::leads(w, actor, held.match_id))
+                    .map(Value::from),
+            ),
+            ("command", command),
+        ] {
+            match value {
+                Some(value) => object.insert(key.to_owned(), value),
+                None => object.remove(key),
+            };
         }
-        let left = cockpit::last_frame(w, actor).and_then(|held| cockpit::time_left_ms(w, &held));
-        if let Some(left) = left {
-            object.insert("time_left_ms".to_owned(), left.into());
-        } else {
-            object.remove("time_left_ms");
+        // The rule of the ground, which `SIM MODE` prints: how long the square has to be held.
+        if let Some(objective) = object.get_mut("objective").and_then(Value::as_object_mut) {
+            let hold = held.and_then(|held| {
+                w.module_state::<crate::arena_bridge::ArenaRegistry>()?
+                    .arena_of(held.match_id)?
+                    .hold_rule()
+            });
+            match hold {
+                Some(rule) => objective.insert("hold_s".to_owned(), (rule.hold_ms / 1_000).into()),
+                None => objective.remove("hold_s"),
+            };
         }
     }
     payload
@@ -218,13 +247,12 @@ fn refresh(ctx: &mut Ctx<'_>) {
     let Some(held) = cockpit::last_frame(ctx.w, actor) else {
         return;
     };
-    let data = enrich(
+    let data = cockpit::pilot_payload(
         ctx.w,
+        Some(&*ctx),
         actor,
         cockpit::status_frame_held(held.match_id, &held.frame, &held.ranges),
     );
-    // Doc 32 cut CF.4: a field's picture, as every cockpit keyframe carries it.
-    let data = crate::port::site_map::cockpit_payload(ctx.w, &*ctx, actor, data);
     ctx.out.push(
         mush_core::Audience::Actor(actor),
         mush_proto::OutputEvent::Panel {

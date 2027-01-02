@@ -25,7 +25,7 @@ namespace TacSim.World
     /// of two kinds. Those of its rows are `span` cells of the site wide, and a mark that stands in the rows has such a cell. A rig, a reading and the rig
     /// of somebody else have a cell of the site. <see cref="OfFrameCell"/> and <see cref="OfSiteCell"/> are the two ways in, and there is no third one.
     /// </summary>
-    internal sealed class TacSimGroundMapData
+    internal sealed class TacSimGroundMapData : ITacSimMapGround
     {
         internal const int MetersOfCell = 10;
         /// <summary>A site has four by four blocks. A is that in the north-west, and P that in the south-east.</summary>
@@ -173,6 +173,18 @@ namespace TacSim.World
 
         /// <summary>What the picture shows of the site, in meters.</summary>
         internal Rect Shown => new Rect(X0 * MetersOfCell, Y0 * MetersOfCell, Width * Span * MetersOfCell, Height * Span * MetersOfCell);
+
+        // ---- For the map ------------------------------------------------------------------------------------
+
+        Rect ITacSimMapGround.Shown => Shown;
+        int ITacSimMapGround.CellsWide => Width;
+        int ITacSimMapGround.CellsHigh => Height;
+        /// <summary>The middle one of nine points is the dot of ground that nobody told.</summary>
+        int ITacSimMapGround.Fine => 3;
+        Color ITacSimMapGround.ColorOf(int x, int y, int pointX, int pointY) =>
+            GroundAt(x, y) is var ground && ground == TacSimGroundClass.Untold && pointX == 1 && pointY == 1 ? TacSim.UI.TacSimPalette.GroundUntoldDot : TacSim.UI.TacSimGroundMap.ColorOf(ground);
+        (int X, int Y) ITacSimMapGround.CellAt(Vector2 meters) => SiteCellAt(meters);
+        bool ITacSimMapGround.SameGroundAs(ITacSimMapGround other) => HasGroundOf(other as TacSimGroundMapData);
 
         private int SideOfBlock => SideOfSite / BlocksOfSide;
 

@@ -22,14 +22,13 @@ namespace TacSim.UI
     /// Pooled 3D Screen-Space Tactical HUD Brackets &amp; Diegetic Combat Schematics:
     /// - Orbital Space (`ShipHelmSeated`): interactive click-to-lock/approach corner brackets projected over
     ///   3D ships &amp; ore asteroids with IFF colors, distance km, `[LOCKED]` reticle, and off-screen edge clamping.
-    /// - OOC Simulator Arena (`SimulatorArena`): projected 3D tank/mech target brackets (`[HIT XX%]` + click-to-lock)
-    ///   and a live 4-quadrant MechWarrior/Tank directional armor + heat schematic at bottom-center.
+    /// - A replay of a match: brackets over its units. A live fight has its own names (<see cref="TacSimFightNames"/>) and
+    ///   takes the mark of a hit, the edge at the side of an own hit and the cross of the optics from here.
     /// Zero per-frame GameObject allocations.
     /// </summary>
     public sealed class TacSimTacticalBrackets : MonoBehaviour
     {
         public event Action<string, bool> OnOrbitalBracketClicked; // (id, isRock)
-        public event Action<string> OnArenaBracketClicked;         // (designator)
         public event Action<int> OnReplayBracketClicked;           // (rosterIndex)
         public event Action OnDockAbortClicked;
         public event Action OnDockDampenersToggleClicked;
@@ -53,7 +52,6 @@ namespace TacSim.UI
             public Text SubLabel;
             public string BoundId;
             public bool BoundIsRock;
-            public bool BoundIsArena;
             public int BoundReplayRosterIndex = -1;
         }
 
@@ -61,41 +59,7 @@ namespace TacSim.UI
         private RectTransform _layerRect;
         private readonly List<PooledBracket> _pool = new List<PooledBracket>(MaxBrackets);
 
-        // Arena 4-Quadrant Directional Armor & Heat Schematic (bottom-center, zero overlap)
-        private GameObject _arenaArmorWidget;
-        private Text _arenaArmorHeaderTxt;
-        private Image _armorFrontImg;
-        private Image _armorLeftImg;
-        private Image _armorRightImg;
-        private Image _armorRearImg;
-        private Image _armorCoreImg;
-        private Text _armorFrontTxt;
-        private Text _armorLeftTxt;
-        private Text _armorRightTxt;
-        private Text _armorRearTxt;
-        private Text _armorCoreTxt;
-        private Image _arenaHeatFill;
-        private Text _arenaHeatLabel;
-        private Text _arenaDriveStrip;
-        private Text _arenaGunneryStrip;
-
-        // Arena Top-Center 360-deg Scrolling Compass Tape & Tactical Telemetry Strip
-        private const float ArenaCompassWidthPx = 420f;
-        private const float ArenaCompassFovDeg = 140f;
-        private GameObject _arenaCompassWidget;
-        private Text _arenaCompassHeadingTxt;
-        private Text _arenaCompassTelemetryTxt;
-        private readonly RectTransform[] _compassTickRects = new RectTransform[8];
-        private readonly Text[] _compassTickLabels = new Text[8];
-        private static readonly float[] CompassTickBearings = { 0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f };
-        private static readonly string[] CompassTickNames = { "N", "045", "E", "135", "S", "225", "W", "315" };
-        private RectTransform _compassOrderBugPip;
-        private RectTransform _compassLockPip;
-        private RectTransform _compassObjectivePip;
-        private Text _compassObjectivePipLabel;
-        private RectTransform _compassWaypointPip;
-
-        // Arena Screen-Center Hitmarker, 4-Quadrant Directional Damage Arcs & Critical Status Banner
+        // Arena Screen-Center Hitmarker, 4-Quadrant Directional Damage Arcs
         private GameObject _arenaHitmarkerRoot;
         private readonly Image[] _hitmarkerTicks = new Image[4];
         private readonly RectTransform[] _hitmarkerTickRects = new RectTransform[4];
@@ -113,17 +77,8 @@ namespace TacSim.UI
         private float _dmgAlphaLeft;
         private float _dmgAlphaRight;
 
-        private GameObject _arenaCritBannerRoot;
-        private Image _arenaCritBannerBg;
-        private Text _arenaCritBannerText;
-
-        // Arena Diegetic Gunner Optics Crosshair & Laser Rangefinder Reticle (active when zoomed or in cupola view)
+        // The cross of the optics, while they are in
         private GameObject _arenaOpticsReticleRoot;
-        private Text _opticsModeLabel;
-        private Text _opticsWeaponStatusLabel;
-        private Text _opticsRangefinderLabel;
-        private Image _opticsRangefinderBg;
-        private readonly List<Image> _opticsFrameStrokes = new List<Image>(16);
 
         // Space Center Flight Reticle (subtle center pip when seated at helm)
         private GameObject _spaceReticleWidget;
@@ -158,25 +113,8 @@ namespace TacSim.UI
         private OocArenaController _arena;
 
         public int ActiveBracketCount { get; private set; }
-        public bool IsArenaArmorSchematicVisible => _arenaArmorWidget != null && _arenaArmorWidget.activeSelf;
-        public string ArenaArmorHeaderSnapshot => _arenaArmorHeaderTxt != null ? _arenaArmorHeaderTxt.text : string.Empty;
-        public string ArenaHeatLabelSnapshot => _arenaHeatLabel != null ? _arenaHeatLabel.text : string.Empty;
-        public bool IsArenaCompassVisible => _arenaCompassWidget != null && _arenaCompassWidget.activeSelf;
-        public string ArenaCompassHeadingSnapshot => _arenaCompassHeadingTxt != null ? _arenaCompassHeadingTxt.text : string.Empty;
-        public string ArenaCompassTelemetrySnapshot => _arenaCompassTelemetryTxt != null ? _arenaCompassTelemetryTxt.text : string.Empty;
-        public string ArenaTerrainBadgeSnapshot { get; private set; } = string.Empty;
-        public bool ArenaCompassLockPipVisible => _compassLockPip != null && _compassLockPip.gameObject.activeSelf;
-        public bool ArenaCompassObjectivePipVisible => _compassObjectivePip != null && _compassObjectivePip.gameObject.activeSelf;
-        public bool ArenaCompassWaypointPipVisible => _compassWaypointPip != null && _compassWaypointPip.gameObject.activeSelf;
-        public bool ArenaCompassOrderBugVisible => _compassOrderBugPip != null && _compassOrderBugPip.gameObject.activeSelf;
         public bool IsSpaceQuestBannerVisible => _spaceQuestBannerWidget != null && _spaceQuestBannerWidget.activeSelf;
-        public bool HasThemedHudSchematics =>
-            _spaceQuestBannerWidget != null &&
-            _arenaArmorWidget != null &&
-            _arenaCompassWidget != null &&
-            _spaceQuestBannerWidget.GetComponent<Image>()?.sprite != null &&
-            _arenaArmorWidget.GetComponent<Image>()?.sprite != null &&
-            _arenaCompassWidget.GetComponent<Image>()?.sprite != null;
+        public bool HasThemedHudSchematics => _spaceQuestBannerWidget != null && _spaceQuestBannerWidget.GetComponent<Image>()?.sprite != null;
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
         public string SpaceReticleStatusSnapshot => _spaceReticleStatusText != null ? _spaceReticleStatusText.text : string.Empty;
         public string DockingReticleStatusSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
@@ -241,17 +179,6 @@ namespace TacSim.UI
             OnDockBrakeClicked?.Invoke();
             return true;
         }
-        public string ArenaArmorSummarySnapshot => _arenaDriveStrip != null ? _arenaDriveStrip.text : string.Empty;
-        public string ArenaGunnerySnapshot => _arenaGunneryStrip != null ? _arenaGunneryStrip.text : string.Empty;
-        public string ArenaArmorPlatesSnapshot =>
-            $"{(_armorFrontTxt != null ? _armorFrontTxt.text : "")}|" +
-            $"{(_armorLeftTxt != null ? _armorLeftTxt.text : "")}|" +
-            $"{(_armorRightTxt != null ? _armorRightTxt.text : "")}|" +
-            $"{(_armorRearTxt != null ? _armorRearTxt.text : "")}|" +
-            $"{(_armorCoreTxt != null ? _armorCoreTxt.text : "")}";
-        public bool ArenaObjectiveBracketActive { get; private set; }
-        public bool ArenaDriveWaypointBracketActive { get; private set; }
-        public int OffscreenThreatBracketCount { get; private set; }
         public string GetActiveBracketTagSnapshot(int index) =>
             (index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].TagLabel != null)
                 ? (_pool[index].TagLabel.text ?? string.Empty)
@@ -277,18 +204,12 @@ namespace TacSim.UI
                 return true;
             }
             if (string.IsNullOrEmpty(b.BoundId)) return false;
-            if (b.BoundIsArena) OnArenaBracketClicked?.Invoke(b.BoundId);
-            else OnOrbitalBracketClicked?.Invoke(b.BoundId, b.BoundIsRock);
+            OnOrbitalBracketClicked?.Invoke(b.BoundId, b.BoundIsRock);
             return true;
         }
         public bool IsHitmarkerVisible => _arenaHitmarkerRoot != null && _arenaHitmarkerRoot.activeSelf && _hitmarkerRemainSec > 0f;
         public ArenaHitmarkerKind ActiveHitmarkerKind => _activeHitmarkerKind;
-        public bool IsCriticalStatusBannerVisible => _arenaCritBannerRoot != null && _arenaCritBannerRoot.activeSelf;
-        public string CriticalStatusBannerText => _arenaCritBannerText != null ? _arenaCritBannerText.text : string.Empty;
         public bool IsGunnerOpticsReticleVisible => _arenaOpticsReticleRoot != null && _arenaOpticsReticleRoot.activeSelf;
-        public string GunnerOpticsModeSnapshot => _opticsModeLabel != null ? _opticsModeLabel.text : string.Empty;
-        public string GunnerOpticsRangefinderSnapshot => _opticsRangefinderLabel != null ? _opticsRangefinderLabel.text : string.Empty;
-        public string GunnerOpticsWeaponStatusSnapshot => _opticsWeaponStatusLabel != null ? _opticsWeaponStatusLabel.text : string.Empty;
 
         public float GetDamageArcAlpha(string facetLabel)
         {
@@ -389,9 +310,10 @@ namespace TacSim.UI
                     tickLen = 18f;
                     break;
                 case ArenaHitmarkerKind.SectionCrit:
-                    col = new Color(1.0f, 0.72f, 0.16f, Mathf.Clamp01(lifeFrac * 1.4f));
+                    // A fight on the ground has no amber. There the strokes of a lost part are longer and thicker than those of a hit.
+                    col = OnlyHits ? new Color(1.0f, 0.96f, 0.82f, Mathf.Clamp01(lifeFrac * 1.4f)) : new Color(1.0f, 0.72f, 0.16f, Mathf.Clamp01(lifeFrac * 1.4f));
                     baseSpread = 12f + (1f - lifeFrac) * 10f;
-                    tickLen = 15f;
+                    tickLen = OnlyHits ? 22f : 15f;
                     break;
                 case ArenaHitmarkerKind.Miss:
                     col = new Color(0.54f, 0.86f, 0.96f, Mathf.Clamp01(lifeFrac * 0.9f));
@@ -418,7 +340,7 @@ namespace TacSim.UI
                 if (_hitmarkerTickRects[i] != null)
                 {
                     _hitmarkerTickRects[i].anchoredPosition = dirs[i] * baseSpread;
-                    _hitmarkerTickRects[i].sizeDelta = new Vector2(tickLen, _activeHitmarkerKind == ArenaHitmarkerKind.Kill ? 3.5f : 2.5f);
+                    _hitmarkerTickRects[i].sizeDelta = new Vector2(tickLen, _activeHitmarkerKind == ArenaHitmarkerKind.Kill || OnlyHits && _activeHitmarkerKind == ArenaHitmarkerKind.SectionCrit ? 3.5f : 2.5f);
                 }
             }
         }
@@ -446,8 +368,6 @@ namespace TacSim.UI
 
             BuildSpaceCenterReticle(_layerRect);
             BuildDockingAlignmentReticle(_layerRect);
-            BuildArenaArmorSchematic(_layerRect);
-            BuildArenaCompassTape(_layerRect);
             BuildArenaCombatFeedbackWidgets(_layerRect);
             BuildArenaGunnerOpticsReticle(_layerRect);
         }
@@ -468,35 +388,14 @@ namespace TacSim.UI
             _spaceQuestPortLabel = string.Empty;
             if (_spaceQuestBannerText != null) _spaceQuestBannerText.text = string.Empty;
             if (_dockingReticleWidget != null) _dockingReticleWidget.SetActive(false);
-            if (_arenaArmorWidget != null) _arenaArmorWidget.SetActive(false);
-            if (_arenaCompassWidget != null) _arenaCompassWidget.SetActive(false);
             if (_arenaHitmarkerRoot != null) _arenaHitmarkerRoot.SetActive(false);
             if (_arenaDamageArcsRoot != null) _arenaDamageArcsRoot.SetActive(false);
-            if (_arenaCritBannerRoot != null) _arenaCritBannerRoot.SetActive(false);
             if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(false);
             _activeHitmarkerKind = ArenaHitmarkerKind.None;
             _hitmarkerRemainSec = 0f;
             _dmgAlphaFront = _dmgAlphaRear = _dmgAlphaLeft = _dmgAlphaRight = 0f;
             DockingRollBarAngleDeg = 0f;
             DockingReticleAllGreen = false;
-        }
-
-        /// <summary>
-        /// Pure-math signed horizontal pixel offset on a 360-degree scrolling compass tape.
-        /// Wraps shortest angular delta cleanly across North (355° -> 005° = +10°).
-        /// </summary>
-        public static float ComputeCompassTapeOffsetPx(
-            float centerHeadingDeg,
-            float markerBearingDeg,
-            float tapeWidthPx,
-            float fovDeg,
-            out bool withinTape)
-        {
-            float delta = Mathf.DeltaAngle(centerHeadingDeg, markerBearingDeg);
-            float halfFov = Mathf.Max(20f, fovDeg * 0.5f);
-            withinTape = Mathf.Abs(delta) <= halfFov;
-            float clamped = Mathf.Clamp(delta, -halfFov, halfFov);
-            return (clamped / halfFov) * (tapeWidthPx * 0.5f - 14f);
         }
 
         public static void ComputeDockingReticleOffsets(
@@ -579,7 +478,13 @@ namespace TacSim.UI
         /// <summary>The quiet helm stands: the marks and the reticle are for a ship that somebody flies.</summary>
         internal bool StepsBack { get; set; }
 
-        public void SyncBrackets(TacSimActiveStage stage, Camera cam, bool hideForOverlay = false, int arenaOpticsZoomLevel = 0, bool arenaCupolaView = false)
+        /// <summary>
+        /// A fight on the ground has all of it on cards of its own, but for what happens in the view itself: the mark of a hit in the middle, the edge at the side from
+        /// which an own plate was hit, and the cross while the optics are in. None of them has words.
+        /// </summary>
+        internal bool OnlyHits { get; set; }
+
+        public void SyncBrackets(TacSimActiveStage stage, Camera cam, bool hideForOverlay = false, int arenaOpticsZoomLevel = 0)
         {
             if (_layerRect == null) return;
 
@@ -590,10 +495,7 @@ namespace TacSim.UI
             if (_spaceReticleStatusText != null) _spaceReticleStatusText.text = string.Empty;
                 if (_spaceQuestBannerWidget != null) _spaceQuestBannerWidget.SetActive(false);
                 if (_dockingReticleWidget != null) _dockingReticleWidget.SetActive(false);
-                if (_arenaArmorWidget != null) _arenaArmorWidget.SetActive(false);
-                if (_arenaCompassWidget != null) _arenaCompassWidget.SetActive(false);
-                if (_arenaCritBannerRoot != null) _arenaCritBannerRoot.SetActive(false);
-                if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(false);
+                if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(OnlyHits && !hideForOverlay && arenaOpticsZoomLevel > 0);
                 return;
             }
 
@@ -606,7 +508,6 @@ namespace TacSim.UI
             bool dockingActive = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive && _space.ActiveDockingSession != null;
             bool spaceHullWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsHullWrecked;
             bool spectatorArena = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive;
-            bool liveArena = stage == TacSimActiveStage.SimulatorArena && !spectatorArena;
 
             if (_spaceReticleWidget != null)
                 _spaceReticleWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive);
@@ -614,13 +515,7 @@ namespace TacSim.UI
                 _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive && !spaceHullWrecked && !string.IsNullOrEmpty(_spaceQuestPortId));
             if (_dockingReticleWidget != null)
                 _dockingReticleWidget.SetActive(dockingActive);
-            if (_arenaArmorWidget != null)
-                _arenaArmorWidget.SetActive(liveArena);
-            if (_arenaCompassWidget != null)
-                _arenaCompassWidget.SetActive(liveArena);
-            if (_arenaCritBannerRoot != null && !liveArena)
-                _arenaCritBannerRoot.SetActive(false);
-            if (_arenaOpticsReticleRoot != null && !liveArena)
+            if (_arenaOpticsReticleRoot != null)
                 _arenaOpticsReticleRoot.SetActive(false);
 
             if (dockingActive)
@@ -639,7 +534,7 @@ namespace TacSim.UI
                     if (spectatorArena)
                         SyncReplaySpectatorBrackets(cam, sw, sh, canvasSize);
                     else
-                        SyncArenaBracketsAndArmor(cam, sw, sh, canvasSize, arenaOpticsZoomLevel, arenaCupolaView);
+                        HideAllBrackets();
                     break;
                 default:
                     HideAllBrackets();
@@ -780,7 +675,7 @@ namespace TacSim.UI
                     sub = $"{sub} · 0 dV";
                 }
 
-                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
+                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, interactive: !b.IsTorpedo);
                 used++;
             }
 
@@ -1046,396 +941,8 @@ namespace TacSim.UI
             }
         }
 
-        private void SyncArenaBracketsAndArmor(Camera cam, float sw, float sh, Vector2 canvasSize, int opticsZoomLevel = 0, bool cupolaView = false)
-        {
-            if (_arena == null || _arena.State == null)
-            {
-                if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(false);
-                HideAllBrackets();
-                return;
-            }
-
-            var st = _arena.State;
-            SetArmorPlate(_armorFrontImg, _armorFrontTxt, "F", st.IsWreck ? 0 : st.ArmorFrontPct);
-            SetArmorPlate(_armorLeftImg, _armorLeftTxt, "L", st.IsWreck ? 0 : st.ArmorLeftPct);
-            SetArmorPlate(_armorRightImg, _armorRightTxt, "R", st.IsWreck ? 0 : st.ArmorRightPct);
-            SetArmorPlate(_armorRearImg, _armorRearTxt, "B", st.IsWreck ? 0 : st.ArmorRearPct);
-            SetArmorPlate(_armorCoreImg, _armorCoreTxt, "INT", st.IsWreck ? 0 : st.InternalsPct);
-            if (_arenaArmorHeaderTxt != null)
-            {
-                int intCur = 0;
-                int intMax = 0;
-                if (st.Sections != null)
-                {
-                    for (int si = 0; si < st.Sections.Count; si++)
-                    {
-                        var sec = st.Sections[si];
-                        if (sec != null && sec.InternalsMax > 0)
-                        {
-                            intCur += Mathf.Max(0, sec.Internals);
-                            intMax += sec.InternalsMax;
-                        }
-                    }
-                }
-                int hullPct = intMax > 0
-                    ? Mathf.Clamp(Mathf.RoundToInt(intCur * 100f / intMax), 0, 100)
-                    : Mathf.Clamp(st.InternalsPct, 0, 100);
-                if (st.IsWreck)
-                {
-                    _arenaArmorHeaderTxt.text = "WRECKED  |  HULL 0%";
-                    _arenaArmorHeaderTxt.color = new Color(1.0f, 0.30f, 0.26f);
-                }
-                else
-                {
-                    string pwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
-                    bool powerCold = pwrLow == "off" || pwrLow == "offline";
-                    bool powerStarting = pwrLow == "starting";
-                    bool showHoldFireHdr = !st.WeaponsFree && !powerCold && !powerStarting &&
-                        !(_arena != null && (_arena.IsUnarmedHull || _arena.AreAllArenaWeaponsDry()));
-                    bool receiverJammed = st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100;
-                    if (powerCold || powerStarting || st.Overheated || showHoldFireHdr || receiverJammed)
-                    {
-                        var hdrSb = new System.Text.StringBuilder(64);
-                        hdrSb.Append($"HULL {hullPct}%");
-                        if (powerCold) hdrSb.Append("  |  REACTOR COLD");
-                        else if (powerStarting) hdrSb.Append("  |  STARTING");
-                        if (st.Overheated) hdrSb.Append("  |  OVERHEAT");
-                        if (showHoldFireHdr) hdrSb.Append("  |  HOLD FIRE");
-                        if (receiverJammed) hdrSb.Append($"  |  JAMMED {st.ReceiverReachPercent}%");
-                        _arenaArmorHeaderTxt.text = hdrSb.ToString();
-                        bool crit = hullPct < 35 || st.Overheated || (receiverJammed && st.ReceiverReachPercent <= 50);
-                        _arenaArmorHeaderTxt.color = crit
-                            ? new Color(1.0f, 0.36f, 0.30f)
-                            : new Color(1.0f, 0.80f, 0.32f);
-                    }
-                    else
-                    {
-                        _arenaArmorHeaderTxt.text = $"HULL {hullPct}%  |  ARMOR & HEAT";
-                        _arenaArmorHeaderTxt.color = hullPct < 35
-                            ? new Color(1.0f, 0.36f, 0.30f)
-                            : (hullPct < 70 ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.62f, 0.88f, 1f));
-                    }
-                }
-            }
-
-            float heatFrac = st.IsWreck ? 0f : (st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f);
-            if (_arenaHeatFill != null)
-            {
-                _arenaHeatFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, heatFrac), 1f);
-                _arenaHeatFill.color = st.IsWreck
-                    ? new Color(0.28f, 0.24f, 0.26f, 0.72f)
-                    : (st.Overheated || heatFrac > 0.78f
-                        ? new Color(1.0f, 0.24f, 0.20f, 0.98f)
-                        : (heatFrac > 0.45f ? new Color(0.96f, 0.64f, 0.16f, 0.96f) : new Color(0.24f, 0.76f, 0.95f, 0.94f)));
-            }
-            if (_arenaHeatLabel != null)
-                _arenaHeatLabel.text = st.IsWreck
-                    ? "HEAT OFFLINE"
-                    : (st.Overheated ? $"OVERHEAT {st.Heat}/{st.HeatMax}" : $"HEAT {st.Heat}/{st.HeatMax}");
-
-            string arenaPwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
-            bool arenaPwrCold = arenaPwrLow == "off" || arenaPwrLow == "offline";
-            bool arenaPwrStarting = arenaPwrLow == "starting";
-            bool arenaUnarmed = _arena != null && _arena.IsUnarmedHull;
-            bool arenaAllWeaponsDry = false;
-            if (st.Weapons != null && st.Weapons.Count > 0)
-            {
-                arenaAllWeaponsDry = true;
-                for (int wi = 0; wi < st.Weapons.Count; wi++)
-                {
-                    var wm = st.Weapons[wi];
-                    if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
-                    {
-                        arenaAllWeaponsDry = false;
-                        break;
-                    }
-                }
-            }
-
-            if (_arenaDriveStrip != null)
-            {
-                float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
-                if (st.IsWreck)
-                {
-                    _arenaDriveStrip.text = $"HDG {hdg:000}° | 0 kph [WRECK] | SYSTEMS OFFLINE";
-                }
-                else
-                {
-                    string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
-                    ArenaContactState driveLkCt = null;
-                    bool hasDriveLkCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                        _arena.TryGetLockedContact(out driveLkCt) && driveLkCt != null;
-                    bool lockedDriveWreck = hasDriveLkCt && driveLkCt.IsWreck;
-                    bool lockedDriveFriendly = hasDriveLkCt && !lockedDriveWreck && TacSimGroundCombatTactics.IsFriendlyContact(driveLkCt);
-                    bool lockedDriveNeutral = hasDriveLkCt && !lockedDriveWreck && !lockedDriveFriendly && TacSimGroundCombatTactics.IsNeutralContact(driveLkCt);
-                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
-                        ? (lockedDriveWreck
-                            ? $" | LOCK {st.LockedDesignator} [WRECK]"
-                            : (lockedDriveFriendly
-                                ? $" | LOCK {st.LockedDesignator} [ALLY]"
-                                : (lockedDriveNeutral
-                                    ? $" | LOCK {st.LockedDesignator} [NEUT]"
-                                    : (arenaPwrCold
-                                        ? $" | LOCK {st.LockedDesignator} [COLD]"
-                                        : (arenaPwrStarting
-                                            ? $" | LOCK {st.LockedDesignator} [BOOT]"
-                                            : (arenaUnarmed
-                                                ? $" | LOCK {st.LockedDesignator} [UNARM]"
-                                                : (arenaAllWeaponsDry
-                                                    ? $" | LOCK {st.LockedDesignator} [DRY]"
-                                                    : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))))))
-                        : " | TAB: LOCK";
-                    var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
-                    string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
-                        ? $" | WEAK {ownAdv.WeakestFacet.ToUpperInvariant()} {ownAdv.WeakestPct}%"
-                        : string.Empty;
-                    _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}{weakTag}";
-                }
-            }
-
-            if (_arenaGunneryStrip != null)
-            {
-                string gunTxt;
-                if (st.IsWreck)
-                {
-                    gunTxt = "WEAPONS OFFLINE";
-                }
-                else if (arenaPwrCold)
-                {
-                    gunTxt = "REACTOR COLD · WEAPONS OFFLINE";
-                }
-                else if (arenaPwrStarting)
-                {
-                    gunTxt = "REACTOR STARTING";
-                }
-                else if (arenaUnarmed)
-                {
-                    gunTxt = "UNARMED CHASSIS";
-                }
-                else if (arenaAllWeaponsDry)
-                {
-                    gunTxt = "ALL WEAPONS DRY";
-                }
-                else if (_arena.TryGetPrimaryWeaponGunnery(out var primary) && primary.RangeBandTotal > 0)
-                {
-                    gunTxt = $"BAND {primary.RangeBandIndex}/{primary.RangeBandTotal} · {primary.MaxRangeM:0}m · {primary.DispersionMrad}mr";
-                }
-                else if (_arena.TryGetPrimaryWeaponGunnery(out var primaryRange) && primaryRange.MaxRangeM > 1f)
-                {
-                    gunTxt = $"REACH {primaryRange.MaxRangeM:0}m";
-                }
-                else
-                {
-                    gunTxt = "GUNNERY READY";
-                }
-                if (!string.IsNullOrEmpty(st.ScoreText))
-                    gunTxt += $" · {st.ScoreText}";
-                if (!st.IsWreck && st.MovementBlocked)
-                    gunTxt += " · [BLOCKED]";
-                _arenaGunneryStrip.text = gunTxt;
-                _arenaGunneryStrip.color = (st.IsWreck || arenaAllWeaponsDry)
-                    ? new Color(1.0f, 0.36f, 0.30f)
-                    : ((arenaPwrCold || arenaPwrStarting || arenaUnarmed)
-                        ? new Color(1.0f, 0.76f, 0.26f)
-                        : (st.MovementBlocked
-                            ? new Color(1.0f, 0.56f, 0.24f)
-                            : new Color(0.68f, 0.90f, 0.96f)));
-            }
-
-            SyncArenaCompassTape();
-            SyncArenaCriticalBanner();
-            SyncArenaGunnerOpticsReticle(opticsZoomLevel, cupolaView);
-
-            ArenaObjectiveBracketActive = false;
-            ArenaDriveWaypointBracketActive = false;
-            OffscreenThreatBracketCount = 0;
-            if (cam == null && ScreenProjectionOverrideForTests == null)
-            {
-                HideAllBrackets();
-                return;
-            }
-
-            int used = 0;
-
-            // 1. Project 3D Hold Objective / Dynamic Objective world bracket (faction-tinted, edge-clamped so always visible)
-            if (_arena.TryGetActiveObjectiveWorldPos(out Vector3 objWorldPos, out string objLetter) && used < MaxBrackets)
-            {
-                Vector3 osp = ProjectToScreen(cam, objWorldPos);
-                ComputeCanvasPositionFromScreenPoint(osp, sw, sh, canvasSize, 52f, out Vector2 objPos, out _, out bool objClamped);
-                float objDistM = _arena.PlayerVehicleTransform != null
-                    ? Vector3.Distance(_arena.PlayerVehicleTransform.position, objWorldPos)
-                    : 0f;
-                string owner = _arena.ActiveHoldZoneVisualOwner ?? "NEUTRAL";
-                Color objCol = owner == "RED"
-                    ? new Color(1.0f, 0.34f, 0.28f, 0.96f)
-                    : (owner == "BLUE"
-                        ? new Color(0.32f, 0.72f, 1.0f, 0.96f)
-                        : new Color(1.0f, 0.84f, 0.24f, 0.96f));
-                string objPrefix = objClamped ? "» " : string.Empty;
-                string objOwnerTag = owner != "NEUTRAL" ? $" · {owner}" : string.Empty;
-                string objTag = $"{objPrefix}[{objLetter}] HOLD ZONE{objOwnerTag}";
-                ConfigureBracket(
-                    _pool[used],
-                    objPos,
-                    58f,
-                    objCol,
-                    objTag,
-                    $"{objDistM:0} m",
-                    string.Empty,
-                    isRock: false,
-                    isArena: true,
-                    interactive: false);
-                ArenaObjectiveBracketActive = true;
-                used++;
-            }
-
-            // 2. Project active Drive Waypoint cyan world bracket (edge-clamped so pilot can always steer toward destination)
-            if (!st.IsWreck && !st.Immobile && !arenaPwrCold && !arenaPwrStarting &&
-                _arena.TryGetDriveWaypointWorldPos(out Vector3 wpWorldPos, out string wpLabel) && used < MaxBrackets)
-            {
-                Vector3 wsp = ProjectToScreen(cam, wpWorldPos);
-                ComputeCanvasPositionFromScreenPoint(wsp, sw, sh, canvasSize, 52f, out Vector2 wpPos, out _, out bool wpClamped);
-                float wpDistM = _arena.PlayerVehicleTransform != null
-                    ? Vector3.Distance(_arena.PlayerVehicleTransform.position, wpWorldPos)
-                    : 0f;
-                string wpPrefix = wpClamped ? "» " : string.Empty;
-                ConfigureBracket(
-                    _pool[used],
-                    wpPos,
-                    52f,
-                    new Color(0.28f, 0.94f, 1.0f, 0.95f),
-                    $"{wpPrefix}[WP] {wpLabel}",
-                    $"{wpDistM:0} m",
-                    string.Empty,
-                    isRock: false,
-                    isArena: true,
-                    interactive: false);
-                ArenaDriveWaypointBracketActive = true;
-                used++;
-            }
-
-            // 3. Project locked target (always clamped) + on-screen contacts, while queuing closest off-screen hostile threats
-            var offscreenHostiles = new List<(ArenaContactState contact, Vector2 pos, bool isLeftEdge)>(4);
-
-            for (int i = 0; i < st.Contacts.Count && used < MaxBrackets; i++)
-            {
-                var ct = st.Contacts[i];
-                if (ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
-                if (!_arena.TryGetContactWorldPosition(ct.Designator, out Vector3 worldPos)) continue;
-
-                bool isLocked = !st.IsWreck && string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
-                Vector3 sp = ProjectToScreen(cam, worldPos);
-                ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 52f, out Vector2 pos, out bool isBehind, out bool clamped);
-                bool isOffscreen = isBehind || clamped;
-
-                bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-                bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
-                bool isNonHostile = isFriendly || isNeutral;
-                if (!isLocked && isOffscreen)
-                {
-                    if (!isNonHostile)
-                        offscreenHostiles.Add((ct, pos, pos.x < 0f));
-                    continue;
-                }
-
-                bool isUnknown = !isNonHostile && string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
-                Color col = isFriendly
-                    ? new Color(0.28f, 0.92f, 0.72f, isLocked ? 0.98f : 0.90f)
-                    : (isNeutral
-                        ? new Color(0.64f, 0.84f, 0.94f, isLocked ? 0.96f : 0.88f)
-                        : (isLocked
-                            ? new Color(1.0f, 0.30f, 0.22f, 0.98f)
-                            : (isUnknown ? new Color(0.98f, 0.78f, 0.28f, 0.92f) : new Color(1.0f, 0.56f, 0.24f, 0.92f))));
-
-                string prefix = clamped ? "» " : string.Empty;
-                string aspectSuffix = !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
-                    ? $" · {ct.Aspect.ToUpperInvariant()}"
-                    : string.Empty;
-                string tag = isLocked
-                    ? (isFriendly
-                        ? $"{prefix}[{ct.Designator}] ALLY"
-                        : (isNeutral
-                            ? $"{prefix}[{ct.Designator}] NEUT"
-                            : (arenaPwrCold
-                                ? $"{prefix}[{ct.Designator}] COLD{aspectSuffix}"
-                                : (arenaPwrStarting
-                                    ? $"{prefix}[{ct.Designator}] BOOT{aspectSuffix}"
-                                    : (arenaUnarmed
-                                        ? $"{prefix}[{ct.Designator}] UNARM{aspectSuffix}"
-                                        : (arenaAllWeaponsDry
-                                            ? $"{prefix}[{ct.Designator}] DRY{aspectSuffix}"
-                                            : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))))))
-                    : (isUnknown
-                        ? $"{prefix}[{ct.Designator}] UNID"
-                        : (isFriendly
-                            ? $"{prefix}[{ct.Designator}] ALLY {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
-                            : (isNeutral
-                                ? $"{prefix}[{ct.Designator}] NEUT {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
-                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry && ct.HitOddsPct > 0
-                                    ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
-                                    : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"))));
-                string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
-                string dmgPart = string.Equals(ct.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase)
-                    ? " · CRIT"
-                    : (string.Equals(ct.HealthWord, "damaged", StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase)
-                        ? " · DMG"
-                        : string.Empty);
-                IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
-                    ? st.ScanTables[ct.ConditionTable]
-                    : null;
-                string vitalPart = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry &&
-                    !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
-                    ? " · VITAL!"
-                    : string.Empty;
-                string movePart = ct.Moving ? " · MOV" : string.Empty;
-                string stalePart = ct.AgeMs >= 10000 ? $" · STALE {ct.AgeMs / 1000}s" : string.Empty;
-                string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}{stalePart}";
-
-                ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !st.IsWreck && !isNonHostile);
-                used++;
-            }
-
-            // 4. Clamp up to 2 closest off-screen non-locked hostile contacts as clickable peripheral threat edge chevrons
-            if (!st.IsWreck && offscreenHostiles.Count > 0 && used < MaxBrackets)
-            {
-                offscreenHostiles.Sort((a, b) => a.contact.RangeM.CompareTo(b.contact.RangeM));
-                int maxThreats = Mathf.Min(2, offscreenHostiles.Count);
-                for (int t = 0; t < maxThreats && used < MaxBrackets; t++)
-                {
-                    var item = offscreenHostiles[t];
-                    var ct = item.contact;
-                    string tag = item.isLeftEdge
-                        ? $"« [{ct.Designator}] THREAT"
-                        : $"[{ct.Designator}] THREAT »";
-                    string clockWord = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, st.HeadingDeg);
-                    string sub = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry && ct.HitOddsPct > 0
-                        ? $"{ct.RangeM:0}m · {clockWord} · {ct.HitOddsPct}%"
-                        : $"{ct.RangeM:0}m · {clockWord}";
-                    ConfigureBracket(
-                        _pool[used],
-                        item.pos,
-                        42f,
-                        new Color(1.0f, 0.36f, 0.22f, 0.94f),
-                        tag,
-                        sub,
-                        ct.Designator,
-                        isRock: false,
-                        isArena: true,
-                        interactive: !st.IsWreck);
-                    used++;
-                    OffscreenThreatBracketCount++;
-                }
-            }
-
-            HideUnusedBracketsFrom(used);
-        }
-
         private void SyncReplaySpectatorBrackets(Camera cam, float sw, float sh, Vector2 canvasSize)
         {
-            ArenaObjectiveBracketActive = false;
-            ArenaDriveWaypointBracketActive = false;
-            OffscreenThreatBracketCount = 0;
             if (_arena == null || (cam == null && ScreenProjectionOverrideForTests == null) || _arena.ActiveReplayDoc == null)
             {
                 HideAllBrackets();
@@ -1484,7 +991,6 @@ namespace TacSim.UI
                     sub,
                     entry.Callsign,
                     isRock: false,
-                    isArena: true,
                     interactive: true,
                     replayRosterIndex: i);
                 used++;
@@ -1502,13 +1008,11 @@ namespace TacSim.UI
             string subTag,
             string boundId,
             bool isRock,
-            bool isArena,
             bool interactive,
             int replayRosterIndex = -1)
         {
             b.BoundId = boundId;
             b.BoundIsRock = isRock;
-            b.BoundIsArena = isArena;
             b.BoundReplayRosterIndex = replayRosterIndex;
             b.Rect.anchoredPosition = anchoredPos;
             b.Rect.sizeDelta = new Vector2(sizePx, sizePx);
@@ -1566,8 +1070,7 @@ namespace TacSim.UI
                     return;
                 }
                 if (string.IsNullOrEmpty(b.BoundId)) return;
-                if (b.BoundIsArena) OnArenaBracketClicked?.Invoke(b.BoundId);
-                else OnOrbitalBracketClicked?.Invoke(b.BoundId, b.BoundIsRock);
+                OnOrbitalBracketClicked?.Invoke(b.BoundId, b.BoundIsRock);
             });
 
             // 4 crisp sci-fi L-corners (8 thin strokes)
@@ -1837,244 +1340,6 @@ namespace TacSim.UI
                         : new Color(0.18f, 0.28f, 0.38f, 0.94f));
         }
 
-        private void BuildArenaArmorSchematic(Transform parent)
-        {
-            // Sits cleanly at bottom-center between CommsDrawer (x=14..436) and OwnPlatformCard (x=-430..-16)
-            _arenaArmorWidget = CreatePanel(
-                parent,
-                "ArenaArmorSchematic",
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(-128f, 18f),
-                new Vector2(128f, 190f),
-                new Color(0.03f, 0.06f, 0.11f, 0.92f));
-            TacSimUiTheme.ApplyPanelChrome(_arenaArmorWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.92f), TacSimUiTheme.ChromeKind.Panel);
-
-            _arenaArmorHeaderTxt = CreateText(_arenaArmorWidget.transform, "HULL 100%  |  ARMOR & HEAT", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.88f, 1f));
-            SetRect(_arenaArmorHeaderTxt.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, -18f), new Vector2(-6f, -2f));
-
-            // 4-quadrant directional armor plates + internals core
-            BuildArmorPlate(_arenaArmorWidget.transform, "FrontPlate", new Vector2(0.5f, 1f), new Vector2(-42f, -44f), new Vector2(42f, -22f), out _armorFrontImg, out _armorFrontTxt);
-            BuildArmorPlate(_arenaArmorWidget.transform, "LeftPlate", new Vector2(0.5f, 1f), new Vector2(-92f, -84f), new Vector2(-44f, -48f), out _armorLeftImg, out _armorLeftTxt);
-            BuildArmorPlate(_arenaArmorWidget.transform, "CorePlate", new Vector2(0.5f, 1f), new Vector2(-40f, -84f), new Vector2(40f, -48f), out _armorCoreImg, out _armorCoreTxt);
-            BuildArmorPlate(_arenaArmorWidget.transform, "RightPlate", new Vector2(0.5f, 1f), new Vector2(44f, -84f), new Vector2(92f, -48f), out _armorRightImg, out _armorRightTxt);
-            BuildArmorPlate(_arenaArmorWidget.transform, "RearPlate", new Vector2(0.5f, 1f), new Vector2(-42f, -110f), new Vector2(42f, -88f), out _armorRearImg, out _armorRearTxt);
-
-            // Heat bar
-            var heatBg = CreatePanel(_arenaArmorWidget.transform, "HeatBarBg", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(12f, 40f), new Vector2(-12f, 56f), new Color(0.10f, 0.14f, 0.20f, 1f));
-            var heatFill = CreatePanel(heatBg.transform, "HeatBarFill", Vector2.zero, new Vector2(0.05f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.76f, 0.95f, 0.95f));
-            _arenaHeatFill = heatFill.GetComponent<Image>();
-            TacSimUiTheme.ApplyBarFillChrome(_arenaHeatFill, new Color(0.24f, 0.76f, 0.95f, 0.95f));
-            _arenaHeatLabel = CreateText(heatBg.transform, "HEAT 0/1000", 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(_arenaHeatLabel.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-
-            _arenaDriveStrip = CreateText(_arenaArmorWidget.transform, "HDG 090° | 0 kph | TAB: LOCK", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.94f, 1f));
-            SetRect(_arenaDriveStrip.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 20f), new Vector2(-6f, 37f));
-
-            _arenaGunneryStrip = CreateText(_arenaArmorWidget.transform, "GUNNERY READY", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.68f, 0.90f, 0.96f));
-            SetRect(_arenaGunneryStrip.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 3f), new Vector2(-6f, 19f));
-
-            _arenaArmorWidget.SetActive(false);
-        }
-
-        private void BuildArenaCompassTape(Transform parent)
-        {
-            // Sits cleanly below RedVsBlueScoreboard (y = -118..-68) and above ArenaBanner (-206..-166)
-            _arenaCompassWidget = CreatePanel(
-                parent,
-                "ArenaCompassTape",
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(-ArenaCompassWidthPx * 0.5f, -160f),
-                new Vector2(ArenaCompassWidthPx * 0.5f, -122f),
-                new Color(0.03f, 0.06f, 0.11f, 0.90f));
-            TacSimUiTheme.ApplyPanelChrome(_arenaCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
-            _arenaCompassWidget.GetComponent<Image>().raycastTarget = false;
-            _arenaCompassWidget.AddComponent<RectMask2D>();
-
-            // Subtle top & bottom horizon hairlines + center bearing notch
-            CreateStroke(_arenaCompassWidget.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -2f), new Vector2(-4f, 0f), new Color(0.28f, 0.72f, 0.90f, 0.48f));
-            CreateStroke(_arenaCompassWidget.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-1f, -14f), new Vector2(1f, 0f), new Color(0.45f, 0.95f, 1f, 0.92f));
-
-            // 8 pooled cardinal/intercardinal labels scrolling smoothly along top track
-            for (int i = 0; i < CompassTickNames.Length; i++)
-            {
-                bool cardinal = i % 2 == 0;
-                var lbl = CreateText(
-                    _arenaCompassWidget.transform,
-                    CompassTickNames[i],
-                    cardinal ? 11 : 10,
-                    cardinal ? FontStyle.Bold : FontStyle.Normal,
-                    TextAnchor.MiddleCenter,
-                    cardinal ? new Color(0.84f, 0.96f, 1f, 0.95f) : new Color(0.54f, 0.72f, 0.84f, 0.80f));
-                SetRect(lbl.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-18f, -20f), new Vector2(18f, -4f));
-                _compassTickRects[i] = lbl.rectTransform;
-                _compassTickLabels[i] = lbl;
-            }
-
-            // Ordered Helm Bug chevron (cyan)
-            var bugGo = CreatePanel(_arenaCompassWidget.transform, "CompassHelmBug", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-4f, -9f), new Vector2(4f, -1f), new Color(0.28f, 0.96f, 1f, 0.95f));
-            bugGo.GetComponent<Image>().raycastTarget = false;
-            _compassOrderBugPip = bugGo.GetComponent<RectTransform>();
-            _compassOrderBugPip.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            bugGo.SetActive(false);
-
-            // Locked Hostile Target diamond (crimson)
-            var lockGo = CreatePanel(_arenaCompassWidget.transform, "CompassLockPip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-5f, -19f), new Vector2(5f, -9f), new Color(1.0f, 0.28f, 0.20f, 0.98f));
-            lockGo.GetComponent<Image>().raycastTarget = false;
-            _compassLockPip = lockGo.GetComponent<RectTransform>();
-            _compassLockPip.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            lockGo.SetActive(false);
-
-            // Active Objective / Hold Zone marker (gold)
-            var objGo = CreatePanel(_arenaCompassWidget.transform, "CompassObjectivePip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-9f, -20f), new Vector2(9f, -4f), new Color(0.95f, 0.76f, 0.16f, 0.94f));
-            objGo.GetComponent<Image>().raycastTarget = false;
-            _compassObjectivePip = objGo.GetComponent<RectTransform>();
-            _compassObjectivePipLabel = CreateText(objGo.transform, "B", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.06f, 0.08f, 0.10f, 1f));
-            SetRect(_compassObjectivePipLabel.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            objGo.SetActive(false);
-
-            // Active Drive Waypoint marker (cyan)
-            var wpGo = CreatePanel(_arenaCompassWidget.transform, "CompassWaypointPip", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-8f, -20f), new Vector2(8f, -5f), new Color(0.24f, 0.92f, 1.0f, 0.96f));
-            wpGo.GetComponent<Image>().raycastTarget = false;
-            _compassWaypointPip = wpGo.GetComponent<RectTransform>();
-            var wpLbl = CreateText(wpGo.transform, "W", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.03f, 0.08f, 0.12f, 1f));
-            SetRect(wpLbl.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            wpGo.SetActive(false);
-
-            // Center digital heading readout pill + telemetry line below
-            var hdgBg = CreatePanel(_arenaCompassWidget.transform, "CompassCenterHeadingBg", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-26f, -21f), new Vector2(26f, -3f), new Color(0.06f, 0.14f, 0.22f, 0.96f));
-            hdgBg.GetComponent<Image>().raycastTarget = false;
-            _arenaCompassHeadingTxt = CreateText(hdgBg.transform, "090°", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.42f, 0.96f, 1f));
-            SetRect(_arenaCompassHeadingTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-
-            _arenaCompassTelemetryTxt = CreateText(_arenaCompassWidget.transform, "SCOPE CLEAR  |  TEMPO ALERT  |  SIGHT 120m  |  RCVR 100%", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.74f, 0.90f, 0.98f));
-            _arenaCompassTelemetryTxt.resizeTextForBestFit = true;
-            _arenaCompassTelemetryTxt.resizeTextMinSize = 7;
-            _arenaCompassTelemetryTxt.resizeTextMaxSize = 10;
-            SetRect(_arenaCompassTelemetryTxt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 2f), new Vector2(-6f, 16f));
-
-            _arenaCompassWidget.SetActive(false);
-        }
-
-        private void SyncArenaCompassTape()
-        {
-            if (_arenaCompassWidget == null || _arena == null || _arena.State == null) return;
-            var st = _arena.State;
-            float centerHdg = ((_arena.PredictedHeadingDeg % 360f) + 360f) % 360f;
-
-            if (_arenaCompassHeadingTxt != null)
-                _arenaCompassHeadingTxt.text = $"{Mathf.RoundToInt(centerHdg) % 360:000}°";
-
-            for (int i = 0; i < _compassTickRects.Length; i++)
-            {
-                var rt = _compassTickRects[i];
-                if (rt == null) continue;
-                float xOff = ComputeCompassTapeOffsetPx(centerHdg, CompassTickBearings[i], ArenaCompassWidthPx, ArenaCompassFovDeg, out bool visible);
-                if (rt.gameObject.activeSelf != visible) rt.gameObject.SetActive(visible);
-                if (visible)
-                    rt.anchoredPosition = new Vector2(xOff, -12f);
-            }
-
-            // Ordered Helm Bug (shown whenever an ordered helm heading differs from current heading)
-            if (_compassOrderBugPip != null)
-            {
-                bool showBug = !st.IsWreck && !_arena.IsPowerNotOnline && _arena.Helm != null && _arena.Helm.OrderedMdeg.HasValue;
-                float bugDeg = showBug ? (_arena.Helm.OrderedMdeg.Value * 0.001f) : centerHdg;
-                if (showBug && Mathf.Abs(Mathf.DeltaAngle(centerHdg, bugDeg)) < 1.5f)
-                    showBug = false;
-                if (_compassOrderBugPip.gameObject.activeSelf != showBug)
-                    _compassOrderBugPip.gameObject.SetActive(showBug);
-                if (showBug)
-                {
-                    float xOff = ComputeCompassTapeOffsetPx(centerHdg, bugDeg, ArenaCompassWidthPx, ArenaCompassFovDeg, out _);
-                    _compassOrderBugPip.anchoredPosition = new Vector2(xOff, -5f);
-                }
-            }
-
-            // Locked Hostile Contact Pip
-            bool lockNonHostile = _arena.TryGetLockedContact(out var compassLk) && compassLk != null &&
-                (compassLk.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(compassLk) || TacSimGroundCombatTactics.IsNeutralContact(compassLk));
-            if (_compassLockPip != null)
-            {
-                float lockBearing = 0f;
-                bool hasLock = !st.IsWreck && !lockNonHostile && _arena.TryGetLockedContactBearingDeg(out lockBearing);
-                if (_compassLockPip.gameObject.activeSelf != hasLock)
-                    _compassLockPip.gameObject.SetActive(hasLock);
-                if (hasLock)
-                {
-                    float xOff = ComputeCompassTapeOffsetPx(centerHdg, lockBearing, ArenaCompassWidthPx, ArenaCompassFovDeg, out _);
-                    _compassLockPip.anchoredPosition = new Vector2(xOff, -14f);
-                }
-            }
-
-            // Active Dynamic Objective / Hold Spot Pip
-            if (_compassObjectivePip != null)
-            {
-                bool hasObj = _arena.TryGetActiveObjectiveBearingDeg(out float objBearing, out _, out string objLabel);
-                if (_compassObjectivePip.gameObject.activeSelf != hasObj)
-                    _compassObjectivePip.gameObject.SetActive(hasObj);
-                if (hasObj)
-                {
-                    float xOff = ComputeCompassTapeOffsetPx(centerHdg, objBearing, ArenaCompassWidthPx, ArenaCompassFovDeg, out _);
-                    _compassObjectivePip.anchoredPosition = new Vector2(xOff, -12f);
-                    if (_compassObjectivePipLabel != null)
-                        _compassObjectivePipLabel.text = string.IsNullOrEmpty(objLabel) ? "O" : objLabel;
-                }
-            }
-
-            // Active Drive Waypoint Pip (cyan "W")
-            if (_compassWaypointPip != null)
-            {
-                float wpBearing = 0f;
-                bool hasWp = !st.IsWreck && _arena.TryGetDriveWaypointBearingDeg(out wpBearing, out _, out _);
-                if (_compassWaypointPip.gameObject.activeSelf != hasWp)
-                    _compassWaypointPip.gameObject.SetActive(hasWp);
-                if (hasWp)
-                {
-                    float xOff = ComputeCompassTapeOffsetPx(centerHdg, wpBearing, ArenaCompassWidthPx, ArenaCompassFovDeg, out _);
-                    _compassWaypointPip.anchoredPosition = new Vector2(xOff, -12f);
-                }
-            }
-
-            if (_arenaCompassTelemetryTxt != null)
-            {
-                if (st.IsWreck)
-                {
-                    ArenaTerrainBadgeSnapshot = string.Empty;
-                    _arenaCompassTelemetryTxt.text = "HULL WRECKED | SENSORS OFFLINE";
-                    _arenaCompassTelemetryTxt.color = new Color(1.0f, 0.34f, 0.28f);
-                }
-                else
-                {
-                    string scopeUp = (st.Scope ?? "clear").ToUpperInvariant();
-                    string tempoUp = (st.Tempo ?? "alert").ToUpperInvariant();
-                    string postureUp = (st.Posture ?? "return").ToUpperInvariant();
-                    string rcvrTag = st.HasReceiver ? $" | RCVR {st.ReceiverReachPercent}%" : string.Empty;
-
-                    var ti = _arena.CurrentTerrainIntel;
-                    string coverPart = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                    string elevPart = string.Empty;
-                    if (!lockNonHostile && ti.HasTargetSample)
-                    {
-                        if (ti.ElevationDeltaM >= 3.0f) elevPart = $" HIGH +{Mathf.RoundToInt(ti.ElevationDeltaM)}m";
-                        else if (ti.ElevationDeltaM <= -3.0f) elevPart = $" LOW {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
-                    }
-                    string losPart = (!lockNonHostile && ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
-                        ? $" · {ti.LineOfSightStatus} LOS"
-                        : string.Empty;
-                    ArenaTerrainBadgeSnapshot = $"{coverPart}{elevPart}{losPart}";
-
-                    _arenaCompassTelemetryTxt.text = $"SCOPE {scopeUp} | SIGHT {st.SightMeters:0}m | {postureUp}{rcvrTag} | {ArenaTerrainBadgeSnapshot}";
-                    _arenaCompassTelemetryTxt.color = string.Equals(st.Scope, "hostile", StringComparison.OrdinalIgnoreCase)
-                        ? new Color(1.0f, 0.44f, 0.36f)
-                        : (string.Equals(st.Scope, "unidentified", StringComparison.OrdinalIgnoreCase) || (st.HasReceiver && st.ReceiverReachPercent < 85)
-                            ? new Color(1.0f, 0.80f, 0.34f)
-                            : new Color(0.68f, 0.92f, 1.0f));
-                }
-            }
-        }
-
         private void BuildArenaCombatFeedbackWidgets(Transform parent)
         {
             // 1. Dynamic 4-stroke screen-center hitmarker
@@ -2112,543 +1377,23 @@ namespace TacSim.UI
             _dmgArcLeft = CreateStroke(_arenaDamageArcsRoot.transform, new Vector2(0f, 0.22f), new Vector2(0f, 0.78f), Vector2.zero, new Vector2(14f, 0f), Color.clear);
             _dmgArcRight = CreateStroke(_arenaDamageArcsRoot.transform, new Vector2(1f, 0.22f), new Vector2(1f, 0.78f), new Vector2(-14f, 0f), Vector2.zero, Color.clear);
             _arenaDamageArcsRoot.SetActive(false);
-
-            // 3. Thermal Overheat / Critical Hull Warning Bar (sits cleanly below compass tape at y=-192..-164)
-            _arenaCritBannerRoot = CreatePanel(
-                parent,
-                "ArenaCriticalStatusBanner",
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(-210f, -192f),
-                new Vector2(210f, -164f),
-                new Color(0.58f, 0.12f, 0.10f, 0.90f));
-            _arenaCritBannerBg = _arenaCritBannerRoot.GetComponent<Image>();
-            _arenaCritBannerBg.raycastTarget = false;
-            _arenaCritBannerText = CreateText(_arenaCritBannerRoot.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.78f));
-            _arenaCritBannerText.resizeTextForBestFit = true;
-            _arenaCritBannerText.resizeTextMinSize = 8;
-            _arenaCritBannerText.resizeTextMaxSize = 11;
-            SetRect(_arenaCritBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
-            _arenaCritBannerRoot.SetActive(false);
         }
 
-        private void SyncArenaCriticalBanner()
-        {
-            if (_arenaCritBannerRoot == null || _arena?.State == null) return;
-            var st = _arena.State;
-            string msg = string.Empty;
-            Color bg = new Color(0.58f, 0.12f, 0.10f, 0.90f);
+        private static readonly Color CrossInk = new Color(0.90f, 0.93f, 0.96f, 0.70f);
 
-            if (st.IsWreck)
-            {
-                msg = "VEHICLE DESTROYED — EXIT POD OR WATCH MATCH";
-                bg = new Color(0.52f, 0.08f, 0.10f, 0.94f);
-            }
-            else if (string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase))
-            {
-                msg = "REACTOR COLD — PRESS [Z] TO STARTUP";
-                bg = new Color(0.58f, 0.34f, 0.08f, 0.92f);
-            }
-            else if (string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase))
-            {
-                msg = "REACTOR STARTING — STAND BY";
-                bg = new Color(0.54f, 0.38f, 0.10f, 0.90f);
-            }
-            else if (st.Overheated)
-            {
-                msg = $"THERMAL OVERHEAT ({st.Heat}/{st.HeatMax}) — VENTING HEAT";
-                bg = new Color(0.68f, 0.22f, 0.08f, 0.92f);
-            }
-            else if (st.Immobile)
-            {
-                msg = "DRIVETRAIN DISABLED — HULL IMMOBILE";
-                bg = new Color(0.62f, 0.30f, 0.08f, 0.92f);
-            }
-            else if (st.InternalsPct < 40)
-            {
-                msg = $"CRITICAL INTERNAL DAMAGE ({st.InternalsPct}% STRUCTURE)";
-                bg = new Color(0.62f, 0.10f, 0.10f, 0.92f);
-            }
-
-            bool show = !string.IsNullOrEmpty(msg);
-            if (_arenaCritBannerRoot.activeSelf != show)
-                _arenaCritBannerRoot.SetActive(show);
-            if (show)
-            {
-                float pulse = 0.80f + 0.20f * Mathf.Sin(Time.unscaledTime * 6.5f);
-                if (_arenaCritBannerBg != null) _arenaCritBannerBg.color = new Color(bg.r, bg.g, bg.b, bg.a * pulse);
-                if (_arenaCritBannerText != null) _arenaCritBannerText.text = msg;
-            }
-        }
-
+        /// <summary>The cross of the optics: four strokes around an open middle, and no word.</summary>
         private void BuildArenaGunnerOpticsReticle(Transform parent)
         {
-            _opticsFrameStrokes.Clear();
             _arenaOpticsReticleRoot = new GameObject("ArenaGunnerOpticsReticle", typeof(RectTransform));
             _arenaOpticsReticleRoot.transform.SetParent(parent, false);
-            var rt = _arenaOpticsReticleRoot.GetComponent<RectTransform>();
-            SetRect(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-190f, -134f), new Vector2(190f, 134f));
-
-            Color strokeCol = new Color(0.32f, 0.92f, 1.0f, 0.55f);
-
-            // Outer optical visor corner L-brackets (non-blocking)
-            const float cLen = 28f;
-            const float cThick = 2f;
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, -cThick), new Vector2(cLen, 0f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, -cLen), new Vector2(cThick, 0f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-cLen, -cThick), Vector2.zero, strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-cThick, -cLen), Vector2.zero, strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0f, 0f), new Vector2(0f, 0f), Vector2.zero, new Vector2(cLen, cThick), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0f, 0f), new Vector2(0f, 0f), Vector2.zero, new Vector2(cThick, cLen), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-cLen, 0f), new Vector2(0f, cThick), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-cThick, 0f), new Vector2(0f, cLen), strokeCol));
-
-            // Center open-aperture mil-dot crosshairs + ballistic drop stadia ticks
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-92f, -1f), new Vector2(-14f, 1f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(14f, -1f), new Vector2(92f, 1f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, 14f), new Vector2(1f, 54f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, -68f), new Vector2(1f, -14f), strokeCol));
-
-            // Stadia range drop ticks along bottom vertical hair
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-18f, -28f), new Vector2(18f, -26f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-12f, -44f), new Vector2(12f, -42f), strokeCol));
-            _opticsFrameStrokes.Add(CreateStroke(_arenaOpticsReticleRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-7f, -60f), new Vector2(7f, -58f), strokeCol));
-
-            // Top-left magnification badge & top-right weapon readiness readout
-            _opticsModeLabel = CreateText(_arenaOpticsReticleRoot.transform, "OPTICS 2.5x · GUNNER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.96f, 1f));
-            _opticsModeLabel.supportRichText = true;
-            SetRect(_opticsModeLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(8f, -22f), new Vector2(0f, -4f));
-
-            _opticsWeaponStatusLabel = CreateText(_arenaOpticsReticleRoot.transform, "RDY · MAIN GUN", 11, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.38f, 0.98f, 0.64f));
-            _opticsWeaponStatusLabel.supportRichText = true;
-            SetRect(_opticsWeaponStatusLabel.rectTransform, new Vector2(0.44f, 1f), new Vector2(1f, 1f), new Vector2(0f, -22f), new Vector2(-8f, -4f));
-
-            // Bottom-center live laser rangefinder & firing solution bar
-            var rfBar = CreatePanel(_arenaOpticsReticleRoot.transform, "OpticsRangefinderBar", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-186f, 6f), new Vector2(186f, 26f), new Color(0.02f, 0.06f, 0.10f, 0.78f));
-            _opticsRangefinderBg = rfBar.GetComponent<Image>();
-            _opticsRangefinderBg.raycastTarget = false;
-            _opticsRangefinderLabel = CreateText(rfBar.transform, "NO LOCK · TAB TO ACQUIRE", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.74f, 0.94f, 1f));
-            SetRect(_opticsRangefinderLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
-
+            SetRect(_arenaOpticsReticleRoot.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-190f, -134f), new Vector2(190f, 134f));
+            var middle = new Vector2(0.5f, 0.5f);
+            void Stroke(float left, float bottom, float right, float top) => CreateStroke(_arenaOpticsReticleRoot.transform, middle, middle, new Vector2(left, bottom), new Vector2(right, top), CrossInk);
+            Stroke(-92f, -1f, -14f, 1f);
+            Stroke(14f, -1f, 92f, 1f);
+            Stroke(-1f, 14f, 1f, 54f);
+            Stroke(-1f, -68f, 1f, -14f);
             _arenaOpticsReticleRoot.SetActive(false);
-        }
-
-        private void SyncArenaGunnerOpticsReticle(int opticsZoomLevel, bool cupolaView)
-        {
-            if (_arenaOpticsReticleRoot == null) return;
-            bool show = _arena != null && _arena.State != null && (opticsZoomLevel > 0 || cupolaView);
-            if (_arenaOpticsReticleRoot.activeSelf != show)
-                _arenaOpticsReticleRoot.SetActive(show);
-            if (!show) return;
-
-            var st = _arena.State;
-            var ti = _arena.CurrentTerrainIntel;
-            bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
-            bool powerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-
-            if (_opticsModeLabel != null)
-            {
-                if (opticsZoomLevel >= 2)
-                    _opticsModeLabel.text = cupolaView ? "OPTICS 4.0x · CUPOLA" : "OPTICS 4.0x · SNIPER";
-                else if (opticsZoomLevel == 1)
-                    _opticsModeLabel.text = cupolaView ? "OPTICS 2.5x · CUPOLA" : "OPTICS 2.5x · GUNNER";
-                else
-                    _opticsModeLabel.text = "CUPOLA VISOR 1.0x";
-                if (st.IsWreck)
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF5544><b>HULL WRECKED</b></color>";
-                    if (!string.IsNullOrEmpty(st.ScoreText))
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
-                }
-                else
-                {
-                    if (st.HasReceiver && st.ReceiverReachPercent < 100)
-                    {
-                        string jCol = st.ReceiverReachPercent < 50 ? "#FF6655" : "#FFCC55";
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={jCol}><b>JAM {st.ReceiverReachPercent}%</b></color>";
-                    }
-                    else if (!powerCold && !powerStarting && st.HasEcm && !st.EmconSilent)
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
-                    }
-                    else if (!powerCold && !powerStarting && st.HasEcm && st.EmconSilent)
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#94A3B8><b>ECM OFF</b></color>";
-                    }
-                    if (st.Rules != null && st.Rules.Count > 0)
-                    {
-                        string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
-                    }
-                    if (!string.IsNullOrEmpty(st.ScoreText))
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.ScoreText}</b></color>";
-                    }
-                    if (st.Immobile)
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF6655><b>IMMOBILE</b></color>";
-                    }
-                    if (st.MovementBlocked)
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
-                    }
-                    var unidAdv = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(st.Contacts);
-                    if (unidAdv.Found && unidAdv.Unclassified && !string.IsNullOrEmpty(unidAdv.RichTag))
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · {unidAdv.RichTag}";
-                    }
-                    if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
-                    {
-                        string ordObj = TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Objective.Trim().ToUpperInvariant());
-                        string ordTgt = !string.IsNullOrEmpty(st.StandingOrder.Target)
-                            ? $" {TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Target.Trim().ToUpperInvariant())}"
-                            : string.Empty;
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>ORD: {ordObj}{ordTgt}</b></color>";
-                    }
-                    if (TacSimGroundCombatTactics.HasPendingDetachmentOrder(st.Detachment))
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFAA44><b>ACK ORDER [Y/N]</b></color>";
-                    }
-                    if (st.Mind != null)
-                    {
-                        bool mindRom = st.Mind.IsOff || string.Equals((st.Mind.ClassWord ?? string.Empty).Trim(), "0", StringComparison.Ordinal);
-                        if (mindRom)
-                        {
-                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>MIND: ROM</b></color>";
-                        }
-                        else if (!string.IsNullOrEmpty(st.Mind.ActiveProfileName))
-                        {
-                            string profUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.Mind.ActiveProfileName.Trim().ToUpperInvariant());
-                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>MIND: {profUp}</b></color>";
-                        }
-                    }
-                    if (!string.IsNullOrEmpty(st.MotorGoal))
-                    {
-                        string goalUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.MotorGoal.Trim().ToUpperInvariant());
-                        if (string.IsNullOrEmpty(st.MotorOutcome) && !st.Immobile && !powerCold && !powerStarting)
-                        {
-                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#38BDF8><b>DRIVE: {goalUp}</b></color>";
-                        }
-                        else if (string.Equals(st.MotorOutcome, "no_route", StringComparison.OrdinalIgnoreCase))
-                        {
-                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF7766><b>NO ROUTE: {goalUp}</b></color>";
-                        }
-                    }
-                    string posLow = (st.Posture ?? string.Empty).Trim().ToLowerInvariant();
-                    if (posLow == "hold" || posLow == "guard")
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A7F3D0><b>POSTURE: {posLow.ToUpperInvariant()}</b></color>";
-                    }
-                    string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
-                    if (modeLow == "hold")
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>HOLD</b></color>";
-                    }
-                    else if (modeLow == "range")
-                    {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>RANGE</b></color>";
-                    }
-                }
-                if (st.Contacts != null && st.Contacts.Count > 0)
-                {
-                    int liveAllies = 0;
-                    int liveHostiles = 0;
-                    for (int ci = 0; ci < st.Contacts.Count; ci++)
-                    {
-                        var ct = st.Contacts[ci];
-                        if (ct == null || ct.IsWreck) continue;
-                        string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                        if (TacSimGroundCombatTactics.IsFriendlyContact(ct))
-                            liveAllies++;
-                        else if (rel == "hostile" || (!TacSimGroundCombatTactics.IsNeutralContact(ct) && rel != "unknown"))
-                            liveHostiles++;
-                    }
-                    if (liveHostiles > 0)
-                    {
-                        int ownSide = (st.IsWreck ? 0 : 1) + liveAllies;
-                        string balCol = ownSide < liveHostiles ? "#FF7766" : (ownSide > liveHostiles ? "#66FF99" : "#A5F3FC");
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={balCol}><b>{ownSide}v{liveHostiles}</b></color>";
-                    }
-                }
-            }
-
-            if (_opticsWeaponStatusLabel != null)
-            {
-                if (st.IsWreck)
-                {
-                    _opticsWeaponStatusLabel.text = "HULL WRECKED";
-                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.30f, 0.24f);
-                }
-                else if (string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase))
-                {
-                    _opticsWeaponStatusLabel.text = "REACTOR COLD";
-                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
-                }
-                else if (string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase))
-                {
-                    _opticsWeaponStatusLabel.text = "REACTOR STARTING";
-                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
-                }
-                else if (!st.Armed)
-                {
-                    _opticsWeaponStatusLabel.text = "UNARMED HULL";
-                    _opticsWeaponStatusLabel.color = new Color(0.68f, 0.78f, 0.88f);
-                }
-                else if (st.Overheated)
-                {
-                    _opticsWeaponStatusLabel.text = $"OVERHEAT {st.Heat}/{st.HeatMax}";
-                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.34f, 0.22f);
-                }
-                else if (!st.WeaponsFree && !(_arena != null && _arena.AreAllArenaWeaponsDry()))
-                {
-                    _opticsWeaponStatusLabel.text = "HOLD FIRE";
-                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
-                }
-                else if (TacSim.Arena.TacSimGroundCombatTactics.PickActiveDisplayWeapon(st.Weapons) is ArenaWeaponSlotState primary)
-                {
-                    string wpn = (primary.Id ?? "MAIN").Replace("_", " ").ToUpperInvariant();
-                    bool hasAmmoCap = primary.RoundsMax > 0;
-                    bool isEmpty = hasAmmoCap && primary.Rounds <= 0;
-                    bool isLow = hasAmmoCap && !isEmpty && primary.Rounds <= Math.Max(1, primary.RoundsMax / 5);
-                    string ammoPart = hasAmmoCap
-                        ? $" ({primary.Rounds}/{primary.RoundsMax}{(isLow ? "!" : string.Empty)})"
-                        : string.Empty;
-                    string batteryPart = string.Empty;
-                    if (st.Weapons != null && st.Weapons.Count > 1)
-                    {
-                        int rdyCount = 0;
-                        for (int wi = 0; wi < st.Weapons.Count; wi++)
-                        {
-                            var wm = st.Weapons[wi];
-                            if (wm != null && wm.Ready && (wm.RoundsMax <= 0 || wm.Rounds > 0))
-                                rdyCount++;
-                        }
-                        batteryPart = $" [{rdyCount}/{st.Weapons.Count}]";
-                    }
-                    if (isEmpty)
-                    {
-                        _opticsWeaponStatusLabel.text = $"EMPTY · {wpn}{ammoPart}{batteryPart}";
-                        _opticsWeaponStatusLabel.color = new Color(1.0f, 0.36f, 0.26f);
-                    }
-                    else if (primary.Ready)
-                    {
-                        _opticsWeaponStatusLabel.text = $"RDY · {wpn}{ammoPart}{batteryPart}";
-                        _opticsWeaponStatusLabel.color = isLow ? new Color(1.0f, 0.78f, 0.26f) : new Color(0.38f, 0.98f, 0.64f);
-                    }
-                    else
-                    {
-                        _opticsWeaponStatusLabel.text = $"CYCLE {primary.ReadyInMs / 1000f:0.0}s · {wpn}{ammoPart}{batteryPart}";
-                        _opticsWeaponStatusLabel.color = new Color(1.0f, 0.74f, 0.24f);
-                    }
-                }
-                else
-                {
-                    _opticsWeaponStatusLabel.text = "WEAPONS READY";
-                    _opticsWeaponStatusLabel.color = new Color(0.38f, 0.98f, 0.64f);
-                }
-                string impactOpticsTag = !st.IsWreck
-                    ? TacSim.Arena.TacSimGroundCombatTactics.FormatIncomingHullImpactRich(st.RecentNotices)
-                    : string.Empty;
-                if (!string.IsNullOrEmpty(impactOpticsTag))
-                    _opticsWeaponStatusLabel.text = $"{_opticsWeaponStatusLabel.text} · {impactOpticsTag}";
-            }
-
-            bool lockedOpticsNonThreat = false;
-            if (!string.IsNullOrEmpty(st.LockedDesignator) && st.Contacts != null)
-            {
-                for (int li = 0; li < st.Contacts.Count; li++)
-                {
-                    var lc = st.Contacts[li];
-                    if (lc != null && string.Equals(lc.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
-                    {
-                        lockedOpticsNonThreat = lc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lc) || TacSimGroundCombatTactics.IsNeutralContact(lc);
-                        break;
-                    }
-                }
-            }
-            bool obstructed = !lockedOpticsNonThreat && ti.HasTargetSample && ti.IsLineOfSightObstructed;
-            if (_opticsRangefinderLabel != null)
-            {
-                string objOpticsTag = _arena.TryGetActiveObjectiveBearingDeg(out float objBrg, out float objDistM, out string objLbl)
-                    ? $" · OBJ {objLbl} {objDistM:0}m ({TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(objBrg, st.HeadingDeg)})"
-                    : string.Empty;
-                if (st.IsWreck)
-                {
-                    _opticsRangefinderLabel.text = "HULL WRECKED · OPTICS OFFLINE";
-                    _opticsRangefinderLabel.color = new Color(1.0f, 0.30f, 0.24f);
-                }
-                else if (!string.IsNullOrEmpty(st.LockedDesignator))
-                {
-                    ArenaContactState locked = null;
-                    for (int i = 0; i < st.Contacts.Count; i++)
-                    {
-                        if (string.Equals(st.Contacts[i].Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
-                        {
-                            locked = st.Contacts[i];
-                            break;
-                        }
-                    }
-
-                    float rangeM = st.LockRangeM > 0.5f ? st.LockRangeM : (locked != null ? locked.RangeM : 0f);
-                    string clockTag = locked != null
-                        ? $" · {TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(locked.BearingDeg, st.HeadingDeg)}"
-                        : string.Empty;
-                    if (locked != null && locked.IsWreck)
-                    {
-                        _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [WRECK] · TAB NEXT{objOpticsTag}";
-                        _opticsRangefinderLabel.color = new Color(1.0f, 0.74f, 0.24f);
-                    }
-                    else if (locked != null && TacSimGroundCombatTactics.IsFriendlyContact(locked))
-                    {
-                        _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [FRIENDLY] · TAB NEXT{objOpticsTag}";
-                        _opticsRangefinderLabel.color = new Color(0.45f, 0.86f, 1.0f);
-                    }
-                    else if (locked != null && TacSimGroundCombatTactics.IsNeutralContact(locked))
-                    {
-                        _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [NEUTRAL] · TAB NEXT{objOpticsTag}";
-                        _opticsRangefinderLabel.color = new Color(0.68f, 0.86f, 0.96f);
-                    }
-                    else
-                    {
-                    bool allWeaponsDry = false;
-                    int bestLoadedHitPct = -1;
-                    if (st.Weapons != null && st.Weapons.Count > 0)
-                    {
-                        allWeaponsDry = true;
-                        for (int wi = 0; wi < st.Weapons.Count; wi++)
-                        {
-                            var wm = st.Weapons[wi];
-                            if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
-                            {
-                                allWeaponsDry = false;
-                                if (wm.HitPercent > bestLoadedHitPct)
-                                    bestLoadedHitPct = wm.HitPercent;
-                            }
-                        }
-                    }
-                    bool unarmedHull = _arena != null && _arena.IsUnarmedHull;
-                    bool weaponsUnavailable = powerCold || powerStarting || unarmedHull || allWeaponsDry;
-                    string aspectTag = locked != null && !string.IsNullOrEmpty(locked.Aspect)
-                        ? $" · {locked.Aspect.ToUpperInvariant()}"
-                        : string.Empty;
-                    string dmgTag = string.Empty;
-                    if (locked != null)
-                    {
-                        IReadOnlyList<string> lockedScanTable = locked.ConditionTable >= 0 && locked.ConditionTable < st.ScanTables.Count
-                            ? st.ScanTables[locked.ConditionTable]
-                            : null;
-                        if (!weaponsUnavailable && !string.IsNullOrEmpty(TacSim.Arena.TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(locked, lockedScanTable)))
-                            dmgTag = " · VITAL!";
-                        else if (string.Equals(locked.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase))
-                            dmgTag = " · CRIT";
-                        else if (string.Equals(locked.HealthWord, "damaged", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(locked.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase))
-                            dmgTag = " · DMG";
-                        else if (!string.IsNullOrEmpty(locked.ConditionBands))
-                        {
-                            string lowBands = locked.ConditionBands.ToLowerInvariant();
-                            if (lowBands.IndexOf('r') >= 0 || lowBands.IndexOf('d') >= 0)
-                                dmgTag = " · CRIT";
-                            else if (lowBands.IndexOf('y') >= 0)
-                                dmgTag = " · DMG";
-                        }
-                    }
-                    string movTag = locked != null && locked.Moving ? " · MOV" : string.Empty;
-                    string elevTag = string.Empty;
-                    if (ti.HasTargetSample && Mathf.Abs(ti.ElevationDeltaM) >= 3.0f)
-                        elevTag = ti.ElevationDeltaM > 0f ? $" · +{Mathf.RoundToInt(ti.ElevationDeltaM)}m" : $" · {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
-                    string tgtCoverTag = ti.HasTargetSample && ti.TargetHasCover && !string.IsNullOrEmpty(ti.TargetCoverLabel)
-                        ? $" · TGT {ti.TargetCoverLabel}"
-                        : string.Empty;
-                    string losTag = obstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus)
-                        ? $" · {ti.LineOfSightStatus} LOS"
-                        : " · CLEAR LOS";
-                    bool stalePlot = locked != null && locked.AgeMs >= 10000;
-                    string staleTag = stalePlot ? $" · STALE {locked.AgeMs / 1000}s!" : string.Empty;
-                    bool staleScan = locked != null && !string.IsNullOrEmpty(locked.ConditionBands) && locked.ConditionAgeMs >= 15000;
-                    string staleScanTag = staleScan ? $" · SCAN {locked.ConditionAgeMs / 1000}s!" : string.Empty;
-
-                    int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                    string hitOrAmmoTag = powerCold
-                        ? "REACTOR COLD"
-                        : (powerStarting
-                            ? "REACTOR STARTING"
-                            : (unarmedHull
-                                ? "UNARMED"
-                                : (allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%")));
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · {hitOrAmmoTag}{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = (powerCold || powerStarting || unarmedHull)
-                        ? new Color(1.0f, 0.76f, 0.26f)
-                        : (allWeaponsDry
-                            ? new Color(1.0f, 0.36f, 0.26f)
-                            : (obstructed || stalePlot || staleScan
-                                ? new Color(1.0f, 0.74f, 0.24f)
-                                : (displayHitPct >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f))));
-                    }
-                }
-                else
-                {
-                    string cover = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                    ArenaContactState nearestHostile = null;
-                    for (int hi = 0; hi < st.Contacts.Count; hi++)
-                    {
-                        var hc = st.Contacts[hi];
-                        if (hc == null || hc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(hc) ||
-                            TacSimGroundCombatTactics.IsNeutralContact(hc) ||
-                            string.IsNullOrEmpty(hc.Designator)) continue;
-                        if (nearestHostile == null || hc.RangeM < nearestHostile.RangeM)
-                            nearestHostile = hc;
-                    }
-                    if (nearestHostile != null)
-                    {
-                        string nearClock = TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(nearestHostile.BearingDeg, st.HeadingDeg);
-                        _opticsRangefinderLabel.text = $"NO LOCK · NEAREST {nearestHostile.Designator} {nearestHostile.RangeM:0}m ({nearClock}) · TAB · {cover}{objOpticsTag}";
-                        _opticsRangefinderLabel.color = new Color(1.0f, 0.84f, 0.42f);
-                    }
-                    else
-                    {
-                        _opticsRangefinderLabel.text = $"NO LOCK · TAB TO ACQUIRE · SIGHT {st.SightMeters:0}m · {cover}{objOpticsTag}";
-                        _opticsRangefinderLabel.color = new Color(0.68f, 0.88f, 0.96f);
-                    }
-                }
-            }
-
-            float frameAlpha = opticsZoomLevel >= 2 ? 0.72f : (opticsZoomLevel == 1 ? 0.56f : 0.34f);
-            Color frameColor = st.IsWreck
-                ? new Color(1.0f, 0.30f, 0.24f, frameAlpha)
-                : (obstructed
-                    ? new Color(1.0f, 0.68f, 0.22f, frameAlpha)
-                    : new Color(0.32f, 0.92f, 1.0f, frameAlpha));
-            for (int i = 0; i < _opticsFrameStrokes.Count; i++)
-            {
-                if (_opticsFrameStrokes[i] != null)
-                    _opticsFrameStrokes[i].color = frameColor;
-            }
-        }
-
-        private void BuildArmorPlate(Transform parent, string name, Vector2 anchor, Vector2 minOff, Vector2 maxOff, out Image bg, out Text txt)
-        {
-            var go = CreatePanel(parent, name, anchor, anchor, minOff, maxOff, new Color(0.16f, 0.68f, 0.44f, 0.90f));
-            bg = go.GetComponent<Image>();
-            bg.raycastTarget = false;
-            txt = CreateText(go.transform, "100%", 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-        }
-
-        private static void SetArmorPlate(Image bg, Text txt, string code, int pct)
-        {
-            int clamped = Mathf.Clamp(pct, 0, 100);
-            if (bg != null)
-            {
-                if (clamped >= 70) bg.color = new Color(0.14f, 0.64f, 0.42f, 0.92f);
-                else if (clamped >= 35) bg.color = new Color(0.84f, 0.56f, 0.14f, 0.94f);
-                else bg.color = new Color(0.82f, 0.18f, 0.18f, 0.96f);
-            }
-            if (txt != null)
-                txt.text = $"{code} {clamped}%";
         }
 
         private Image CreateStroke(Transform parent, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color? col = null)

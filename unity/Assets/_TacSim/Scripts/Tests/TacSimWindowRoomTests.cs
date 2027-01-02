@@ -142,50 +142,17 @@ namespace TacSim.Tests
             typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
 
         [Test]
-        public void EachFrameSetsTheHeightOfTheContacts()
+        public void TheListOfContactsIsOnlyAHeaderWhileNothingIsInRange() => With("space-bridge", (stage, room) =>
         {
-            With("cockpit-seat", (stage, room) =>
-            {
-                Assert.Greater(stage.Hud.Overlays.ShownContactRows, 0);
-                room.NoContacts = true;
-                LateUpdate(stage);
-                Assert.IsFalse(room.NoContacts);
-            });
-        }
-
-        [Test]
-        public void ContactsWithoutARowAreOnlyAHeader_AndTheGroundShowsThrough() => With("cockpit-seat", (stage, room) =>
-        {
-            var contacts = room.Named("ArenaContactsPanel");
-            room.NoContacts = true;
-            room.Arrange(Large, false);
-            Assert.AreEqual(TacSimWindowRoom.NoContactsHeight, room.Place(contacts, Large).height, 0.01f);
-            room.NoContacts = false;
-            room.Arrange(Large, false);
-            Assert.Greater(room.Place(contacts, Large).height, 300f);
-            foreach (string name in new[] { "ArenaContactsPanel", "TacticalOverviewDrawer" })
-                Assert.Less(room.Named(name).GetComponent<Image>().color.a, 0.5f, name);
-
             var overview = stage.Hud.TacticalOverview;
             var drawer = room.Named("TacticalOverviewDrawer");
+            Assert.Less(drawer.GetComponent<Image>().color.a, 0.5f, "the view shows through");
             float Height() => drawer.offsetMax.y - drawer.offsetMin.y;
             overview.BindControllers(null, null);
-            overview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
+            overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
             Assert.AreEqual(24f, Height(), 0.01f, "nothing in range");
             overview.SetFilter(TacticalOverviewFilter.Primary);
             Assert.Greater(Height(), 200f, "the player can take the filter off again");
-        });
-
-        [Test]
-        public void TheCardOfTheTargetHasRoomAt125Percent() => With("cockpit-seat", (stage, room) =>
-        {
-            var target = room.Named("ArenaTargetInspectCard");
-            target.gameObject.SetActive(true);
-            var screen = new Vector2(1536f, 864f);
-            room.Arrange(screen, false);
-            Assert.IsTrue(Seen(target));
-            foreach (string name in new[] { "OwnPlatformCard", "ArenaContactsPanel" })
-                Assert.IsFalse(room.Place(target, screen).Overlaps(room.Place(room.Named(name), screen)), name);
         });
 
         [Test]
@@ -328,7 +295,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void InAFightTheNewsStaysUnderThePillOfALetter_AndElseWhereItWas() => With("cockpit-seat", (stage, room) =>
+        public void InAFightTheNewsStaysUnderThePillOfALetter_AndElseWhereItWas() => With("space-bridge", (stage, room) =>
         {
             stage.Hud.ShowMailNotice(2);
             stage.Hud.StepNotices(1f);
@@ -355,7 +322,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void ALetterThatSendsTheLinesOfAFightDownLeavesThemUnderEachOther() => With("cockpit-seat", (stage, room) =>
+        public void ALetterThatSendsTheLinesOfAFightDownLeavesThemUnderEachOther() => With("space-bridge", (stage, room) =>
         {
             var callouts = stage.Hud.FloatingCallouts;
             callouts.ResetSessionState();
@@ -388,19 +355,17 @@ namespace TacSim.Tests
             foreach (var screen in new[] { Large, Small })
             {
                 room.Arrange(screen, false);
-                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, room.ChatTop(screen.y));
+                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, TacSimFrameLayout.BottomMargin + TacSimFrameLayout.LogCollapsed);
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
                     "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "ActiveRpSceneBanner", "PinnedObjectiveTracker", "CommsDrawer",
-                    "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
                     TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
+                    TacSimFight.HeaderBox, TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox, TacSimFight.AlertBox,
                 }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
                 Assert.Greater(names.Length, 2);
                 for (int a = 0; a < names.Length; a++)
                     for (int b = 0; b < a; b++)
-                        // A line of news passes over the tape of the compass and is gone again.
-                        if (names[a] != "ArenaBannerLine" && names[b] != "ArenaBannerLine")
-                            Assert.IsFalse(room.Place(room.Named(names[a]), screen).Overlaps(room.Place(room.Named(names[b]), screen)), $"{names[a]} and {names[b]} at {screen.x}");
+                        Assert.IsFalse(room.Place(room.Named(names[a]), screen).Overlaps(room.Place(room.Named(names[b]), screen)), $"{names[a]} and {names[b]} at {screen.x}");
             }
         });
 
@@ -409,12 +374,11 @@ namespace TacSim.Tests
         [TestCase("quarry-site")]
         public void NothingLooksOutFromUnderASidePanel(string id) => With(id, (stage, room) =>
         {
-            foreach (string name in new[] { "ArenaTargetInspectCard", "ArenaMobilityBar", "ArenaMindStrip", "ArenaCriticalAlertBar" }) room.Named(name)?.gameObject.SetActive(true);
             foreach (var screen in new[] { Small, Large, new Vector2(1600f, 900f), new Vector2(2133f, 900f) })
             {
-                RectTransform[] Parts() => room.Named("ArenaSquadOrderBar") is { } bar && id == "cockpit-seat"
-                    ? bar.parent.Cast<Transform>().Select(one => (RectTransform)one).Where(one => one.gameObject.activeInHierarchy && one.GetComponentInChildren<Graphic>() != null).ToArray()
-                    : new[] { TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox }.Select(room.Named).ToArray();
+                RectTransform[] Parts() => (id == "cockpit-seat"
+                    ? new[] { TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox }
+                    : new[] { TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox }).Select(room.Named).ToArray();
                 stage.Hud.QuestJournal.SetOpen(false);
                 room.SidePanel = null;
                 room.Arrange(screen, false);
@@ -440,7 +404,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheLinesOfNewsStandBelowOneAnother_AndBelowTheMatchLine() => With("cockpit-seat", (stage, room) =>
+        public void TheLinesOfNewsStandBelowOneAnother_AndBelowTheMatchLine() => With("replay-match", (stage, room) =>
         {
             room.Arrange(Small, false);
             stage.Hud.FloatingCallouts.ResetSessionState();
@@ -449,7 +413,7 @@ namespace TacSim.Tests
             var at = stage.Hud.FloatingCallouts.GetComponentsInChildren<Text>().Where(text => text.text.StartsWith("NEWS", StringComparison.Ordinal))
                 .Select(text => text.rectTransform.anchoredPosition.y).OrderByDescending(y => y).ToList();
             Assert.AreEqual(3, at.Count);
-            Assert.LessOrEqual(at[0] + 18f, Small.y * 0.5f - 206f, "the line of the arena ends there");
+            Assert.LessOrEqual(at[0] + 18f, Small.y * 0.5f - 206f, "the line of the match ends there");
             Assert.GreaterOrEqual(at[0] - at[1], 36f);
             Assert.GreaterOrEqual(at[1] - at[2], 36f);
         });
@@ -499,7 +463,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EveryButtonOfTheClientKeepsItsWordsWhole() => With("cockpit-seat", (stage, _) =>
+        public void EveryButtonOfTheClientKeepsItsWordsWhole() => With("space-bridge", (stage, _) =>
         {
             // A row of a list and a bracket around a unit are buttons too, but none with a word in its middle.
             var made = stage.Hud.GetComponentsInChildren<Button>(true).Where(button => button.name.StartsWith("Btn_", StringComparison.Ordinal)).ToList();

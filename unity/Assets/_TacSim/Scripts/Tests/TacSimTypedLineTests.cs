@@ -207,7 +207,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TypingAtInAFightGivesNoOrder()
+        public void ANumberInAFightIsNoKeyOfTheStage_AndTheOthersAreHandedOn()
         {
             var arena = Arena(out var root, out var frame);
             try
@@ -215,12 +215,16 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(
                     @"{""seated"":true,""match"":7,""unit"":42,""callsign"":""RA"",""party"":""R"",""unit_type"":""tacsim.unit.line_tank"",""power"":""online"",
                     ""max_speed_kph"":54,""reverse_kph"":20,""heading_mdeg"":0,""speed_kph"":0,""x_cm"":60000,""y_cm"":30000,""t_ms"":0,""contacts"":[],""weapons"":[],""sections"":[]}"));
+                // 1 to 3 belong to the guns and come from the HUD. Here every other key of a fight is handed on, and a held Shift goes along.
                 var orders = new List<string>();
                 arena.OnLiveCockpitVerbRequested += orders.Add;
+                arena.OnFightKey = (key, shift) => { orders.Add($"{key} {shift}"); return true; };
                 Press(frame, KeyCode.Alpha2, KeyCode.LeftShift);
-                CollectionAssert.IsEmpty(orders);
                 Press(frame, KeyCode.Alpha2);
-                CollectionAssert.AreEqual(new[] { "speed 27" }, orders);
+                CollectionAssert.IsEmpty(orders);
+                Press(frame, KeyCode.N, KeyCode.LeftShift);
+                Press(frame, KeyCode.Space);
+                CollectionAssert.AreEqual(new[] { "N True", "Space False" }, orders);
             }
             finally { Object.DestroyImmediate(root); }
         }

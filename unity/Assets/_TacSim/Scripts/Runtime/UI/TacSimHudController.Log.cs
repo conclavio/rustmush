@@ -494,7 +494,7 @@ namespace TacSim.UI
             // On foot the open log begins under the map, also where there is none, so that it does not jump from room to room.
             float low = foot + TacSimFrameLayout.LogCollapsed;
             float top = OnFoot ? _openOnFoot ? Mathf.Max(low, height - TacSimFrameLayout.LogTop) : low
-                : _openAtControls ? foot + OpenAtControls : Room?.ChatTop(height) ?? low;
+                : _openAtControls ? foot + OpenAtControls : low;
             LogTop = top;
             _log.ShowSize(IsLogOpen);
             _log.ShowTrouble(WhyTheLineStays());

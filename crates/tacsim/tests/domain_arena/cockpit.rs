@@ -87,7 +87,7 @@ impl AccountIdentity for Accounts {
     }
 }
 
-struct Rig {
+pub(crate) struct Rig {
     tw: TestWorld,
     pilots: Vec<ObjId>,
     egress: Option<tokio::sync::mpsc::Receiver<tacsim::arena_task::ArenaOut>>,
@@ -121,11 +121,11 @@ struct Rig {
 }
 
 impl Rig {
-    fn boot(pilots: usize) -> Rig {
+    pub(crate) fn boot(pilots: usize) -> Rig {
         Rig::boot_with(pilots, config())
     }
 
-    fn boot_with(pilots: usize, cfg: TacsimConfig) -> Rig {
+    pub(crate) fn boot_with(pilots: usize, cfg: TacsimConfig) -> Rig {
         Rig::boot_on(pilots, roster_with(cfg))
     }
 
@@ -177,7 +177,7 @@ impl Rig {
 
     /// The world loop's `Wake::ArenaEgress` arm, by hand (see
     /// `match_lifecycle.rs`).
-    fn pump(&mut self) {
+    pub(crate) fn pump(&mut self) {
         let Some(tasks) = self
             .tw
             .world()
@@ -239,7 +239,7 @@ impl Rig {
         tasks.ack_ledger_upto(1);
     }
 
-    fn pilot(&self, n: usize) -> ObjId {
+    pub(crate) fn pilot(&self, n: usize) -> ObjId {
         *self.pilots.get(n).expect("that many pilots were booted")
     }
 
@@ -259,7 +259,7 @@ impl Rig {
     }
 
     /// The same, insisting there is one.
-    fn held_frame(&self, n: usize) -> tacsim::arena::step::Frame {
+    pub(crate) fn held_frame(&self, n: usize) -> tacsim::arena::step::Frame {
         self.frame(n).expect("the arena has spoken to that pilot")
     }
 
@@ -274,7 +274,7 @@ impl Rig {
     /// It is the arena's own message on the arena's own seam: no fixture stands
     /// in for a module (16b §0.4), and there is no other way to put a platform
     /// with no weapon left, or a refused `STARTUP`, in front of the cockpit.
-    fn push_frame(&mut self, n: usize, frame: tacsim::arena::step::Frame) {
+    pub(crate) fn push_frame(&mut self, n: usize, frame: tacsim::arena::step::Frame) {
         self.push_frame_at(n, frame, 0);
     }
 
@@ -346,21 +346,21 @@ impl Rig {
         }
     }
 
-    fn say(&mut self, n: usize, line: &str) -> String {
+    pub(crate) fn say(&mut self, n: usize, line: &str) -> String {
         let actor = self.pilot(n);
         let events = self.events_of(actor, line);
         self.tw.seen_by(&events, actor).join("\n")
     }
 
     /// Run one line as God (staff).
-    fn staff(&mut self, line: &str) -> String {
+    pub(crate) fn staff(&mut self, line: &str) -> String {
         let events = self.events_of(GOD, line);
         self.tw.seen_by(&events, GOD).join("\n")
     }
 
     /// Run one line and hand back every event it produced, so a test can look at
     /// a panel frame and not only at its text.
-    fn events(&mut self, n: usize, line: &str) -> Vec<(Audience, OutputEvent)> {
+    pub(crate) fn events(&mut self, n: usize, line: &str) -> Vec<(Audience, OutputEvent)> {
         let actor = self.pilot(n);
         self.events_of(actor, line)
     }
@@ -388,7 +388,7 @@ impl Rig {
 
     /// **16b cut Q.3**: one registered query, answered for `actor` exactly as
     /// the engine's `Inbound::Query` handling answers it.
-    fn query(&self, actor: ObjId, feed: &str) -> serde_json::Value {
+    pub(crate) fn query(&self, actor: ObjId, feed: &str) -> serde_json::Value {
         let (_owner, handler) = self
             .tw
             .registry()
@@ -453,7 +453,7 @@ impl Rig {
     }
 
     /// Walk one pilot into the room `entry` names.
-    fn walk_to(&mut self, n: usize, entry: &str) {
+    pub(crate) fn walk_to(&mut self, n: usize, entry: &str) {
         let pilot = self.pilot(n);
         let room = match_::centre_object(self.tw.world(), entry).expect("a center room");
         self.tw
@@ -471,7 +471,7 @@ impl Rig {
 
     /// Two pilots, one a side, claimed, started and boarded — the state every
     /// cockpit test starts from. Answers what the second `BOARD` said.
-    async fn fly(&mut self) -> String {
+    pub(crate) async fn fly(&mut self) -> String {
         self.say(0, "sim team red");
         self.say(1, "sim team blue");
         self.say(0, "sim start");
@@ -484,7 +484,7 @@ impl Rig {
     }
 
     /// Pump until the arena has sent that pilot a frame, or give up.
-    async fn frame_for(&mut self, n: usize) -> bool {
+    pub(crate) async fn frame_for(&mut self, n: usize) -> bool {
         let pilot = self.pilot(n);
         for _ in 0..400 {
             self.pump();
@@ -503,7 +503,7 @@ impl Rig {
     }
 
     /// Pump until every pilot's frame says power is online.
-    async fn powered(&mut self, n: usize) -> bool {
+    pub(crate) async fn powered(&mut self, n: usize) -> bool {
         let pilot = self.pilot(n);
         for _ in 0..600 {
             self.pump();
@@ -623,7 +623,7 @@ impl Rig {
     /// `fielded` by the AI fill, started and boarded** (16b cut Y.1). Pilot `0`
     /// claims first and leads red; the side's slots follow claim order, so red
     /// pilot `n` sits in slot `n + 1`.
-    async fn fly_with_ai(&mut self, reds: usize, blues: usize, fielded: u8) {
+    pub(crate) async fn fly_with_ai(&mut self, reds: usize, blues: usize, fielded: u8) {
         for n in 0..reds {
             self.say(n, "sim team red");
         }
@@ -673,7 +673,7 @@ impl Rig {
     }
 
     /// The callsign of the tank behind one side's slot.
-    fn slot_callsign(&self, team: PartyId, slot: u8) -> String {
+    pub(crate) fn slot_callsign(&self, team: PartyId, slot: u8) -> String {
         self.callsign(self.slot_tank(team, slot))
     }
 
@@ -714,7 +714,7 @@ impl Rig {
     }
 
     /// The panel frame in a command's events, if it emitted one.
-    fn panel(events: &[(Audience, OutputEvent)]) -> Option<serde_json::Value> {
+    pub(crate) fn panel(events: &[(Audience, OutputEvent)]) -> Option<serde_json::Value> {
         events.iter().rev().find_map(|(_, event)| match event {
             OutputEvent::Panel { feed, data, .. }
                 if feed.as_str() == tacsim::arena_bridge::FRAME_FEED =>
@@ -2487,7 +2487,7 @@ async fn view_follows_its_panel_with_the_line_about_what_the_window_could_not_fi
 //
 // Re-bless with `TACSIM_BLESS=1 cargo test -p tacsim --test domain_arena cockpit::`.
 
-mod fixture {
+pub(crate) mod fixture {
     use super::m6_frame;
     use std::path::PathBuf;
 
@@ -6459,7 +6459,7 @@ async fn ag1_view_brief_before_the_first_frame_says_the_window_is_dark() {
 const Y1_TAIL: &str = " It stands for 10 minutes or until your next order to it.";
 
 /// [`config`] with the AI fill on, so a side has machines to order.
-fn y1_config() -> TacsimConfig {
+pub(crate) fn y1_config() -> TacsimConfig {
     let mut cfg = config();
     cfg.match_.ai_fill = true;
     cfg
@@ -11382,7 +11382,7 @@ const O1_BARE_HOLD: &str = "Mode: hold. The Proving Ground supports: skirmish, h
                             sets a range.";
 
 /// The announcement of a set to Hold, verbatim.
-const O1_SET_HOLD: &str = "Mode set to hold: keep The Crossroads (B) uncontested for 120 seconds \
+pub(crate) const O1_SET_HOLD: &str = "Mode set to hold: keep The Crossroads (B) uncontested for 120 seconds \
                            to win; elimination still ends it.";
 
 /// The board's line under Hold, verbatim.
@@ -19324,7 +19324,7 @@ fn g14_each_contact_carries_one_health_word_or_null() {
 
 /// A real connected practice match: two red players, one red machine and a
 /// blue player. Connections matter independently from the assigned cockpit.
-async fn dt_live_rig() -> Rig {
+pub(crate) async fn dt_live_rig() -> Rig {
     let mut rig = Rig::boot_with(3, y1_config());
     for n in 0..3 {
         let actor = rig.pilot(n);

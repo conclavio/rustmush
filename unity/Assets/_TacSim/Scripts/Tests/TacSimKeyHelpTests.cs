@@ -18,7 +18,9 @@ namespace TacSim.Tests
         /// <summary>Where a file takes keys, and the cards that show them: w windows, f on foot, s space, a arena.</summary>
         private static readonly Dictionary<string, string> Cards = new Dictionary<string, string>
         {
-            ["OocArenaController.cs"] = "a",
+            ["OocArenaController.Keys.cs"] = "a",
+            ["OocArenaController.Replay.cs"] = "a",
+            ["TacSimFight.Acts.cs"] = "a",
             ["TacSimCameraRig.cs"] = "sf",
             ["ThirdPersonPlayerController.cs"] = "f",
             ["TacSimGameCoordinator.cs"] = "w",

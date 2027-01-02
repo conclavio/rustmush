@@ -325,6 +325,14 @@ namespace TacSim.Tests
             });
             With("main-under-way", stage => Assert.AreEqual("Press again: closes the game. A ship under way flies on by itself.", Deed(stage, "Menu_Quit")));
             With("cockpit-seat", stage => Assert.AreEqual("Press again: closes the game. Your unit goes to its mind; BOARD takes it back.", Deed(stage, "Menu_Quit")));
+            // Aboard a ship nobody flies on: who goes is out of the pod.
+            foreach (var (others, fate) in new[] { ("false", "The match ends."), ("true", "The match goes on without you."), ("null", "You cannot come back into this match.") })
+                With("cockpit-seat", stage =>
+                {
+                    stage.Push("arena.cockpit", FightFrames.Tank.With($@"{{ ""ship_sim"": {{ ""hull_name"": ""Salt Moth"", ""others"": {others} }} }}"));
+                    stage.Pass(50);
+                    Assert.AreEqual($"Press again: closes the game. {fate}", Deed(stage, "Menu_Quit"));
+                });
         }
 
         [Test]
