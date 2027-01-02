@@ -2637,6 +2637,8 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
   `handing_over_qty` is smaller than before it, and nobody has to sell those goods again. Those goods can still be in
   `movable_qty`, so take `handing_over_qty` off it before you offer a sale.
+  A row in `items` of `locker` has `handing_over_qty` too, for what was sold out of the locker. No hint tells of
+  such a sale before the goods leave, so ask for `locker` again after one. A server from before 2027 does not send the field there.
 - **What the sales of the hold bring.** `sales` in `stowage` has what the player sold into bids out of that hold, the
   newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
   there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of
@@ -2649,6 +2651,9 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   from the port where the ship lies. Unity asks for either once more when it is too old while the player looks at them.
   `web/src/lib/fixtures/spreads.json` holds the sums of the web and of Unity to each other. Its `share_permille` makes the hold of a case a
   chartered one, and `share_minor` is what the Co-op takes of both sales of a round trip.
+- **What a hold takes at all.** `accepts` in the ship's `stowage` lists the kinds of stowage that any part of the ship takes, such as `stow.bulk`,
+  `stow.ore`, `stow.propellant` and `stow.provisions`. A good whose own `stowage` is not among them has no place aboard, however much room there is:
+  the hold of a Dray takes no ore, and that of a Dray-P does. A server from before 2027 does not send it, and then `@inv/move` answers.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

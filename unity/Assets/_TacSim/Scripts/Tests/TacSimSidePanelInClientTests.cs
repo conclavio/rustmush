@@ -185,11 +185,11 @@ namespace TacSim.Tests
         public void OnAWideScreenAWindowStandsBesideIt_ButTheTerminalFillsThatToo() => With("main-log", stage =>
         {
             var wide = new Vector2(2133f, 900f);
-            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Hud.CharacterSheet.SetOpen(true);
             var panel = Open(stage);
             Frame(stage, wide);
-            Assert.AreEqual((true, true), (IsSeen(stage, "InventoryManifestModal"), IsSeen(stage, panel.Root.name)));
-            stage.Hud.InventoryModal.SetOpen(false);
+            Assert.AreEqual((true, true), (IsSeen(stage, "CharacterShipSheetModal"), IsSeen(stage, panel.Root.name)));
+            stage.Hud.CharacterSheet.SetOpen(false);
             panel.Close();
             stage.Hud.OpenTradeAndSailingModal("TRADE", openSailingTab: false);
             panel = Open(stage);

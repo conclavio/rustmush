@@ -51,10 +51,7 @@ namespace TacSim.Tests
         private static readonly Dictionary<string, string> ToldInWords = new Dictionary<string, string>
         {
             ["TacSimQuestNpcView.cs _tileImages[i]"] = "a tile keeps its colors",
-            ["TacSimInventoryModal.cs slot.Background (0.12 0.28 0.42 0.98)"] = "the name of the good says that it is a supply",
-            ["TacSimInventoryModal.cs row.Background (0.10 0.22 0.30 0.96)"] = "the bid itself, or the words No public bid",
-            ["TacSimInventoryModal.cs CreateButton loadLabel"] = "the button is off when nothing can be moved",
-            ["TacSimInventoryModal.cs CreateButton loadAllLabel"] = "the button is off when nothing can be moved",
+            ["TacSimHoldBar.cs part.Fill"] = "a part of the bar is no button: it keeps its colors, has a gap to the next one, and its row names it",
             ["TacSimMissionOverlays.cs slot.Background (0.26 0.12 0.14 0.90)"] = "a mark at the best mount",
             ["TacSimMissionOverlays.Fight.cs slot.Background (0.32 0.14 0.16 1.00)"] = "no rounds, OOR or HOT in the row",
             ["TacSimMissionOverlays.Fight.cs slot.Background (0.18 0.16 0.16 0.85)"] = "WRECK or [NEUT] in the row",
@@ -73,7 +70,7 @@ namespace TacSim.Tests
             {
                 root.AddComponent<TacSimHudController>().BuildHud();
                 var choices = Choices(new Reached(root));
-                Assert.Greater(choices.Count, 200, "the choices were not found");
+                Assert.Greater(choices.Count, 170, "the choices were not found");
                 foreach (string place in new[] { "TacSimMissionOverlays.Fight.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back" })
                     Assert.IsTrue(choices.Any(one => one.Place == place), place);
 

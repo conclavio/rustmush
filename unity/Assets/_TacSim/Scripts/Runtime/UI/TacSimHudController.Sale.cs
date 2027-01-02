@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TacSim.Core;
+using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,8 +14,8 @@ namespace TacSim.UI
     {
         internal TacSimSaleView Sale { get; private set; }
 
-        /// <summary>The amounts that the player set in rows of the board, by the number of the listing.</summary>
-        private readonly Dictionary<ulong, int> _listingRowQuantities = new Dictionary<ulong, int>();
+        /// <summary>The amounts that the player set in rows of the board, by the key of the row (<see cref="TacSimSaleBoard.KeyOf"/>).</summary>
+        private readonly Dictionary<string, int> _listingRowQuantities = new Dictionary<string, int>();
 
         private void PutSale()
         {
@@ -25,12 +27,12 @@ namespace TacSim.UI
 
         internal void SetSaleAmount(ulong listingId, int amount)
         {
-            KeepSaleAmount(listingId, amount);
+            KeepSaleAmount(TacSimSaleBoard.KeyOf(listingId), amount);
             if (Terminal.IsOpen) DrawTerminal();
         }
 
         /// <summary>The same for the view itself, which draws only that row.</summary>
-        internal void KeepSaleAmount(ulong listingId, int amount) => _listingRowQuantities[listingId] = Math.Max(1, amount);
+        internal void KeepSaleAmount(string key, int amount) => _listingRowQuantities[key] = Math.Max(1, amount);
 
         internal void ForgetSaleAmounts() => _listingRowQuantities.Clear();
 
@@ -39,6 +41,29 @@ namespace TacSim.UI
             OnLoadMoreTradeRequested?.Invoke(afterListingId);
             // Nothing else says that the page is on its way now.
             if (Terminal.IsOpen) DrawTerminal();
+        }
+
+        // ---- The player's own listings ------------------------------------------------------------------------
+
+        private const string FinanceFeed = "port.finance", MyListings = "my_listings";
+        private readonly PortFeedPane _ownListings = new PortFeedPane(FinanceFeed, MyListings);
+        /// <summary>What the player has listed, and the organizations that they act for.</summary>
+        internal PortSectionView OwnListings => _ownListings.View(MyListings);
+
+        /// <summary>
+        /// In each frame. `listings` has the player's own bids among the others and does not say which ones they are, so this section is asked for while that
+        /// matters: under Wanted for somebody who has goods here, and while the cargo window needs it.
+        /// </summary>
+        private void FollowOwnListings(PortFeedStore feeds) => _ownListings.Follow(
+            IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Exchange && Exchange.View == TacSimTradeView.Wanted && _boundTradeState is { } trade &&
+            (trade.HoldStock.Any() || trade.LockerStock.Any()) || Cargo is { NeedsReasons: true }, feeds);
+
+        /// <summary>Null while nobody told. When it could not be read the sale stands, and the server answers it.</summary>
+        private bool? IsOwnBid(ulong listing)
+        {
+            var view = OwnListings;
+            if (view.Data != null) return (view.Data["rows"].AsArray() ?? new List<JsonNode>()).Exists(row => row.Str("side") == "bid" && row.Long("id", -1L) == (long)listing);
+            return view.State == PortSectionState.Loading ? (bool?)null : false;
         }
 
         /// <summary>What the board is drawn for: what the player picked, and what the quest wants of it.</summary>
@@ -54,7 +79,7 @@ namespace TacSim.UI
                 OfQuest = row => isWanted(row) ? QuestWordsOf(row, needs ? need : (QuestTradeNeed?)null, supplies) : null,
                 NotForTheRun = row => QuestJournal?.NotForTheRun(row),
                 QuestAmount = row => needs ? QuestRowQuantity(row, need) : 0,
-                Refused = Exchange.Refusals.Of, Stop = ShipStop,
+                IsOwn = row => IsOwnBid(row.ListingId), Refused = Exchange.Refusals.Of, Stop = ShipStop,
                 OpenShop = OpenShopOfTheSearch,
             };
         }

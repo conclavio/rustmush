@@ -435,6 +435,96 @@ fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
     assert_eq!(aboard, Value::Null, "nobody trades from aboard");
 }
 
+/// **A locker row says how much of it is sold and still lies there**, as a hold row does. All 4 t go out of
+/// the locker into a person's bid, beside a docked hold with 3 t of the same good, which keeps its own.
+/// Until the hand-over the row has `qty` 4 and `handing_over_qty` 4, and a second sale is refused.
+#[test]
+fn a_locker_row_says_what_is_sold_and_still_lies_there() {
+    let mut rig = stocked();
+    let (seller, row, locker) = owner_with_a_locker(&mut rig, "Seller", 128, "Own Gull");
+    let (buyer, _, stores) = owner_with_a_locker(&mut rig, "Bidder", 129, "Other Gull");
+    seed_pool(&mut rig, locker, METALS, 4, LotId(0xc281));
+    seed_hold(&mut rig, &row, METALS, 3, 0xc282);
+    let row_in = |rig: &mut Rig, hold: bool| {
+        let frame = trade(rig, seller);
+        let items = if hold {
+            &frame["ship"]["stowage"]["items"]
+        } else {
+            &frame["locker"]["items"]
+        };
+        row_of(items, METALS).cloned()
+    };
+    let before = row_in(&mut rig, false).expect("the locker's metals");
+    assert_eq!(before["handing_over_qty"], 0, "{before}");
+
+    let bid = format!(
+        "+market/bid tacsim:{METALS} qty=9 price=9000 into={}",
+        stores.0
+    );
+    let out = run(&mut rig.tw, buyer, &bid);
+    assert!(out.contains("is held from your account"), "{out}");
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    let market = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let bid = market
+        .and_then(|m| {
+            m.personal_listings_of(&mush_org::PrincipalId::Object(buyer))
+                .find(|l| l.source.is_wanted())
+                .map(|l| l.id)
+        })
+        .expect("the bid");
+    let line = format!("+market/sell {}=all from={}", bid.0, locker.0);
+    let out = run(&mut rig.tw, seller, &line);
+    assert!(out.contains("Sold "), "{out}");
+    let sold = row_in(&mut rig, false).expect("they still lie there");
+    assert_eq!(
+        (&sold["qty"], &sold["handing_over_qty"]),
+        (&json!(4), &json!(4))
+    );
+    let aboard = row_in(&mut rig, true).expect("the hold's metals");
+    assert_eq!(aboard["handing_over_qty"], 0, "the hold sold nothing");
+    let again = run(&mut rig.tw, seller, &line);
+    assert!(!again.contains("Sold "), "{again}");
+
+    settle(&mut rig);
+    assert_eq!(row_in(&mut rig, false), None, "and then they are gone");
+}
+
+/// **`accepts` of the hold says which goods have a place aboard at all.** The hold of a Dray takes no ore: the
+/// server moves none out of the locker into it, and takes the metals beside it. A Dray-P takes both.
+#[test]
+fn the_hold_says_which_goods_have_a_place_aboard() {
+    let mut rig = stocked();
+    let (owner, row, locker) = owner_with_a_locker(&mut rig, "Stower", 133, "Dry Gull");
+    let hold = hold_vault_of(&rig.tw, &row);
+    seed_pool(&mut rig, locker, "metal_ore", 4, LotId(0xc331));
+    seed_pool(&mut rig, locker, METALS, 3, LotId(0xc332));
+    let frame = trade(&mut rig, owner);
+    assert_eq!(
+        frame["ship"]["stowage"]["accepts"],
+        json!(["stow.bulk", "stow.propellant", "stow.provisions"])
+    );
+    let ore = row_of(&frame["locker"]["items"], "metal_ore").expect("the ore");
+    assert_eq!(ore["stowage"], "stow.ore");
+    for (good, arrives) in [("metal_ore", 0), (METALS, 3)] {
+        let line = format!("@inv/move {}/{good}:3={}", locker.0, hold.0);
+        let out = run(&mut rig.tw, owner, &line);
+        let queued = drain(&mut rig.tw);
+        land_quietly(&mut rig, &queued);
+        assert_eq!(hold_pool(&mut rig.tw, hold, good), arrives, "{good}: {out}");
+    }
+    let (miner, _) = crate::driving_rig::prospector(&mut rig, "Miner", 134, "Ore Gull");
+    assert_eq!(
+        trade(&mut rig, miner)["ship"]["stowage"]["accepts"],
+        json!([
+            "stow.bulk",
+            "stow.ore",
+            "stow.propellant",
+            "stow.provisions"
+        ])
+    );
+}
+
 /// **A part in the hold has only a bid that takes it.** A port's house takes no worn part, a person's bid
 /// takes every one. Of two sound ones a sale takes one, and `=all` sells that one.
 #[test]

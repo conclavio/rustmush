@@ -33,7 +33,7 @@ namespace TacSim.UI
         /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
         {
-            TacSimChart.LayerName, "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
+            TacSimChart.LayerName, "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", TacSimCargoWindow.Name,
             "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", TacSimTerminal.Name,
             TacSimHudController.QuestionPanelName, TacSimHudController.CoopPanelName,
@@ -46,10 +46,10 @@ namespace TacSim.UI
         };
 
         /// <summary>
-        /// The two that fill the right area and are dark behind: the trade terminal and the solar chart. They are larger than every other window,
-        /// and would look out behind it. So they go whole when one lies over them.
+        /// Those that fill the right area and are dark behind: the trade terminal, the cargo window and the solar chart. They are larger than every other
+        /// window, and would look out behind it. So they go whole when one lies over them.
         /// </summary>
-        private static bool IsLarge(RectTransform window) => window.name == TacSimTerminal.Name || window.name == TacSimChart.LayerName;
+        private static bool IsLarge(RectTransform window) => window.name == TacSimTerminal.Name || window.name == TacSimCargoWindow.Name || window.name == TacSimChart.LayerName;
 
         /// <summary>
         /// Takes the mouse behind an open window, so that a press beside it moves nothing in the world. The keys are held back
@@ -229,7 +229,7 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != (isOpen && !PanelIsFree)) _shield.SetActive(isOpen && !PanelIsFree);
-            // Behind the two large ones the world is dark. The other windows get that with their own cuts.
+            // Behind the large ones the world is dark. The other windows get that with their own cuts.
             var behind = windows.Exists(one => IsLarge(one.Window) && !IsAway(one.Window)) ? TacSimPalette.WorldDim : Color.clear;
             var shield = _shield.GetComponent<Image>();
             if (!shield.color.Equals(behind)) shield.color = behind;

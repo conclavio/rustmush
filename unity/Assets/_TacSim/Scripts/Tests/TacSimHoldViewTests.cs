@@ -182,9 +182,9 @@ namespace TacSim.Tests
             stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
             Assert.AreEqual("Sent off|Sent off", Buttons(stage, "industrial_parts"));
             Button(stage, "industrial_parts", true).Button.onClick.Invoke();
-            typeof(TacSimHudController).GetMethod("Sell", Hidden).Invoke(stage.Hud, new object[] { stage.Hud.HoldView.Rows[0].Bid, 20, true });
+            stage.Hud.SendTrade("+market/sell 18=all");
             stage.Server.Pass(1);
-            CollectionAssert.AreEqual(new[] { "+market/sell 18=20" }, Sales(stage), "the cargo window sells through the same gate");
+            CollectionAssert.AreEqual(new[] { "+market/sell 18=20" }, Sales(stage), "every window sells through the same gate");
         });
 
         [Test]
@@ -282,7 +282,7 @@ namespace TacSim.Tests
                 ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = new Vector2(1600f, 900f);
                 foreach (bool open in new[] { true, false })
                 {
-                    stage.Hud.InventoryModal.SetOpen(open);
+                    stage.Hud.Cargo.SetOpen(open);
                     typeof(TacSimHudController).GetMethod("LateUpdate", Hidden).Invoke(stage.Hud, null);
                     Assert.AreEqual(!open, stage.Hud.Terminal.IsSeen);
                     Moment(stage);
@@ -359,10 +359,10 @@ namespace TacSim.Tests
             stage.Pass(ScreenStage.SettleMs);
             Assert.AreEqual("", All(stage));
             stage.PressNamed(TacSimHoldView.CargoName);
-            Assert.IsFalse(stage.Hud.InventoryModal.IsOpen);
+            Assert.IsFalse(stage.Hud.Cargo.IsOpen);
             Moment(stage);
             stage.PressNamed(TacSimHoldView.CargoName);
-            Assert.IsTrue(stage.Hud.InventoryModal.IsOpen);
+            Assert.IsTrue(stage.Hud.Cargo.IsOpen);
         });
 
         [Test]
@@ -472,7 +472,7 @@ namespace TacSim.Tests
         {
             Sell(stage);
             stage.PressNamed(TacSimHoldView.CargoName);
-            Assert.IsTrue(stage.Hud.InventoryModal.IsOpen && stage.Hud.Terminal.IsOpen, "nothing closes");
+            Assert.IsTrue(stage.Hud.Cargo.IsOpen && stage.Hud.Terminal.IsOpen, "nothing closes");
             HoldIsNow(stage, FullHoldFeed.FourLots().Skip(1).ToArray());
             CollectionAssert.AreEqual(new[] { Fittings, Ice }, Sales(stage));
             Assert.IsTrue(stage.Hud.TryCloseTopmostModal());
@@ -669,18 +669,6 @@ namespace TacSim.Tests
         [Test]
         public void ABulletinThatWasNotReadIsNoPortWithoutBuyers() => With("trade-hold", stage => TradeFrame(stage)["market_bulletins"] = JsonNode.Null, stage =>
             StringAssert.Contains("the bulletin was not read", Row(stage, "water ice")));
-
-        /// <summary>One sale reads the same in every window that the terminal leads to.</summary>
-        [Test]
-        public void TheCargoWindowSaysWhatThePlayerGets_AsTheHoldDoes() => InHold(stage =>
-        {
-            StringAssert.Contains("you get about 11,600 cr", Row(stage, "yard fittings"));
-            stage.Hud.InventoryModal.SetOpen(true);
-            stage.Pass(ScreenStage.SettleMs);
-            var says = stage.Hud.InventoryModal.GetComponentsInChildren<Text>().Select(text => text.text).ToList();
-            CollectionAssert.Contains(says, "SELL 20 (+11600cr)");
-            CollectionAssert.Contains(says, "SELL 10 (+970cr)");
-        });
 
         /// <summary>The bid of the yard fittings under Wanted: its button, and whether it is on.</summary>
         private static (string Says, bool IsOn) InWanted(ScreenStage stage)

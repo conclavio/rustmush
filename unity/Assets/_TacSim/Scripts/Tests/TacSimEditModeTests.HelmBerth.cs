@@ -750,12 +750,7 @@ namespace TacSim.Tests
                 // 2. One-click sell settles directly without a redundant confirmation modal
                 var bidRow = coord.TradeState.Listings.Find(r => r.ListingId == 91);
                 Assert.IsNotNull(bidRow);
-                coord.Hud.OnMarketSellRequested += (r, q, all) => { }; // ensure event exists
-                var sellMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
-                    "HandleMarketSellRequested",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                Assert.IsNotNull(sellMethod);
-                sellMethod.Invoke(coord, new object[] { bidRow, 60, false });
+                coord.Hud.SendTrade(TacSimTradeAndShipState.SellCommandFor(bidRow, 60, false));
                 CollectionAssert.Contains(sent, "+market/sell 91=60");
             }
             finally

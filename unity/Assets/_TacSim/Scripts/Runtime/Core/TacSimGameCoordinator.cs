@@ -514,7 +514,6 @@ namespace TacSim.Core
             };
             Hud.OnRefreshTradeRequested += RequestPortTradeRefresh;
             Hud.OnLoadMoreTradeRequested += after => TradeState?.AskFurtherPage(after);
-            Hud.OnMarketSellRequested += HandleMarketSellRequested;
             Hud.SendsAnswer = (asked, answer) => _ws != null && _ws.SendAnswer(asked, answer);
             Hud.OnCameraModeRequested += SetCameraMode;
             Hud.OnStandFromHelmRequested += StandFromHelm;
@@ -705,59 +704,13 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
                     OpenTerminal(TradeTerminalTab.Exchange);
-                Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.InventoryModal?.SetOpen(true);
+                Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.Cargo?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenSailingPlanRequested += () => OpenSailing(TacSimSailingPage.Plan);
                 Hud.CharacterSheet.OnOpenSolarChartRequested += () => Hud.SolarMap?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenQuestJournalRequested += () => Hud.QuestJournal?.SetOpen(true);
                 Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
                 Hud.CharacterSheet.OnRefreshUnitAndVitalsRequested += RequestLiveVitalsAndUnitHydration;
             }
-            if (Hud.InventoryModal != null)
-            {
-                Hud.InventoryModal.OnRefreshRequested += RequestPortTradeRefresh;
-                Hud.InventoryModal.OnOpenExchangeRequested += () =>
-                    OpenTerminal(TradeTerminalTab.Exchange);
-                Hud.InventoryModal.OnSellAtCurrentPortRequested += _ =>
-                    OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
-                Hud.InventoryModal.OnPlotCourseRequested += portId =>
-                {
-                    OpenSailing(TacSimSailingPage.Departure, portId);
-                };
-                Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;
-                Hud.InventoryModal.OnTransferCommandRequested += cmd =>
-                {
-                    if (cmd == "+debts")
-                    {
-                        // The debts are a desk of the Trade window.
-                        Hud.InventoryModal.SetOpen(false);
-                        OpenTerminal(TradeTerminalTab.History);
-                    }
-                    else if (!string.IsNullOrWhiteSpace(cmd))
-                    {
-                        ExecutePlayerCommand(cmd);
-                        // Review B-155: Only fire an immediate trade refresh for single transfers;
-                        // multi-step locker batches refresh once via BatchQueue onComplete.
-                        if (Hud.InventoryModal.BatchQueue.PendingCount == 0 && !Hud.InventoryModal.BatchQueue.IsInFlight)
-                            RequestPortTradeRefresh();
-                    }
-                };
-                Hud.InventoryModal.OnOpenShipSystemRequested += section =>
-                {
-                    if (string.Equals(section, "coop", StringComparison.OrdinalIgnoreCase))
-                    {
-                        OpenCoopDesk();
-                    }
-                    else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
-                    {
-                        OpenIndustryDesk(null);
-                    }
-                    else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
-                    {
-                        OpenTerminal(TradeTerminalTab.Jobs);
-                    }
-                };
-            }
-
             if (Hud.TacticalBrackets != null)
             {
                 Hud.TacticalBrackets.OnOrbitalBracketClicked += (id, isRock) =>
@@ -898,7 +851,7 @@ namespace TacSim.Core
                     {
                         case "ui:sheet": Hud.CharacterSheet?.SetOpen(true); break;
                         case "ui:inventory":
-                        case "ui:cargo": Hud.InventoryModal?.SetOpen(true); break;
+                        case "ui:cargo": Hud.Cargo?.SetOpen(true); break;
                         case "ui:solar_map": Hud.SolarMap?.SetOpen(true); break;
                         case "ui:ground_chart": Hud.GroundChart?.SetOpen(true); break;
                         case "ui:ops_dir": Hud.OpsDirectory?.SetOpen(true); break;
@@ -1059,6 +1012,7 @@ namespace TacSim.Core
                 Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.Ground?.Refusals.Sent(line);
                 Hud?.Fight?.HearSent(line);
+                Hud?.Cargo?.Refusals.Sent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
@@ -2496,14 +2450,6 @@ namespace TacSim.Core
         }
 
         private void OpenShop(TacSimShop shop, int suggestedQty = 0) => OpenTerminal(TradeTerminalTab.Exchange, shop.Id, lot: suggestedQty);
-
-        private void HandleMarketSellRequested(MarketListingRow row, int quantity, bool sellAll)
-        {
-            if (row == null) return;
-            if (Audio != null) Audio.PlayMarketChime();
-            ExecutePlayerCommand(TacSimTradeAndShipState.SellCommandFor(row, quantity, sellAll));
-            RequestPortTradeRefresh();
-        }
 
         /// <summary>
         /// Whether the line of a button goes out now. An act that spends or ends something waits for a second press when
@@ -3970,7 +3916,7 @@ namespace TacSim.Core
         }
 
         private IEnumerable<TacSimBatchCommandQueue> BatchQueues =>
-            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.EconomyPanels?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.InventoryModal?.BatchQueue }
+            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.EconomyPanels?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.Cargo?.Queue }
                 .Where(queue => queue != null);
 
         /// <summary>Ends every run. The player reads in the log what was not sent, when there is a reason.</summary>
@@ -4013,6 +3959,7 @@ namespace TacSim.Core
                 Hud.Exchange?.Refusals.Hear(line);
                 Hud.Ground?.Refusals.Hear(line);
                 Hud.Fight?.HearLine(line);
+                Hud.Cargo?.Hear(line);
                 Hud.SocialModal?.Hear(line);
             }
 

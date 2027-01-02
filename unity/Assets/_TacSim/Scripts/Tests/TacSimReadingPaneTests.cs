@@ -60,7 +60,7 @@ namespace TacSim.Tests
             }
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) hud.SocialModal.SetOpen(true, tab);
             hud.QuestJournal.SetOpen(true);
-            hud.InventoryModal.SetOpen(true);
+            hud.Cargo.SetOpen(true);
             hud.GroundChart.SetOpen(true);
             hud.SolarMap.SetOpen(true);
             CollectionAssert.IsEmpty(_sent);
