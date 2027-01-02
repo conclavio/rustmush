@@ -56,7 +56,6 @@ namespace TacSim.Tests
         [TestCase("studio-workspace", 3)]
         public void TheFirstEscLeavesTheField_AndTheNextClosesTheWindow(string id, int least) => WithKeys(id, stage =>
         {
-            if (id == "sheet-pilot") stage.Hud.CharacterSheet.SelectCustomizerSubTab(3);
             var window = InFront(stage);
             var fields = FieldsOf(window);
             Assert.GreaterOrEqual(fields.Count, least);
@@ -137,13 +136,11 @@ namespace TacSim.Tests
         [Test]
         public void AnOwnDescriptionThatIsNotSavedIsThereAgain() => WithKeys("sheet-pilot", stage =>
         {
-            var sheet = stage.Hud.CharacterSheet;
-            var field = stage.Hud.GetComponentsInChildren<InputField>(true).Single(one => one.name == "DescriptionInput");
-            sheet.SelectCustomizerSubTab(3);
-            sheet.SetOwnDescription("before");
+            var field = ((TacSimPilotPage)stage.Hud.Dossier.PageOf(TacSimDossierPage.Pilot)).Read.Words.Input;
+            stage.Hud.Look.TellOwn("before");
             TypeAndLeave(stage, field);
-            sheet.SetOpen(true);
-            sheet.SetOwnDescription("before");
+            stage.Hud.OpenDossier();
+            stage.Hud.Look.TellOwn("before");
             Assert.AreEqual("42", field.text);
         });
 

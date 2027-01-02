@@ -95,6 +95,15 @@ namespace TacSim.UI
         /// <summary>The words over the box, and what stands in it.</summary>
         internal string Words => $"{_label.text} {_count.text}\n{(Input.text.Length == 0 ? _hint.text : Input.text)}";
         internal string Count => _count.text;
+        /// <summary>What stands in the box while it is empty.</summary>
+        internal string Hint
+        {
+            get => _hint.text;
+            set
+            {
+                if (_hint.text != value) _hint.text = value;
+            }
+        }
         /// <summary>How high the box is, without the label.</summary>
         internal float BoxHeight => _frame.sizeDelta.y;
 

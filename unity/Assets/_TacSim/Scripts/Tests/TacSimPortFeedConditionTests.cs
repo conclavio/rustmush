@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pilot's own condition on the character sheet, against the recorded server.</summary>
+    /// <summary>The pilot's own condition in the dossier, against the recorded server.</summary>
     public sealed partial class TacSimPortFeedTests
     {
         private void IsHeld(long extractFromIc)
@@ -21,33 +21,24 @@ namespace TacSim.Tests
         public void ACaptivePastTheBound_AsksForExtraction_OnTheSecondPress()
         {
             IsHeld(0);
-            OpenClient();
-            _coord.Hud.CharacterSheet.SetOpen(true);
-            Follow();
-            _coord.Hud.CharacterSheet.RefreshContents();
-            _sent.Clear();
-            StringAssert.Contains("You are held aboard the Salt Moth (#411), in the custody of Vex.", _coord.Hud.CharacterSheet.PilotSummarySnapshot);
-            var extract = Extract;
-            extract.onClick.Invoke();
+            OpenPilot();
+            StringAssert.Contains("You are held aboard the Salt Moth, in the custody of Vex.", Pilot.Words);
+            PressPilot(TacSimConditionRows.ExtractId);
             CollectionAssert.IsEmpty(_sent);
-            Assert.AreEqual("CONFIRM", Label(extract));
-            StringAssert.Contains("Confirm: Ask a recovery service to negotiate your release", _coord.Hud.CharacterSheet.PilotSummarySnapshot);
-            extract.onClick.Invoke();
-            extract.onClick.Invoke();
+            StringAssert.Contains("Press again to send: asks a recovery service to negotiate your release.", Pilot.Words);
+            PressPilot(TacSimConditionRows.ExtractId);
+            PressPilot(TacSimConditionRows.ExtractId);
             CollectionAssert.AreEqual(new[] { "+sortie/extract" }, _sent);
         }
 
         [Test]
-        public void ACaptiveBeforeTheBound_ReadsWhy_AndTheSheetAsksAgainWhenItPasses()
+        public void ACaptiveBeforeTheBound_ReadsWhy_AndTheDossierAsksAgainWhenItPasses()
         {
             IsHeld(24 * 60);
-            OpenClient();
-            _coord.Hud.CharacterSheet.SetOpen(true);
+            OpenPilot();
+            Assert.AreEqual(TacSimKitState.Off, _coord.Hud.Dossier.ButtonOf(TacSimConditionRows.ExtractId).State);
+            StringAssert.Contains("Not yet.", Pilot.Words);
             Follow();
-            _coord.Hud.CharacterSheet.RefreshContents();
-            Follow();
-            Assert.IsFalse(Extract.interactable);
-            StringAssert.Contains("Not yet.", _coord.Hud.CharacterSheet.PilotSummarySnapshot);
             _server.Asked.Clear();
             Time.unscaledTime += 30f;
             Follow();
@@ -55,6 +46,20 @@ namespace TacSim.Tests
             Time.unscaledTime += 32f;
             Follow();
             Assert.AreEqual(1, _server.Asked.Count(asked => asked.Contains("crew_status")));
+        }
+
+        [Test]
+        public void WhenTheLastTryFailed_TheConditionStaysAndNothingGoes()
+        {
+            IsHeld(0);
+            OpenPilot();
+            _server.Refusal = TooFast;
+            _coord.Hud.Dossier.Ask();
+            Follow();
+            _coord.Hud.Dossier.Draw();
+            StringAssert.Contains("You are held aboard the Salt Moth", Pilot.Words);
+            StringAssert.Contains("This may be out of date.", Pilot.Words);
+            foreach (string id in new[] { TacSimConditionRows.ExtractId, TacSimPortActs.LicenseId }) Assert.AreEqual(TacSimKitState.Off, _coord.Hud.Dossier.ButtonOf(id).State, id);
         }
     }
 }

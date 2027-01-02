@@ -26,6 +26,8 @@ namespace TacSim.UI
 
         internal const int TextureWidth = 512;
         internal const int TextureHeight = 640;
+        /// <summary>What stands behind the player. The frame around the picture has it too, so that nobody sees where the picture ends.</summary>
+        internal static readonly Color Backdrop = new Color(0.03f, 0.07f, 0.12f, 1f);
         public RenderTexture PreviewTexture => _renderTexture;
         public bool IsPortraitZoom => _portraitZoom;
         public float CurrentYawDeg => _yawDeg;
@@ -85,7 +87,7 @@ namespace TacSim.UI
             camGo.transform.SetParent(_studioRoot.transform, false);
             _camera = camGo.AddComponent<Camera>();
             _camera.clearFlags = CameraClearFlags.SolidColor;
-            _camera.backgroundColor = new Color(0.03f, 0.07f, 0.12f, 1f);
+            _camera.backgroundColor = Backdrop;
             _camera.fieldOfView = 30f;
             _camera.nearClipPlane = 0.1f;
             _camera.farClipPlane = 18f;
