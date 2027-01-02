@@ -1289,10 +1289,13 @@ namespace TacSim.UI
         /// <summary>At the helm F1 fires, so that the keys are on `?` alone. It still closes them.</summary>
         public bool F1ShowsTheKeys => Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible || IsModalOpen;
 
-        private void Update()
+        private void Update() => StepFrame(Time.unscaledTime);
+
+        /// <summary>One picture of the screen at <paramref name="now"/>, real seconds.</summary>
+        internal void StepFrame(float now)
         {
-            if (Overlays != null) Overlays.CountGoOn(Time.unscaledTime);
-            if (_composingActive && Time.unscaledTime >= _composingIdleAt)
+            if (Overlays != null) Overlays.CountGoOn(now);
+            if (_composingActive && now >= _composingIdleAt)
             {
                 SetComposingState(false);
             }

@@ -80,7 +80,7 @@ namespace TacSim.Tests
                 space.ApplyCockpitFeed(frame);
                 int? left = space.GoesOnInS(space.GoesOnToldAt + row.Float("after_s", 0f));
                 Assert.AreEqual(row["go_on_s"].IsNumber ? row.Int("go_on_s", 0) : (int?)null, left, row.Str("name"));
-                coord.Hud.Overlays.CountGoOn(space.GoesOnToldAt + row.Float("after_s", 0f));
+                coord.Hud.StepFrame(space.GoesOnToldAt + row.Float("after_s", 0f));
                 Assert.AreEqual(left > 0 ? $"GO ON\n({left} s)" : "GO ON", GoOn(coord).GetComponentInChildren<Text>().text, row.Str("name"));
             }
 
