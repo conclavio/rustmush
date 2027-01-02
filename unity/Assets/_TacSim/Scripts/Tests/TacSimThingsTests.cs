@@ -161,6 +161,19 @@ namespace TacSim.Tests
             Twice(stage, $"loan:{own}:revoke", "takes back from Mate: Operate Crew, on OWP-TV-01", $"@unitgrant/revoke {own}");
         });
 
+        /// <summary>The loans are another feed than the things, so that one can be old while the other is not.</summary>
+        [Test]
+        public void OldLoans_SayIt_AndTheirActsAreOff() => WithThings(stage =>
+        {
+            long own = stage.Server.Frames["port.fleet"]["unit_grants"]["rows"].AsArray().First(grant => grant.Bool("can_revoke")).Long("grant_id");
+            stage.Server.Refusal = "You're doing that too fast.";
+            stage.Server.Change("port.fleet/unit_grants");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual(1, TacSimOnPage.Count(Page(stage), "This may be out of date. You're doing that too fast."));
+            Assert.IsFalse(IsOn(stage, $"loan:{own}:revoke"));
+            Assert.IsTrue(IsOn(stage, "thing:#835:back"));
+        });
+
         [Test]
         public void TheOwnLoan_ThatCannotBeRevoked_SaysWhy()
         {

@@ -127,6 +127,7 @@ namespace TacSim.Tests
             }
             CollectionAssert.IsEmpty(stage.Server.Asked);
             List(stage, "contracts")["rows"].Add(Like(ById(stage, "contracts", 14), @"{""id"":4,""name"":""Old one"",""state"":""settled"",""is_terminal"":true}"));
+            List(stage, "contracts")["total"] = JsonNode.FromLong(5);
             Tick();
             CollectionAssert.AreEqual(new[] { @"port.finance {""include_terminal_contracts"":true,""sections"":[""contracts""]}" }, stage.Server.Asked);
             StringAssert.Contains("Old one", View(stage).List.Shown);

@@ -294,16 +294,7 @@ namespace TacSim.Tests
 
             if (tab == "History" && !hud.Prices.IsOffered)
             {
-                object front = Field(econ, "_frontDesk");
-                var desks = new (string Name, string FieldName)[]
-                {
-                    ("Vaults", "_vaultsPanel"),
-                    ("Assets", "_assetsPanel"),
-                    ("TreasuryDesk", "_treasuryDeskPanel"),
-                    ("LotInspector", "_lotInspectorPanel"),
-                };
-                foreach (var desk in desks.OrderByDescending(d => ReferenceEquals(Field(econ, d.FieldName), front)))
-                    AddIfActive(desk.Name, desk.FieldName);
+                AddIfActive("LotInspector", "_lotInspectorPanel");
                 AddIfActive("PostAsk", "_postAskPanel");
                 AddIfActive("PostBid", "_postBidPanel");
             }

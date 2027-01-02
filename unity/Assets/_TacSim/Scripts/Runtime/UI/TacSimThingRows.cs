@@ -115,7 +115,7 @@ namespace TacSim.UI
             return Told(new TacSimKitTableRow
             {
                 Key = $"loan:{id}", Acts = revoke == null ? Array.Empty<TacSimAct>() : new[] { revoke },
-                Cells = new[] { Kind("Loan"), new TacSimKitCell { Words = $"{use} on {units}", IsStrong = true, Second = Joined($"from {Party(row["given_by"])} to {to}", EndOf(row, look.Frame(Grants), look.Passed(Grants)), IsTrue(row, "is_delegable") ? "may be lent on" : null, $"loan {id}") }, null },
+                Cells = new[] { Kind("Loan"), new TacSimKitCell { Words = $"{use} on {units}", IsStrong = true, Span = revoke == null ? 3 : 2, Second = Joined($"from {Party(row["given_by"])} to {to}", EndOf(row, look.Frame(Grants), look.Passed(Grants)), IsTrue(row, "is_delegable") ? "may be lent on" : null, $"loan {id}") }, null },
             }, look);
         }
 
@@ -137,6 +137,8 @@ namespace TacSim.UI
                 rows.Add(new TacSimKitTableRow { Key = $"{section}:notice", Says = view.Notice });
                 return;
             }
+            // The list says it of the things. The loans come with another feed, and their acts are off for a reason of their own then.
+            if (section != Assets && view.Trouble != null) rows.Add(new TacSimKitTableRow { Key = $"{section}:old", Says = view.Notice });
             var its = look.Rows(section).ConvertAll(one => row(one));
             var left = LeftOut(look, section);
             rows.AddRange(its);
@@ -310,7 +312,7 @@ namespace TacSim.UI
             return Told(new TacSimKitTableRow
             {
                 Key = key, Acts = act.Offered ? new[] { act } : Array.Empty<TacSimAct>(),
-                Cells = new[] { Kind("Lost"), new TacSimKitCell { Words = what, IsStrong = true, Second = Joined(hold != null ? $"aboard the {Plain(hold, "hull_name")}" : $"aboard a lost ship ({ship})", hold == null || !hold["last_seen"].IsObject ? null : $"last seen at {Plain(hold["last_seen"], "place_name")}", TacSimMoneyWords.OfOrganization(row), lot) }, null },
+                Cells = new[] { Kind("Lost"), new TacSimKitCell { Words = what, IsStrong = true, Span = act.Offered ? 2 : 3, Second = Joined(hold != null ? $"aboard the {Plain(hold, "hull_name")}" : $"aboard a lost ship ({ship})", hold == null || !hold["last_seen"].IsObject ? null : $"last seen at {Plain(hold["last_seen"], "place_name")}", TacSimMoneyWords.OfOrganization(row), lot) }, null },
             }, look);
         }
 
@@ -324,7 +326,7 @@ namespace TacSim.UI
             if (vaults.Count == 0 && left.Count == 0) rows.Add(new TacSimKitTableRow { Key = "vaults:none", Says = NoVaults });
             rows.AddRange(left);
             var cargo = look.Rows(Lots).FindAll(row => IsText(row, "lost_ship_id"));
-            var unread = look.View(Lots).Data == null ? new List<TacSimKitTableRow> { new TacSimKitTableRow { Key = "lots:notice", Says = $"The lots: {look.View(Lots).Notice}" } } : LeftOut(look, Lots, "The lots");
+            var unread = look.View(Lots).Notice != null ? new List<TacSimKitTableRow> { new TacSimKitTableRow { Key = "lots:notice", Says = $"The lots: {look.View(Lots).Notice}" } } : LeftOut(look, Lots, "The lots");
             if (cargo.Count > 0) rows.Add(new TacSimKitTableRow { Key = "head:lost", Group = "Cargo of lost ships" });
             rows.AddRange(cargo.Select(row => LostLot(row, look)));
             rows.AddRange(unread);

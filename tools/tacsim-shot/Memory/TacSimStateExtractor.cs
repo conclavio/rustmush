@@ -388,16 +388,7 @@ public static partial class TacSimStateExtractor
         }
         else if (tab == "History")
         {
-            ulong front = reader.ReadObjectFieldPtr(econ, "_frontDesk");
-            // Without a front desk that is open, the client shows the last of these.
-            var desks = new List<(string Name, ulong Panel)>
-            {
-                ("Vaults", reader.ReadObjectFieldPtr(econ, "_vaultsPanel")),
-                ("Assets", reader.ReadObjectFieldPtr(econ, "_assetsPanel")),
-                ("TreasuryDesk", reader.ReadObjectFieldPtr(econ, "_treasuryDeskPanel")),
-                ("LotInspector", reader.ReadObjectFieldPtr(econ, "_lotInspectorPanel"))
-            };
-            foreach (var (name, panel) in desks.OrderByDescending(desk => desk.Panel == front)) Add(name, panel);
+            Add("LotInspector", reader.ReadObjectFieldPtr(econ, "_lotInspectorPanel"));
             Add("PostAsk", reader.ReadObjectFieldPtr(econ, "_postAskPanel"));
             Add("PostBid", reader.ReadObjectFieldPtr(econ, "_postBidPanel"));
         }

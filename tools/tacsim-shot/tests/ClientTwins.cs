@@ -243,9 +243,8 @@ namespace TacSim.UI
 
     internal sealed class TacSimEconomyPanels
     {
-        public GameObject _lotInspectorPanel = new(), _treasuryDeskPanel = new(), _assetsPanel = new(), _vaultsPanel = new();
+        public GameObject _lotInspectorPanel = new();
         public GameObject _postAskPanel = new(), _postBidPanel = new();
-        public GameObject? _frontDesk;
     }
 
     internal sealed class TacSimDisplayOptions
