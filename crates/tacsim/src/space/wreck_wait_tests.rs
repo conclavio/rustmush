@@ -519,8 +519,7 @@ fn read_through(dark: bool, orders: &[(i64, &str)]) -> Result<Read, Box<dyn std:
 /// the frame and every answer are letter for letter the same: in the wait, under an approach that
 /// a burn ends, and after `+helm/resume`.
 #[test]
-fn a_ship_in_the_dark_shows_in_no_answer_and_in_no_frame() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_ship_in_the_dark_shows_in_no_answer_and_in_no_frame() {
     let orders = [
         (105, APPROACH),
         (107, "+helm/approach nobody"),
@@ -530,8 +529,9 @@ fn a_ship_in_the_dark_shows_in_no_answer_and_in_no_frame() -> Result<(), Box<dyn
         (140, APPROACH),
     ];
     for orders in [&orders[..], &[]] {
-        let alone = read_through(false, orders)?;
-        assert_eq!(alone, read_through(true, orders)?);
+        let read = |dark| read_through(dark, orders).expect("a scene");
+        let alone = read(false);
+        assert_eq!(alone, read(true));
         assert_eq!(alone[0].2, json!(30));
         if orders.is_empty() {
             assert_eq!(alone[29].2, json!(1));
@@ -554,5 +554,4 @@ fn a_ship_in_the_dark_shows_in_no_answer_and_in_no_frame() -> Result<(), Box<dyn
         );
         assert_eq!(alone[40].3["left_s"], 60);
     }
-    Ok(())
 }
