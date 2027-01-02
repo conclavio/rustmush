@@ -20,7 +20,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimStateColorTests
     {
-        private static readonly string[] Controllers = { "Arena/OocArenaController.cs", "Space/SpaceFlightController.cs" };
+        private static readonly string[] Controllers = { "Arena/OocArenaController.cs", "Arena/OocArenaController.Frame.cs", "Arena/OocArenaController.Keys.cs", "Arena/OocArenaController.Replay.cs", "Arena/OocArenaController.View.cs", "Space/SpaceFlightController.cs" };
         private const string Scripts = "unity/Assets/_TacSim/Scripts/Runtime/";
 
         /// <summary>A box that is colored with one of several colors.</summary>
@@ -56,9 +56,9 @@ namespace TacSim.Tests
             ["TacSimInventoryModal.cs CreateButton loadLabel"] = "the button is off when nothing can be moved",
             ["TacSimInventoryModal.cs CreateButton loadAllLabel"] = "the button is off when nothing can be moved",
             ["TacSimMissionOverlays.cs slot.Background (0.26 0.12 0.14 0.90)"] = "a mark at the best mount",
-            ["TacSimMissionOverlays.cs slot.Background (0.32 0.14 0.16 1.00)"] = "no rounds, OOR or HOT in the row",
-            ["TacSimMissionOverlays.cs slot.Background (0.18 0.16 0.16 0.85)"] = "WRECK or [NEUT] in the row",
-            ["TacSimMissionOverlays.cs _opticsBtnBg"] = "2.5x or 4x",
+            ["TacSimMissionOverlays.Fight.cs slot.Background (0.32 0.14 0.16 1.00)"] = "no rounds, OOR or HOT in the row",
+            ["TacSimMissionOverlays.Fight.cs slot.Background (0.18 0.16 0.16 0.85)"] = "WRECK or [NEUT] in the row",
+            ["TacSimMissionOverlays.Fight.cs _opticsBtnBg"] = "2.5x or 4x",
             ["TacSimReplayControlsHud.cs _opticsBtnBg"] = "2.5x or 4x",
             ["TacSimReplayControlsHud.cs slot.Background (0.28 0.36 0.16 0.96)"] = "WRECK",
             ["TacSimOpsDirectory.cs row.Background (0.28 0.14 0.14 0.96)"] = "[LOCK]",
@@ -74,7 +74,7 @@ namespace TacSim.Tests
                 root.AddComponent<TacSimHudController>().BuildHud();
                 var choices = Choices(new Reached(root));
                 Assert.Greater(choices.Count, 200, "the choices were not found");
-                foreach (string place in new[] { "TacSimMissionOverlays.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back" })
+                foreach (string place in new[] { "TacSimMissionOverlays.Fight.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back" })
                     Assert.IsTrue(choices.Any(one => one.Place == place), place);
 
                 var same = new List<string>();
