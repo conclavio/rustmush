@@ -172,7 +172,10 @@
   let dragStartH = 380;
 
   $effect(() => {
-    const active = app.tacsim.trade.voyage !== null || app.tacsim.departureStartedAtMs !== null;
+    const active =
+      app.tacsim.trade.voyage !== null ||
+      app.tacsim.departureStartedAtMs !== null ||
+      app.tacsim.spaceWaitWords(0) !== null;
     if (!active) return;
     nowMs = Date.now();
     const id = setInterval(() => {
@@ -606,7 +609,8 @@
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
       app.tacsim.spaceFire.lock !== null ||
-      app.tacsim.spaceFire.picket?.hailed === true,
+      app.tacsim.spaceFire.picket?.hailed === true ||
+      app.tacsim.spaceWaitWords(0) !== null,
   );
   const liveVoyageFlipCountdown = $derived(
     onPassage && activeVoyage && flightText === null ? computeFlipBurnCountdown(passage01, secondsToArrival(activeVoyage, nowMs)) : null,
@@ -1490,12 +1494,14 @@
   // Review B-210: Persist minimap radar zoom across orbital cruise unmount/remount transitions.
   let minimapRadarZoomIdx = $state<number>(1);
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceFlightMode === "free_flight");
-  /** `+helm/thrust 0` has nothing to end: the drive rests and no order steers her against her lock. */
+  /** `+helm/thrust 0` has nothing to end: the drive rests, and neither an order against her lock nor an approach flies her. */
   const spaceCutIdle = $derived(
     app.tacsim.spaceFire.thrustPermille !== null &&
       app.tacsim.spaceFire.thrustPermille <= 0 &&
-      !app.tacsim.spaceLockGuided,
+      !app.tacsim.spaceLockGuided &&
+      !app.tacsim.spaceApproachFlies,
   );
+  const spaceWaitWords = $derived(app.tacsim.spaceWaitWords(nowMs));
   function maneuverCmd(maneuver: SpaceManeuver): string {
     return buildSpaceManeuverCommand(maneuver, inDecoupledFreeFlight, app.picture?.spaceHolotankData);
   }
@@ -2278,10 +2284,14 @@
         inEncounter: app.tacsim.spaceFlightMode === "bubble",
         lockIsDerelict: lockedOrbitalRole === "derelict",
         flownByHand: app.tacsim.spaceFlownByHand,
+        hailedBy: app.tacsim.spaceHailedBy,
       });
       if (orders.length > 0) {
         ev.preventDefault();
-        giveByKey(orders);
+        // The guidance at the ship that hails needs the lock, which goes out first, so the server judges it.
+        if (orders.length === 2 && orders[0]?.startsWith("+tac/lock ")) {
+          if (app.mayOrder(orders[0]) && app.mayOrder("+helm/thrust")) orders.forEach(sendTacCmd);
+        } else giveByKey(orders);
       } else if (ev.key.toLowerCase() === "g") {
         // No mount is ready, so the volley is empty. The lasers' row says why.
         ev.preventDefault();
@@ -3161,6 +3171,13 @@
               </div>
             {/if}
 
+            {#if spaceWaitWords !== null || app.tacsim.spaceOrder("+helm/resume").offered}
+              <div class="salvage-opportunity-bar" aria-label="what the voyage waits for">
+                <span>{spaceWaitWords ?? ""}</span>
+                <div class="visor-btns">{@render orderButton("+helm/resume", "Go on")}</div>
+              </div>
+            {/if}
+
             {#if spaceVitals || orbitalHolotankSummary.pdcRangeKm !== null || spaceAttitudeBadge !== null}
               <div class="space-vitals-bar" aria-label="ship combat vitals">
                 {#if spaceVitals && spaceVitals.hullPct !== null}
@@ -3226,7 +3243,7 @@
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
                 {/if}
-                {#if spaceBurnEndurance || app.tacsim.spaceLockGuided}
+                {#if spaceBurnEndurance || app.tacsim.spaceLockGuided || app.tacsim.spaceApproachFlies}
                   {@render orderButton("+helm/thrust 0", "Cut Burn", { aria: "cut burn thrust to zero", off: spaceCutIdle && CUT_IDLE })}
                 {/if}
                 {#if spaceVitals && spaceVitals.pdcMode !== null}

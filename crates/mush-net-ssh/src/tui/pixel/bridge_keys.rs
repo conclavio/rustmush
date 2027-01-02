@@ -81,6 +81,23 @@ fn every_order_key_gives_the_lines_of_the_table() {
     }
 }
 
+/// `h` in a hail sends two lines, or none: a lock alone would match no speed.
+#[test]
+fn h_in_a_hail_sends_neither_line_when_one_is_refused() {
+    let table = space_sample("bridge_keys.json");
+    for order in ["+tac/lock", "+helm/thrust"] {
+        for kind in BRIDGE {
+            let mut view = view(kind);
+            let why = "Not from your station.";
+            let frame = table["frames"]["hailed"]["cockpit"].clone();
+            view.observe_space(Some(&with_orders(frame, &[(order, why)])), None);
+            let _ = view.key(Key::Char('h'), Instant::now());
+            assert_eq!(view.take_orders(), [""; 0], "{order}");
+            assert_eq!(view.take_notices(), [why], "{order}");
+        }
+    }
+}
+
 #[test]
 fn a_key_that_gives_no_order_leaves_the_view_open() {
     let table = space_sample("bridge_keys.json");

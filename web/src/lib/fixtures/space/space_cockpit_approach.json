@@ -1,0 +1,427 @@
+{
+  "active_decoy_ms": 0,
+  "bodies": [
+    {
+      "bearing_deg": 12,
+      "distance_km": 4500,
+      "id": "ceres",
+      "kind": "ceres",
+      "label": "CERES",
+      "name": "CERES",
+      "pitch_deg": -4,
+      "radius_km": 473,
+      "radius_px": 28
+    },
+    {
+      "bearing_deg": 72,
+      "distance_km": 360000000,
+      "id": "jupiter",
+      "kind": "jupiter",
+      "label": "JUPITER",
+      "name": "JUPITER",
+      "pitch_deg": 3,
+      "radius_km": 69911,
+      "radius_px": 14
+    },
+    {
+      "bearing_deg": 180,
+      "distance_km": 414000000,
+      "id": "sun",
+      "kind": "sun",
+      "label": "SOL",
+      "name": "SOL",
+      "pitch_deg": 2,
+      "radius_km": 696340,
+      "radius_px": 12
+    }
+  ],
+  "bridge": {
+    "assigned": false,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": "manual",
+    "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`).",
+    "match_blocked_text": "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`).",
+    "seat": "command"
+  },
+  "bubble_active": true,
+  "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [
+    {
+      "arm": "laser",
+      "count": 1,
+      "kind": "hit",
+      "section": "hull",
+      "seq": 68790001,
+      "shooter": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A laser shot from Belt Raider hit your ship in the hull section."
+    },
+    {
+      "arm": "torpedo",
+      "count": 2,
+      "kind": "launch",
+      "section": null,
+      "seq": 68790002,
+      "shooter": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "Belt Raider launched 2 torpedoes at your ship."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "hit",
+      "section": null,
+      "seq": 68790003,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider was hit."
+    },
+    {
+      "arm": "railgun",
+      "count": 1,
+      "kind": "hit",
+      "section": "drive",
+      "seq": 68790004,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A railgun round hit your ship in the drive section."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "hit",
+      "section": null,
+      "seq": 68790005,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider was hit."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "hit",
+      "section": null,
+      "seq": 68790006,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider was hit."
+    },
+    {
+      "arm": "torpedo",
+      "count": 1,
+      "kind": "intercept",
+      "section": null,
+      "seq": 68790007,
+      "shooter": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A torpedo from Belt Raider was stopped short of your ship."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "hit",
+      "section": null,
+      "seq": 68790008,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider was hit."
+    },
+    {
+      "arm": "torpedo",
+      "count": 1,
+      "kind": "intercept",
+      "section": null,
+      "seq": 68790009,
+      "shooter": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A torpedo from Belt Raider was stopped short of your ship."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "hit",
+      "section": null,
+      "seq": 68790010,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider was hit."
+    },
+    {
+      "arm": null,
+      "count": 1,
+      "kind": "disabled",
+      "section": null,
+      "seq": 68790011,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "raider.14.1",
+        "name": "Belt Raider",
+        "you": false
+      },
+      "text": "Belt Raider is disabled."
+    }
+  ],
+  "contacts": [
+    {
+      "bearing_deg": 176.01647418614934,
+      "burning": false,
+      "id": "customs.14.1",
+      "kind": "ship",
+      "label": "Republic Customs Corvette",
+      "locked": false,
+      "pitch_deg": 0.0,
+      "pixel_model": "corvette",
+      "relation": "friend"
+    },
+    {
+      "bearing_deg": 0.0,
+      "burning": false,
+      "id": "raider.14.1",
+      "kind": "derelict",
+      "label": "Belt Raider",
+      "locked": false,
+      "pitch_deg": 0.0,
+      "pixel_model": "derelict",
+      "relation": "hostile"
+    }
+  ],
+  "crits": [
+    "radiator",
+    "drive"
+  ],
+  "damaged_subsystems": [
+    "radiator",
+    "drive"
+  ],
+  "decoys_remaining": 4,
+  "delta_v_mps": 3056795,
+  "disabled": false,
+  "emcon": "STD",
+  "fire": {
+    "lock": null,
+    "lock_id": null,
+    "mounts": [
+      {
+        "family": "laser",
+        "id": "laser_dorsal",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "family": "laser",
+        "id": "laser_ventral",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_dorsal",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_ventral",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      }
+    ]
+  },
+  "goes_on_in_s": null,
+  "heat_permille": 0,
+  "hold": {
+    "flies": true,
+    "id": "raider.14.1",
+    "left_s": 60
+  },
+  "hull_pct": 93,
+  "hull_status": "operational",
+  "interdictor": null,
+  "mode": "bubble",
+  "order_refusals": [
+    "Derelict `Belt Raider` (#896) is outside the collar-initiation envelope (range 117963 m > 500 m or relative speed 51.6 m/s > 15.0 m/s); run `+helm/approach derelict` first.",
+    "Thermal load is already 0‰; coolant blowdown not needed.",
+    "Specify a target contact or acquire a +tac/lock first.",
+    "Must complete a 6-DOF hard-dock clamp (`+helm/dock <derelict>` then `+helm/dock tape ...`) before attaching a tow line."
+  ],
+  "orders": [
+    {
+      "can_give": true,
+      "order": "+helm/station"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/heading"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/roll"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/thrust"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/thrust 0"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/approach derelict"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/dock derelict",
+      "refusal": 0
+    },
+    {
+      "can_give": true,
+      "order": "+helm/resume"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/repair"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/coolant",
+      "refusal": 1
+    },
+    {
+      "can_give": true,
+      "order": "+tac/scan"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": false,
+      "order": "+tac/beam",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+tac/torp",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+tac/railgun",
+      "refusal": 2
+    },
+    {
+      "can_give": true,
+      "order": "+tac/pdc"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/decoy"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/tow",
+      "refusal": 3
+    }
+  ],
+  "patches": [],
+  "pdc_mode": "AUTO",
+  "picket": {
+    "by": null,
+    "hailed": false,
+    "pending": null,
+    "run_past_m": 35000,
+    "under_mps": 10
+  },
+  "pitch_deg": 0,
+  "prograde_bearing_deg": 0.0,
+  "prograde_pitch_deg": 0.0,
+  "propellant_kg": 28981,
+  "roll_deg": 0,
+  "speed_mps": 6,
+  "thrust_permille": 0,
+  "tow": null,
+  "yaw_deg": 180
+}

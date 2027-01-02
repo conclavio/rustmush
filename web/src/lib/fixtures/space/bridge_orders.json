@@ -21,6 +21,27 @@
         { "order": "+tac/lock", "can_give": true }
       ]
     },
+    "waiting": {
+      "mode": "bubble",
+      "bridge": { "seat": "command", "assigned": false, "can_intercept": false, "can_match": false },
+      "goes_on_in_s": 24,
+      "hold": null,
+      "contacts": [{ "id": "raider.14.1", "kind": "derelict" }],
+      "order_refusals": [],
+      "orders": [
+        { "order": "+helm/approach derelict", "can_give": true },
+        { "order": "+helm/resume", "can_give": true }
+      ]
+    },
+    "collar": {
+      "mode": "bubble",
+      "bridge": { "seat": "command", "assigned": false, "can_intercept": false, "can_match": false },
+      "goes_on_in_s": null,
+      "hold": { "id": "raider.14.1", "flies": false, "left_s": 42 },
+      "contacts": [{ "id": "raider.14.1", "kind": "derelict" }],
+      "order_refusals": ["Drifter is in the collar. Tow it or let it go first."],
+      "orders": [{ "order": "+helm/resume", "can_give": false, "refusal": 0 }]
+    },
     "unread_hold": {
       "mode": "cluster",
       "bridge": null,
@@ -56,6 +77,11 @@
     { "frame": "space_cluster_cockpit.json", "line": "+mine/laser A metals", "state": "off", "reason": "Mining needs a prospecting license: +license/buy takes the Freeport Registry's, from anywhere." },
     { "frame": "space_cluster_cockpit.json", "line": "+helm/station off", "state": "none" },
     { "frame": "space_cluster_cockpit.json", "line": "+tac/scan", "state": "none" },
+
+    { "frame": "waiting", "line": "+helm/resume", "state": "on" },
+    { "frame": "waiting", "line": "+helm/approach raider.14.1", "state": "on" },
+    { "frame": "collar", "line": "+helm/resume", "state": "off", "reason": "Drifter is in the collar. Tow it or let it go first." },
+    { "frame": "salvage", "line": "+helm/resume", "state": "none" },
 
     { "frame": "salvage", "line": "+helm/thrust 0", "state": "on" },
     { "frame": "salvage", "line": "+helm/thrust 250", "state": "off", "reason": "The drive is locked." },

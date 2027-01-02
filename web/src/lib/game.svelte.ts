@@ -3381,7 +3381,8 @@ export class GameApp {
       push("+tac/pdc point", "All Lasers Point Defense", "space pdc point defense intercept");
       const nextEmcon = nextSpaceEmconPosture(sf.emcon);
       push(`+helm/emcon ${nextEmcon}`, `Cycle Emcon (${nextEmcon})`, `space emcon stealth radar ${nextEmcon}`);
-      if ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided) {
+      push("+helm/resume", "Go on with the voyage", "space helm resume go on voyage wait approach derelict");
+      if ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided || this.tacsim.spaceApproachFlies) {
         push("+helm/thrust 0", "Cut Torch Thrust (0%)", "space helm cut thrust stop brake");
       }
       const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();

@@ -119,6 +119,82 @@
         ]
       }
     },
+    "approaching": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 350, "goes_on_in_s": null, "hold": { "id": "hulk", "flies": true, "left_s": 42 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "hulk", "kind": "derelict", "label": "Hulk", "relation": "derelict", "locked": false, "x_km": 0, "y_km": 20, "z_km": 0 }] }
+    },
+    "holding": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 350, "goes_on_in_s": null, "hold": { "id": "hulk", "flies": false, "left_s": 42 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "hulk", "kind": "derelict", "label": "Hulk", "relation": "derelict", "locked": false, "x_km": 0, "y_km": 20, "z_km": 0 }] }
+    },
+    "hailed": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "picket": { "hailed": true, "pending": null, "by": "customs.14.1", "under_mps": 10, "run_past_m": 35000 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": false, "can_match": false,
+          "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold.", "match_blocked_text": "Guidance needs a locked contact that your sensors hold." }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "customs.14.1", "kind": "ship", "label": "Republic Customs Corvette", "relation": "neutral", "locked": false, "x_km": 6, "y_km": 0, "z_km": 0 }] }
+    },
+    "hailed_by_lock": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "picket": { "hailed": true, "pending": null, "by": "customs.14.1", "under_mps": 10, "run_past_m": 35000 },
+        "fire": { "lock_id": "customs.14.1", "lock": { "id": "customs.14.1", "label": "customs.14.1", "range_m": 6000, "facet": "front" }, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "customs.14.1", "kind": "ship", "label": "Republic Customs Corvette", "relation": "neutral", "locked": true, "x_km": 6, "y_km": 0, "z_km": 0 }] }
+    },
+    "hailed_other_lock": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "picket": { "hailed": true, "pending": null, "by": "customs.14.1", "under_mps": 10, "run_past_m": 35000 },
+        "fire": { "lock_id": "raider", "lock": { "id": "raider", "label": "raider", "range_m": 6000, "facet": "front" }, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "customs.14.1", "kind": "ship", "label": "Republic Customs Corvette", "relation": "neutral", "locked": false, "x_km": 6, "y_km": 0, "z_km": 0 }, { "id": "raider", "kind": "ship", "label": "Raider", "relation": "hostile", "locked": true, "x_km": 9, "y_km": 0, "z_km": 0 }] }
+    },
+    "hailed_unseen": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "picket": { "hailed": true, "pending": null, "by": null, "under_mps": 10, "run_past_m": 35000 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": false, "can_match": false,
+          "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold.", "match_blocked_text": "Guidance needs a locked contact that your sensors hold." }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "interdicted": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "interdictor": { "id": "picket.14.1", "state": "hails", "under_mps": 10 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": false, "can_match": false,
+          "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold.", "match_blocked_text": "Guidance needs a locked contact that your sensors hold." }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "picket.14.1", "kind": "ship", "label": "Interdictor Picket", "relation": "hostile", "locked": false, "x_km": 6, "y_km": 0, "z_km": 0 }] }
+    },
+    "let_go": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "interdictor": { "id": "picket.14.1", "state": "let_go", "under_mps": 10 },
+        "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": false, "can_match": false,
+          "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold.", "match_blocked_text": "Guidance needs a locked contact that your sensors hold." }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }, { "id": "picket.14.1", "kind": "ship", "label": "Interdictor Picket", "relation": "hostile", "locked": false, "x_km": 6, "y_km": 0, "z_km": 0 }] }
+    },
     "cluster": {
       "cockpit": {
         "seated": true, "mode": "cluster", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO", "contacts": [],
@@ -180,6 +256,8 @@
       { "frame": "full", "gives": [] },
       { "frame": "autopilot", "gives": [] },
       { "frame": "steered", "gives": [] },
+      { "frame": "approaching", "gives": [] },
+      { "frame": "holding", "gives": ["+helm/thrust 700"] },
       { "frame": "passage", "gives": [] },
       { "frame": "cluster", "gives": [] }
     ] },
@@ -190,15 +268,17 @@
       { "frame": "full", "gives": ["+helm/thrust 700,same"] },
       { "frame": "autopilot", "gives": [] },
       { "frame": "steered", "gives": [] },
+      { "frame": "approaching", "gives": [] },
+      { "frame": "holding", "gives": ["+helm/thrust 0"] },
       { "frame": "passage", "gives": [] },
       { "frame": "cluster", "gives": [] }
     ] },
-    { "keys": ["X"], "does": "cut the thrust", "cases": [{ "frame": "fight", "gives": ["+helm/thrust 0"] }] },
+    { "keys": ["X"], "does": "cut the thrust", "cases": [{ "frame": "fight", "gives": ["+helm/thrust 0"] }, { "frame": "approaching", "gives": ["+helm/thrust 0"] }] },
     { "keys": ["U"], "does": "leave the corridor for free flight", "cases": [{ "frame": "fight", "gives": ["+helm/decouple"] }] },
     { "keys": ["O"], "does": "point the ship along her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 45,10"] }, { "frame": "salvage", "gives": [] }] },
     { "keys": ["B"], "does": "point the ship against her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 225,-10"] }, { "frame": "salvage", "gives": [] }] },
     { "keys": ["J"], "does": "point the ship at your lock", "cases": [{ "frame": "fight", "gives": ["+helm/heading 0,0"] }, { "frame": "crossing", "gives": ["+helm/heading 37,15"] }, { "frame": "salvage", "gives": ["+helm/heading 90,0"] }, { "frame": "manual", "gives": [] }] },
-    { "keys": ["H"], "does": "match speed with the rock, or with your lock in an encounter", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "cluster", "gives": ["+helm/match A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": [], "says": "Already matched to rock A." }] },
+    { "keys": ["H"], "does": "match speed with the rock, or in an encounter with your lock or the ship that hails", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "hailed", "gives": ["+tac/lock customs.14.1", "+helm/guidance match"] }, { "frame": "hailed_by_lock", "gives": ["+helm/guidance match"] }, { "frame": "hailed_other_lock", "gives": ["+helm/guidance match"] }, { "frame": "hailed_unseen", "gives": [], "says": "Guidance needs a locked contact that your sensors hold." }, { "frame": "interdicted", "gives": ["+tac/lock picket.14.1", "+helm/guidance match"] }, { "frame": "let_go", "gives": [], "says": "Guidance needs a locked contact that your sensors hold." }, { "frame": "cluster", "gives": ["+helm/match A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": [], "says": "Already matched to rock A." }] },
     { "keys": ["Y"], "does": "approach the rock or a locked derelict, or intercept your lock", "cases": [{ "frame": "fight", "gives": ["+helm/guidance intercept"] }, { "frame": "salvage", "gives": ["+helm/approach hulk"] }, { "frame": "cluster", "gives": ["+helm/approach A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": ["+helm/approach A"] }] },
     { "keys": ["Tab"], "does": "lock the next contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock trader"] }, { "frame": "cluster", "gives": [] }] },
     { "keys": ["Shift+Tab"], "does": "lock the previous contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock hulk"] }] }

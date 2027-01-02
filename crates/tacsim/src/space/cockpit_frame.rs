@@ -13,6 +13,7 @@ use super::combat_rows::CombatRow;
 use super::commands::{assigned_role, guidance_gate, seat_role_for_actor};
 use super::orders::{OrderList, orders_for};
 use super::tick::{FreeFlightGuidanceMode, SpaceBubbleBook};
+use super::wreck_wait::{HoldFeed, InterdictorFeed};
 use crate::port::voyage::{Passage, passage_of, venue_name};
 
 /// What the ship is doing, and so which record steers her.
@@ -183,6 +184,13 @@ pub struct CockpitFrame {
     pub tow: Option<HullRef>,
     /// The derelict in her collar, which `+helm/tow` puts on the line.
     pub clamp: Option<HullRef>,
+    /// The seconds until the voyage goes on, while it waits beside a disabled ship. `None` while
+    /// nothing waits, and while `hold` stands.
+    pub goes_on_in_s: Option<i64>,
+    /// The approach or the collar that holds her beside a disabled ship.
+    pub hold: Option<HoldFeed>,
+    /// The interdictor's hail, where no customs picket is.
+    pub interdictor: Option<InterdictorFeed>,
     /// Nose bearing, degrees.
     pub yaw_deg: i32,
     /// Nose pitch, degrees.

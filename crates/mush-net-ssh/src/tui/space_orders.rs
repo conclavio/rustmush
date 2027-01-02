@@ -102,7 +102,7 @@ fn is_derelict(frame: &Value, id: &str) -> bool {
 pub(crate) mod testing {
     use serde_json::{Value, json};
 
-    const ORDERS: [&str; 34] = [
+    const ORDERS: [&str; 35] = [
         "+helm/station",
         "+helm/emcon",
         "+helm/decouple",
@@ -115,6 +115,7 @@ pub(crate) mod testing {
         "+helm/burn",
         "+helm/autopilot",
         "+helm/approach",
+        "+helm/resume",
         "+helm/match",
         "+helm/repair",
         "+helm/coolant",
