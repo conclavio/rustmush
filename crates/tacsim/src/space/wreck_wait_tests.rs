@@ -477,7 +477,7 @@ fn a_fight_in_sight_gives_the_helm_back_and_one_in_the_dark_says_nothing() {
     let near = [0, 9_000, 0];
 
     let mut active = approach();
-    add_hostile(&mut active, "lurker", works.clone(), FAR);
+    add_hostile(&mut active, "lurker", works, FAR);
     assert!(!observe(&active, "lurker"));
     assert!(active.end_barred_approaches().is_empty());
     assert!(flies(&active), "the sensors do not hold it");
