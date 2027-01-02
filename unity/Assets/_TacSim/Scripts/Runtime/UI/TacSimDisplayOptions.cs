@@ -95,6 +95,7 @@ namespace TacSim.UI
         private Font _uiFont;
         private TacSimAudioSynthesizer _audio;
         private TacSimCameraRig _cameraRig;
+        internal TacSimCameraRig CameraRig => _cameraRig;
 
         private GameObject _modalOverlay;
         private readonly Image[] _tabButtonImages = new Image[3];

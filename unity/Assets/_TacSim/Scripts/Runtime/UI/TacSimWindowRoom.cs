@@ -27,8 +27,6 @@ namespace TacSim.UI
         private const float BelowMiddle = 226f;
         /// <summary>The same for two rows, such as the scene under the way.</summary>
         private const float BelowScene = 208f;
-        /// <summary>How high the log is when the player has not made it higher.</summary>
-        internal const float ChatHeight = TacSimFrameLayout.LogCollapsed;
 
         /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
@@ -76,44 +74,33 @@ namespace TacSim.UI
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
-            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip",
             TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
+            TacSimFight.HeaderBox, TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox, TacSimFight.AlertBox,
         };
 
         /// <summary>
-        /// What lies behind the cards of a fight, of a dig and of a docking. The cards say the same or more, but for the card of the
-        /// target, which steps back only on a screen that has no room for it (<see cref="FitTarget"/>).
+        /// What lies behind the cards of a replay, of a fight in space and of a docking. The cards say the same or more.
         /// </summary>
         private static readonly string[] BehindCards =
         {
-            "StatusStrip", TacSimScenePill.Name, "ArenaArmorSchematic", "ArenaTargetInspectCard",
-            "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
-            "UpdateChip",
+            "StatusStrip", TacSimScenePill.Name, "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton", "UpdateChip",
         };
 
         private static readonly string[] CardNames =
         {
-            "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
-            "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+            "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
+            "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat,
             TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
+            TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox, TacSimFight.AlertBox,
         };
 
         /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>
-        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "DockingHud" };
+        internal static readonly string[] RightCards = { "ReplayRosterAndFeed", "SpaceFireControlCard", "DockingHud" };
 
-        internal static readonly string[] MiddleNames =
-        {
-            "RedVsBlueScoreboard", "ArenaCompassTape", "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner", "ArenaCriticalStatusBanner",
-            "ArenaBannerLine", "ReplayTopBanner",
-        };
+        internal static readonly string[] MiddleNames = { "ReplayTopBanner" };
 
         /// <summary>The parts on the canvas of the panel bar, which no window covers.</summary>
         private static readonly string[] BarNames = { TacSimPanelBar.BarName, TacSimEscMenu.MenuName, TacSimUpdateChip.NoteName };
-
-        /// <summary>The height of the contacts with a few of their rows.</summary>
-        private const float FewestContacts = 200f;
-        /// <summary>Their height without a row: the header, and the places to drive to.</summary>
-        internal const float NoContactsHeight = 68f;
 
         private readonly RectTransform _hud;
         private readonly TacSimFloatingCallouts _callouts;
@@ -136,16 +123,13 @@ namespace TacSim.UI
         internal float MiddleFoot { get; private set; } = UnderFigures;
         private const float UnderFigures = 114f;
 
-        /// <summary>Whether the contacts of a fight have no row to show.</summary>
-        public bool NoContacts { get; set; }
-
         /// <summary>The side panel that is open, or null.</summary>
         internal RectTransform SidePanel { get; set; }
         /// <summary>The side panel is the only window, and the player walks: the mouse and the keys are for the world beside it.</summary>
         internal bool PanelIsFree { get; set; }
         /// <summary>The width of what stands at the right edge.</summary>
         internal float SideWidth { get; set; } = TacSimFrameLayout.TrackerWidth;
-        /// <summary>The player has a rig before them on the ground, with names over what was read there.</summary>
+        /// <summary>The player has a machine before them on the ground, a rig or one in a fight, with names over what is there.</summary>
         internal bool IsOnGround { get; set; }
         /// <summary>How far down the middle of a line over the ground is: under the bar of the panels, and over the names.</summary>
         internal const float BelowBar = 94f;
@@ -261,7 +245,6 @@ namespace TacSim.UI
             float belowPill = Shown(TacSimMailNotice.Name) ? 20f - Named(TacSimMailNotice.Name).offsetMin.y : 0f;
             FitMiddle(screen, MiddleFoot + 20f, belowPill, panel);
             _callouts?.StepBack(isOpen && !PanelIsFree);
-            FitTarget(screen);
 
             bool chatCovered = Shown(Chat) && open.Any(window => window.Overlaps(Place(Named(Chat), screen)));
             if (_map != null)
@@ -293,42 +276,12 @@ namespace TacSim.UI
                                BehindCards.Contains(name) && cards.Any(card => card.name != name && card.place.Overlaps(place));
                 StepBack(Named(name).gameObject, covered);
             }
-            // The cards of a fight and of a dig are a little wider than the panel, and would look out beside it.
-            foreach (string name in RightCards.Append("OwnPlatformCard"))
+            // These cards are a little wider than the panel, and would look out beside it.
+            foreach (string name in RightCards)
                 if (Shown(name)) StepBack(Named(name).gameObject, panel is { } side && side.Overlaps(Place(Named(name), screen)));
         }
 
         private static bool IsAway(RectTransform one) => one.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f;
-
-        /// <summary>
-        /// On a low screen the contacts of a fight leave the room for the card of the target, down to a few rows of their own.
-        /// Below that the card of the target steps back.
-        /// </summary>
-        private void FitTarget(Vector2 screen)
-        {
-            if (!Shown("OwnPlatformCard") || Named("ArenaContactsPanel") is not { } contacts) return;
-            float low = 360f - screen.y;
-            if (Named("ArenaTargetInspectCard") is { } target)
-            {
-                var made = Made(target);
-                float foot = Mathf.Max(made.yMin, low);
-                bool fits = Made(contacts).yMax - (foot + made.height + 8f) >= FewestContacts;
-                if (!fits) foot = made.yMin;
-                target.offsetMin = new Vector2(target.offsetMin.x, foot);
-                target.offsetMax = new Vector2(target.offsetMax.x, foot + made.height);
-                if (fits && Shown(target.name)) low = foot + made.height + 8f;
-            }
-            float bottom = NoContacts ? Made(contacts).yMax - NoContactsHeight : Mathf.Max(Made(contacts).yMin, low);
-            contacts.offsetMin = new Vector2(contacts.offsetMin.x, bottom);
-        }
-
-        /// <summary>How far up the low log may reach, so that the log of the fight has its place above it.</summary>
-        public float ChatTop(float screenHeight)
-        {
-            const float top = TacSimFrameLayout.BottomMargin + ChatHeight;
-            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return top;
-            return Mathf.Min(top, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
-        }
 
         /// <summary>Takes a part off the screen, or puts it back, without a change to whether it is on.</summary>
         internal static void StepBack(GameObject part, bool away)

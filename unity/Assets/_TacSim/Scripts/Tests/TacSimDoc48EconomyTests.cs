@@ -79,7 +79,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaCockpitOverlays_EmitValidVerbs_AvoidCommsOverlap_AndEscapeRichText()
+        public void SpaceOverlays_AvoidCommsOverlap_AndEscapeRichText()
         {
             var rootGo = new GameObject("TestArenaOverlays");
             try
@@ -87,11 +87,6 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 hud.ShowLoginOverlay(false);
-
-                var arenaGo = new GameObject("Arena");
-                arenaGo.transform.SetParent(rootGo.transform, false);
-                var arena = arenaGo.AddComponent<OocArenaController>();
-                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
 
                 var spaceGo = new GameObject("Space");
                 spaceGo.transform.SetParent(rootGo.transform, false);
@@ -102,58 +97,13 @@ namespace TacSim.Tests
                 surfaceGo.transform.SetParent(rootGo.transform, false);
                 var surface = surfaceGo.AddComponent<SurfaceMiningController>();
 
-                hud.Overlays.BindControllers(surface, arena, space);
+                hud.Overlays.BindControllers(surface, null, space);
 
-                var verbs = new List<string>();
-                hud.Overlays.OnArenaCockpitVerbRequested += verbs.Add;
-
-                // Activate arena with radiating ECM (`EmconSilent == false`) and malicious RichText callsign/banner.
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 88, ""seated"": true, ""callsign"": ""<color=red>R1</color>"",
-                    ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"", ""power"": ""online"",
-                    ""weapons_free"": true,
-                    ""weapons"": [{ ""id"": ""<size=99>ac10</size>"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 75 }]
-                }"));
-                arena.State.EmconSilent = false;
-                arena.State.MatchBanner = "<size=999>EVIL BANNER</size>";
-                hud.Overlays.RefreshArenaHud();
-
-                // `U-C05`: ALL STOP emits `"speed 0"`, EMCON toggles `"emcon off"` / `"emcon on"`, SQUAD: ADVANCE emits `"order all advance <spot>"`.
-                var stopBtn = FindButton(rootGo.transform, "ALL STOP [X]");
-                var emconBtn = FindButton(rootGo.transform, "Btn_EMCON: ON");
-                var advBtn = FindButton(rootGo.transform, "Btn_SQUAD: ADVANCE");
-                Assert.IsNotNull(stopBtn);
-                Assert.IsNotNull(emconBtn);
-                Assert.IsNotNull(advBtn);
-
-                stopBtn.onClick.Invoke();
-                emconBtn.onClick.Invoke();
-                arena.State.EmconSilent = true;
-                emconBtn.onClick.Invoke();
-                advBtn.onClick.Invoke();
-                hud.Overlays.SelectAdvanceSpot("B");
-                advBtn.onClick.Invoke();
-
-                CollectionAssert.AreEqual(
-                    new[] { "speed 0", "emcon off", "emcon on", "order all advance A", "order all advance B" },
-                    verbs);
-
-                // `U-M17`: OrbitalMiningAndTacBar and ArenaSquadOrderBar never overlap CommsDrawer (`14..436`) or OwnPlatformCard (`-430..-16`).
+                // `U-M17`: OrbitalMiningAndTacBar never overlaps CommsDrawer (`14..436`).
                 var orbitalRt = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/OrbitalMiningAndTacBar").GetComponent<RectTransform>();
-                var squadRt = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/ArenaBattleCockpitHud/ArenaSquadOrderBar").GetComponent<RectTransform>();
                 Assert.GreaterOrEqual(orbitalRt.offsetMin.x, 452f);
-                Assert.GreaterOrEqual(squadRt.offsetMin.x, 452f);
-                Assert.LessOrEqual(squadRt.offsetMax.x, -446f);
 
-                // `U-M01` + `48d M-37`: RichText injection neutralized across Arena, Space, and Docking HUDs.
-                var armorTxt = typeof(TacSimMissionOverlays).GetField("_arenaOwnArmorText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.Overlays) as Text;
-                var wpnTxt = typeof(TacSimMissionOverlays).GetField("_arenaWeaponText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.Overlays) as Text;
-                var bannerTxt = typeof(TacSimMissionOverlays).GetField("_arenaBannerText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.Overlays) as Text;
-                StringAssert.DoesNotContain("<color=red>", armorTxt.text);
-                StringAssert.Contains("‹color=red›", armorTxt.text);
-                StringAssert.DoesNotContain("<size=99>", wpnTxt.text);
-                Assert.IsFalse(bannerTxt.supportRichText);
-
+                // `U-M01` + `48d M-37`: RichText injection neutralized across Space and Docking HUDs. The screen of a fight: TacSimFightTests.
                 string mountSummary = TacSimMissionOverlays.FormatSpaceMountRowSummary(new SpaceMountTelemetry
                 {
                     Id = "<size=88>laser_1</size>",

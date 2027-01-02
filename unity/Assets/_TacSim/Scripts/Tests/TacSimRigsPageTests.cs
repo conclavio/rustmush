@@ -371,14 +371,11 @@ namespace TacSim.Tests
         [Test]
         public void TheMachineOfAFight()
         {
-            string Of(ArenaCockpitState state) => TacSimDossierUnit.Of(state).Reads;
-            var mk2 = new ArenaCockpitState { Callsign = "RB", UnitType = "tacsim.unit.biped_mk2", Heat = 12, HeatMax = 60 };
-            mk2.Weapons.Add(new ArenaWeaponSlotState { Id = "laser", Rounds = 500, RoundsMax = 500, HitPercent = 95 });
-            mk2.Weapons.Add(new ArenaWeaponSlotState { Id = "cannon", Rounds = 0, RoundsMax = 24 });
-            mk2.Weapons.Add(new ArenaWeaponSlotState { Id = "coil_gun" });
-            Assert.AreEqual("RB · Mk2 biped|Laser 500 of 500|Cannon 0 of 24 rounds|Coil gun unknown|(12, 60)", Of(mk2));
-            Assert.AreEqual("RA · odd thing||", Of(new ArenaCockpitState { Callsign = "RA", UnitType = "odd_thing" }), "a heat that nobody told is none");
-            Assert.AreEqual("RA · line tank||(0, 100)", Of(new ArenaCockpitState { Callsign = "RA", HeatMax = 100 }));
+            string Of(string more) => TacSimDossierUnit.Of(TacSimFightFrame.Read(JsonNode.Parse($@"{{""match"":1,""seated"":true,{more}}}"))).Reads;
+            Assert.AreEqual("RB · Mk2 biped|Laser 500 of 500|Cannon 0 of 24 rounds|Coil gun unknown|(12, 60)", Of(@"""callsign"":""RB"",""unit_type"":""tacsim.unit.biped_mk2"",""heat"":{""heat"":12,""max"":60},
+                ""weapons"":[{""id"":""laser"",""rounds"":500,""rounds_max"":500,""hit_percent"":95},{""id"":""cannon"",""rounds"":0,""rounds_max"":24},{""id"":""coil_gun""}]"));
+            Assert.AreEqual("RA · odd thing||", Of(@"""callsign"":""RA"",""unit_type"":""odd_thing"""), "a heat that nobody told is none");
+            Assert.AreEqual("RA · line tank||(0, 100)", Of(@"""callsign"":""RA"",""unit_type"":""tacsim.unit.line_tank"",""heat"":{""heat"":0,""max"":100}"));
         }
 
         [Test]

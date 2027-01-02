@@ -63,6 +63,8 @@ mod designs;
 mod extensions;
 #[path = "domain_arena/field_scale.rs"]
 mod field_scale;
+#[path = "domain_arena/fight_feed.rs"]
+mod fight_feed;
 #[path = "domain_arena/hulls.rs"]
 mod hulls;
 #[path = "domain_arena/match_lifecycle.rs"]

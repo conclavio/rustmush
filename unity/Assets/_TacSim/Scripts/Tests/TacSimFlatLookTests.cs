@@ -85,7 +85,7 @@ namespace TacSim.Tests
         public void WordsCanBeReadOnWhatEveryOldColorBecomes()
         {
             var all = LiteralColors();
-            Assert.Greater(all.Count, 1100, "the colors of the windows were not found");
+            Assert.Greater(all.Count, 900, "the colors of the windows were not found");
             var bad = new List<string>();
             void Check(string what, Color old, TacSimSkin skin)
             {

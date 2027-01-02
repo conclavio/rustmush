@@ -193,6 +193,7 @@ namespace TacSim.Tests
                     Minds.SyncPresentationLayer();
                     Hud.FollowHelm();
                     Hud.FollowGround();
+                    Hud.FollowFight();
                 }
                 Server.Pass(ms / frames);
             }

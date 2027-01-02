@@ -265,7 +265,6 @@ namespace TacSim.Tests
             World("squad-field", "FIELD & RIGS", SceneIntelTab.FieldRigs, "TACTICAL GROUND FIELD & ROE", Take("port.operations", "port_operations_field.json", "rigs", "active_fields", "claims")),
             new ScreenPicture { Id = "simulator-lobby", Room = "simulator", At = "simulator", Words = "OPEN PODS (SIM START)", Go = Ways(stage => stage.Hud.Overlays.ShowArenaLobbyModal(true)) },
             new ScreenPicture { Id = "simulator-matches", Room = "simulator", At = "simulator", Words = "LAST MATCHES", Go = Ways(stage => stage.Hud.Overlays.ShowArenaLobbyModal(true), Press("HISTORY")) },
-            new ScreenPicture { Id = "cockpit-seat", Room = "simulator", At = "SimulatorArena", Words = "LIVE MATCH", Go = Ways(Seat) },
             new ScreenPicture
             {
                 // It plays by itself, so the line on the keyframes is another one in the next moment.
@@ -278,13 +277,6 @@ namespace TacSim.Tests
                 }),
             },
         };
-
-        /// <summary>The player sits in a tank of the simulator.</summary>
-        private static void Seat(ScreenStage stage)
-        {
-            stage.Push("arena.map", ScreenStage.Fixture("cockpit/arena_map.json"));
-            stage.Push("arena.cockpit", ScreenStage.Fixture("cockpit/cockpit_frame.json"));
-        }
 
         // ---- The Content Studio -----------------------------------------------------------------------------
 
@@ -317,7 +309,8 @@ namespace TacSim.Tests
             .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures())
             .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures())
             .Concat(GroundPictures()).Concat(GroundFootPictures()).Concat(GroundRightPictures()).Concat(GroundCardPictures())
-            .Concat(DossierPilotPictures()).Concat(DossierShipPictures()).Concat(DossierRestPictures()).ToArray();
+            .Concat(DossierPilotPictures()).Concat(DossierShipPictures()).Concat(DossierRestPictures())
+            .Concat(FightPictures()).Concat(FightFootPictures()).Concat(FightRightPictures()).Concat(FightCommandPictures()).ToArray();
     }
 }
 #endif

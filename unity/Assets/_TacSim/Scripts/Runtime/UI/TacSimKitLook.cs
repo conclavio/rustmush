@@ -29,6 +29,12 @@ namespace TacSim.UI
                 case TacSimKitState.Unknown: return (new TacSimSkin(Clear, TacSimPalette.Raised(0.30f)), TacSimPalette.TextOff, true);
             }
             if (kind == TacSimKitKind.Quest) return Filled(TacSimPalette.Amber, TacSimPalette.OnAmber, over, held);
+            if (kind == TacSimKitKind.Bright)
+            {
+                // It is as light as words already, so the pointer brings it to white.
+                var (bright, ink, _) = Filled(TacSimPalette.Text, TacSimPalette.OnLight, false, held);
+                return (over && !held ? new TacSimSkin(Color.white, Color.white) : bright, ink, false);
+            }
             if (kind == TacSimKitKind.Ready) return Filled(TacSimPalette.Green, TacSimPalette.OnGreen, over, held);
             if (kind == TacSimKitKind.Way)
                 return (new TacSimSkin(held ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.22f) : over ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.12f) : Clear, TacSimPalette.Amber),

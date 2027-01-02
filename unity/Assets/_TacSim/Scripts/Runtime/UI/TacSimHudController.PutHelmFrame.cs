@@ -41,11 +41,11 @@ namespace TacSim.UI
 
         /// <summary>
         /// What a quiet helm does not have: nobody is out there to look for, and the panel, the header and the tracker say the rest. Nor has the ground,
-        /// whose map, readings and line of what goes on say all of it.
+        /// whose map, readings and line of what goes on say all of it, nor a fight.
         /// </summary>
         private void StepOldPartsBack()
         {
-            bool isQuiet = HelmState.IsQuiet || IsOnGround;
+            bool isQuiet = HelmState.IsQuiet || HasMachine;
             if (Minimap != null) Minimap.StepsBack = isQuiet;
             if (TacticalOverview != null) TacticalOverview.StepsBack = isQuiet;
             if (TacticalBrackets != null) TacticalBrackets.StepsBack = isQuiet;

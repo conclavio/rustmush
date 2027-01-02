@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using TacSim.Arena;
 using TacSim.World;
 
 namespace TacSim.UI
@@ -22,14 +21,10 @@ namespace TacSim.UI
         internal string Reads => $"{Name}|{string.Join("|", Guns.Select(gun => $"{gun.Name} {gun.Load}"))}|{Heat}";
 
         /// <summary>Null while the player is in no fight. A replay and the view of somebody else's match are none.</summary>
-        internal static TacSimDossierUnit Of(TacSimHudController hud) => hud.Overlays != null && hud.Overlays.SeatOfTheFight is { IsArenaActive: true, State: { } state } ? Of(state) : null;
+        internal static TacSimDossierUnit Of(TacSimHudController hud) => hud.Overlays != null && hud.Overlays.IsArenaLiveCombatActive && hud.Fight?.Frame is { } frame ? Of(frame) : null;
 
-        /// <summary>This state keeps what it began with when the server says nothing of the heat: none, of 1,000. That is no heat that anybody told.</summary>
-        internal static TacSimDossierUnit Of(ArenaCockpitState state) =>
-            Made(state.Callsign, state.UnitType, state.Weapons.Select(gun => (gun.Id, gun.RoundsMax > 0 ? gun.Rounds : (int?)null, gun.RoundsMax > 0 ? gun.RoundsMax : (int?)null)),
-                state.Heat == NoHeat.Heat && state.HeatMax == NoHeat.HeatMax ? ((int, int)?)null : (state.Heat, state.HeatMax));
-
-        private static readonly ArenaCockpitState NoHeat = new ArenaCockpitState();
+        internal static TacSimDossierUnit Of(TacSimFightFrame frame) =>
+            Made(frame.Callsign, frame.UnitType, frame.Guns.Select(gun => (gun.Id, gun.Rounds, gun.RoundsMax)), frame.Heat is { } heat ? (heat.Now, heat.Most) : ((int, int)?)null);
 
         /// <param name="guns">The id of each, with what is left in it and what it takes. Null for what nobody told.</param>
         internal static TacSimDossierUnit Made(string callsign, string unitType, IEnumerable<(string Id, int? Left, int? Most)> guns, (int Now, int Most)? heat) => new TacSimDossierUnit
@@ -53,11 +48,5 @@ namespace TacSim.UI
             id = id.Substring(id.LastIndexOf('.') + 1);
             return TacSimReference.At("units").ContainsKey(id) ? TacSimReference.Text("units", id, "label") : id.Replace('_', ' ');
         }
-    }
-
-    public sealed partial class TacSimMissionOverlays
-    {
-        /// <summary>The fight that the client draws, or null.</summary>
-        internal OocArenaController SeatOfTheFight => _arena;
     }
 }
