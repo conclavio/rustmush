@@ -59,34 +59,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B441_ThrottleKeysInTheArenaSendOneCommandEach()
-        {
-            var arena = _root.AddComponent<OocArenaController>();
-            var hud = BuildHud(arena, null);
-            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
-            hud.Overlays.RefreshArenaHud();
-            Assert.IsTrue(hud.Overlays.IsArenaLiveCombatActive);
-
-            var sent = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
-            hud.Overlays.OnArenaCockpitVerbRequested += sent.Add;
-            for (int slot = 0; slot < 4; slot++)
-            {
-                sent.Clear();
-                KeyCode key = KeyCode.Alpha1 + slot;
-                Assert.IsTrue(arena.HandleArenaCombatHotkey(key), $"{key} must still set the throttle");
-                Assert.IsFalse(hud.TriggerContextActionSlot(slot), $"{key} must not also press the action bar");
-                Assert.AreEqual(1, sent.Count, $"{key} sent: {string.Join(" | ", sent)}");
-                StringAssert.StartsWith("SPEED", sent[0].ToUpperInvariant());
-            }
-
-            sent.Clear();
-            Assert.IsFalse(arena.HandleArenaCombatHotkey(KeyCode.Alpha6));
-            Assert.IsTrue(hud.TriggerContextActionSlot(5), "Key 6 is not a throttle key and keeps its slot");
-            Assert.AreEqual(1, sent.Count);
-        }
-
-        [Test]
         public void B442_NoKeyPressesTheButtonThatWasClickedLast()
         {
             var ensure = typeof(TacSimHudController).GetMethod("EnsureEventSystem", BindingFlags.Static | BindingFlags.NonPublic);
@@ -163,16 +135,6 @@ namespace TacSim.Tests
             Assert.AreEqual("cannon", rule.Weapon);
             Assert.AreEqual("lock", rule.Target);
             Assert.AreEqual(60, rule.MinPercent);
-        }
-
-        [Test]
-        public void B134_AutoFireOddsFollowTheRuleOnTheServer()
-        {
-            var arena = _root.AddComponent<OocArenaController>();
-            var hud = BuildHud(arena, null);
-            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace("\"min_permille\": 600", "\"min_permille\": 400")));
-            hud.Overlays.RefreshArenaHud();
-            Assert.AreEqual(40, hud.Overlays.AutoFireOddsThresholdPct);
         }
 
         [Test]
@@ -492,106 +454,6 @@ namespace TacSim.Tests
             }
         }
 
-        /// <summary>A driven unit with two ready guns that holds the contact locked.</summary>
-        private static string LockFrame(string designator, string relation, bool wreck = false) => @"{
-            ""seated"": true, ""match"": 7, ""callsign"": ""R1"", ""party"": ""R"", ""mode"": ""skirmish"", ""power"": ""online"",
-            ""lock_designator"": """ + designator + @""", ""lock_percent"": 70, ""lock_range_m"": 200, ""heat"": 0, ""heat_max"": 100,
-            ""weapons"": [
-                { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""percent"": 70, ""heat_per_shot"": 10, ""bands_cm"": [15000, 30000, 45000] },
-                { ""id"": ""mg"", ""ready"": true, ""rounds"": 80, ""rounds_max"": 120, ""percent"": 60, ""heat_per_shot"": 5, ""bands_cm"": [15000, 30000, 45000] } ],
-            ""contacts"": [{ ""designator"": """ + designator + @""", ""class"": ""line_tank"", ""relation"": """ + relation
-                + @""", ""friendly"": false, ""reads_dead"": " + (wreck ? "true" : "false") + @", ""cell"": [12, 8], ""range_m"": 200, ""bearing_deg"": 10 }] }";
-
-        [Test]
-        public void B115_EachFireControlAsksOnceAboutANeutralAndThenFires()
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var arena = coord.ArenaStage;
-            var overlays = coord.Hud.Overlays;
-            var sent = new List<string>();
-            var said = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
-            arena.OnFireHeldBack += said.Add;
-            void Click(string field) => ((Button)typeof(TacSimMissionOverlays)
-                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).onClick.Invoke();
-            bool Live(string field) => ((Button)typeof(TacSimMissionOverlays)
-                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).interactable;
-            void Palette(string query)
-            {
-                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.SimulatorArena);
-                coord.Hud.CommandPalette.SetOpen(true);
-                coord.Hud.CommandPalette.SetQuery(query);
-                Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected(), query);
-            }
-            var controls = new Dictionary<string, (System.Action press, string[] orders)>
-            {
-                ["Space"] = (() => arena.HandleArenaCombatHotkey(KeyCode.Space), new[] { "fire" }),
-                ["G"] = (() => arena.HandleArenaCombatHotkey(KeyCode.G), new[] { "fire all" }),
-                ["fire button"] = (() => Click("_fireMainBtn"), new[] { "fire" }),
-                ["volley button"] = (() => Click("_hullVolleyBtn"), new[] { "fire all" }),
-                ["fire best"] = (() => Click("_targetFireBestBtn"), new[] { "fire" }),
-                ["slot 2"] = (() => overlays.ClickWeaponSlotButtonForTests(1), new[] { "fire mg" }),
-                ["frame fire"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(0), new[] { "fire" }),
-                ["frame volley"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(2), new[] { "fire all" }),
-                ["palette fire"] = (() => Palette("Fire Main Weapon"), new[] { "fire" }),
-                ["palette volley"] = (() => Palette("Volley All Weapons"), new[] { "fire all" }),
-            };
-            void Frame(string frame)
-            {
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(frame));
-                overlays.RefreshArenaHud();
-                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
-                sent.Clear();
-                said.Clear();
-            }
-
-            int n = 0;
-            foreach (var control in controls)
-            {
-                string id = "N" + ++n;
-                Frame(LockFrame(id, "neutral"));
-                foreach (string button in new[] { "_fireMainBtn", "_hullVolleyBtn", "_targetFireBestBtn" })
-                    Assert.IsTrue(Live(button), button);
-                control.Value.press();
-                CollectionAssert.IsEmpty(sent, control.Key + " must not fire on the first press");
-                CollectionAssert.AreEqual(new[] { id + " is neutral. Nothing was fired: press again to fire on them." }, said, control.Key);
-                Assert.AreEqual(said[0], coord.Hud.FloatingCallouts.LastShownText);
-                // The next frame of the same lock keeps the answer.
-                Frame(LockFrame(id, "neutral"));
-                control.Value.press();
-                CollectionAssert.AreEqual(control.Value.orders, sent, control.Key + " must fire on the second press");
-                CollectionAssert.IsEmpty(said, control.Key);
-            }
-        }
-
-        [Test]
-        public void B115_ANewLockIsAskedAboutAgain_AndAFriendlyOrAWreckIsRefusedWithTheReason()
-        {
-            var arena = _root.AddComponent<OocArenaController>();
-            var sent = new List<string>();
-            var said = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
-            arena.OnFireHeldBack += said.Add;
-            void Press(string frame)
-            {
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(frame));
-                arena.HandleArenaCombatHotkey(KeyCode.Space);
-            }
-
-            Press(LockFrame("N1", "neutral"));
-            arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("N2", "neutral")));
-            Press(LockFrame("N1", "neutral"));
-            Assert.AreEqual(2, said.Count, "N1 was let go between the presses");
-            Press(LockFrame("R2", "ally"));
-            Press(LockFrame("R2", "ally"));
-            Press(LockFrame("B1", "hostile", wreck: true));
-            CollectionAssert.IsEmpty(sent);
-            CollectionAssert.AreEqual(new[] { "R2 is friendly. Nothing was fired.", "R2 is friendly. Nothing was fired.", "B1 is a wreck. Nothing was fired." }, said.Skip(2));
-            Press(LockFrame("B2", "hostile"));
-            CollectionAssert.AreEqual(new[] { "fire" }, sent);
-        }
-
         [Test]
         public void B117_NoLineOfAnOrderCountsAsAResult()
         {
@@ -771,31 +633,6 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests("0%"), guidance);
                 Assert.AreEqual(live, OverlayButton(hud.Overlays, "_spaceManeuverCutThrustBtn").interactable, guidance);
-            }
-        }
-
-        [Test]
-        public void B315_AnImmobilizedHullOffersNoHeadingOrFlankButton()
-        {
-            var arena = _root.AddComponent<OocArenaController>();
-            var hud = BuildHud(arena, null);
-            var sent = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
-            void Frame(bool immobile)
-            {
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("B1", "hostile")
-                    .Replace(@"""heat"": 0", @"""immobile"": " + (immobile ? "true" : "false") + @", ""heat"": 0")));
-                hud.Overlays.RefreshArenaHud();
-            }
-            foreach (string field in new[] { "_mobHdgNBtn", "_mobHdgEBtn", "_mobHdgSBtn", "_mobHdgWBtn", "_mobFlkLBtn", "_mobFlkRBtn", "_mobBreakBtn", "_mobAngleBtn", "_targetFaceBtn" })
-            {
-                Frame(immobile: false);
-                Assert.IsTrue(OverlayButton(hud.Overlays, field).interactable, field);
-                Frame(immobile: true);
-                Assert.IsFalse(OverlayButton(hud.Overlays, field).interactable, field);
-                sent.Clear();
-                OverlayButton(hud.Overlays, field).onClick.Invoke();
-                CollectionAssert.IsEmpty(sent, field);
             }
         }
 
@@ -1038,28 +875,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0f, scroll.content.anchoredPosition.y, 0.1f);
         }
 
-        [TestCase(KeyCode.Space, "fire")]
-        [TestCase(KeyCode.G, "fire all")]
-        public void B328_AFireKeyCountsTheReloadDownAndSaysHowLong(KeyCode key, string order)
-        {
-            var arena = _root.AddComponent<OocArenaController>();
-            var sent = new List<string>();
-            var said = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
-            arena.OnFireHeldBack += said.Add;
-            arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("B1", "hostile").Replace(@"""ready"": true", @"""ready"": false, ""ready_in_ms"": 200")));
-
-            arena.State.WeaponsReadAtMs -= 100;
-            Assert.IsFalse(arena.HandleArenaCombatHotkey(key));
-            CollectionAssert.IsEmpty(sent);
-            CollectionAssert.AreEqual(new[] { "Reloading: ready in 0.1 s. Nothing was fired." }, said);
-
-            arena.State.WeaponsReadAtMs -= 150;
-            Assert.IsTrue(arena.HandleArenaCombatHotkey(key));
-            CollectionAssert.AreEqual(new[] { order }, sent);
-            Assert.AreEqual(1, said.Count);
-        }
-
         [Test]
         public void B329_TheStudioKeyIsNamedAsItIs()
         {
@@ -1170,20 +985,14 @@ namespace TacSim.Tests
             Assert.AreEqual("skirmish", arena.State.Mode);
             Assert.IsFalse(_root.GetComponentsInChildren<Transform>(true).Any(t => t.name == "HoldCaptureZone"));
             Assert.IsFalse(arena.IsDynamicObjectiveRingVisible);
-            Assert.IsFalse(arena.TryGetActiveObjectiveWorldPos(out _, out _));
-            Assert.IsFalse(arena.TryGetActiveObjectiveBearingDeg(out _, out _, out _));
+            Assert.IsFalse(arena.State.HasDynamicObjective);
 
-            var sent = new List<string>();
-            arena.OnLiveCockpitVerbRequested += sent.Add;
             var spots = arena.TerrainGrid.KeySpots;
-            arena.ExecuteCockpitAction("order all advance");
             var last = spots[spots.Count - 1];
             arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace(@"""objective"": null",
                 $@"""objective"": {{ ""cell"": [{last.CellX}, {last.CellY}], ""letter"": ""{last.Letter}"", ""radius_cells"": 6 }}")));
-            arena.ExecuteCockpitAction("order all advance");
-            CollectionAssert.AreEqual(new[] { "order all advance " + spots[0].Letter, "order all advance " + last.Letter }, sent);
-            Assert.IsTrue(arena.TryGetActiveObjectiveWorldPos(out _, out string letter));
-            Assert.AreEqual(last.Letter, letter);
+            Assert.IsTrue(arena.State.HasDynamicObjective);
+            Assert.AreEqual(last.Letter, arena.State.ObjectiveLetter);
         }
 
         [Test]
@@ -1246,7 +1055,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B468_AReplayOfTheHoldMatchJustPlayedStartsWithANeutralZone()
+        public void B468_NeitherAFightNorItsReplaySaysWhoHoldsTheZone()
         {
             var hud = BuildHud(null, null);
             var arena = LiveArena();
@@ -1260,14 +1069,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(arena.IsDynamicObjectiveRingVisible);
                 Assert.AreEqual(owner, hud.Minimap.LastArenaMinimapHoldOwner);
             }
-            Color LabelColor() => _root.GetComponentsInChildren<TMPro.TextMeshPro>(true).Single(t => t.text.Contains("HOLD ZONE")).color;
-
             var blue = arena.State.Contacts.Single(c => c.Party == "B");
             arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace(@"""objective"": null",
                 $@"""objective"": {{ ""cell"": [{blue.CellX}, {blue.CellY}], ""letter"": ""B"", ""radius_cells"": 1 }}")));
             arena.SyncArenaTacticalVisuals();
-            ZoneIs("BLUE");
-            Color blueLabel = LabelColor();
+            ZoneIs("NEUTRAL");
 
             arena.ExitArena();
             arena.OnRequestArenaMapSubscribe += () => Assert.Fail("The ground of this match is there already");
@@ -1275,7 +1081,6 @@ namespace TacSim.Tests
                 .Replace(@"""fixture_yard""", @"""tacsim.arena.proving_ground""").Replace(@"""mode"": ""skirmish""", @"""mode"": ""hold""")));
             Assert.AreEqual(arena.State.MatchId, arena.ActiveReplayDoc.MatchId);
             ZoneIs("NEUTRAL");
-            Assert.AreNotEqual(blueLabel, LabelColor());
         }
     }
 }

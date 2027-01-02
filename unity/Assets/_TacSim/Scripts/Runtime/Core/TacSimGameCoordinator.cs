@@ -464,77 +464,7 @@ namespace TacSim.Core
                 if (Hud?.Ground?.ShowsFind(what) != true) Hud?.FloatingCallouts?.ShowMilestoneBanner(what, TacSim.UI.TacSimPalette.Text, 5f);
             };
 
-            ArenaStage.OnLiveCockpitVerbRequested += verb =>
-            {
-                if (string.IsNullOrWhiteSpace(verb) || MushProtocol.ContainsControlChars(verb))
-                    return;
-                if (Audio != null) Audio.PlayForCommandLine(verb);
-                if (_ws != null && _ws.IsConnected)
-                    _ws.SendLine(verb);
-            };
-            ArenaStage.OnFireHeldBack += line =>
-            {
-                Hud?.AppendLogLine(TacSimLogLine.AtTheControls(null, MushProtocol.EscapeUnityRichText(line)));
-                Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.78f, 0.32f, 1f), 2.4f);
-            };
-            ArenaStage.OnWeaponShotFired += isLaser =>
-            {
-                if (Audio != null)
-                {
-                    if (isLaser) Audio.PlayLaserPulse();
-                    else Audio.PlayRailgunCrack();
-                }
-                CameraRig?.TriggerCameraShake(isLaser ? 0.14f : 0.38f, isLaser ? 0.16f : 0.28f);
-                Hud?.FloatingCallouts?.ShowCallout(
-                    isLaser ? "LASER STRIKE" : "MAIN GUN SALVO",
-                    isLaser ? new Color(1f, 0.36f, 0.42f, 1f) : new Color(1f, 0.84f, 0.34f, 1f));
-            };
-            ArenaStage.OnPlayerArmorDamaged += (facetLabel, deltaPct, internalHit) =>
-            {
-                CameraRig?.TriggerCameraShake(internalHit ? 0.72f : 0.45f, internalHit ? 0.42f : 0.30f);
-                Hud?.TacticalBrackets?.TriggerDirectionalDamageArc(facetLabel, internalHit);
-                if (Audio != null)
-                {
-                    if (internalHit) Audio.PlayRedAlertKlaxon();
-                    else Audio.PlayArmorImpactThud();
-                }
-                string safeFacet = MushProtocol.EscapeUnityRichText(facetLabel ?? "HULL");
-                Hud?.FloatingCallouts?.ShowCallout(
-                    internalHit ? $"INTERNAL BREACH -{deltaPct}%!" : $"{safeFacet} ARMOR HIT -{deltaPct}%",
-                    internalHit ? new Color(1f, 0.20f, 0.18f, 1f) : new Color(1f, 0.62f, 0.22f, 1f),
-                    internalHit ? 2.4f : 1.7f);
-            };
-            ArenaStage.OnArenaNoticeReceived += HandleArenaCombatNotice;
-            ArenaStage.OnRequestArenaMapSubscribe += () =>
-            {
-                if (_ws != null && _ws.IsConnected)
-                    _ws.SendPanelSubscribe("arena.map");
-            };
-            ArenaStage.OnRequestReplayDocumentSubscribe += () =>
-            {
-                if (_ws != null && _ws.IsConnected)
-                    _ws.SendPanelSubscribe("arena.replay");
-            };
-            ArenaStage.OnReplayStateChanged += () =>
-            {
-                if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
-                {
-                    _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-                    BindCameraToArenaRig();
-                    Hud?.ReplayHud?.RefreshView();
-                }
-            };
-            ArenaStage.OnReplayClosed += HandleReplayOrObserverClosed;
-            ArenaStage.OnArenaCombatLog += ln => { if (Hud != null) Hud.AppendLogLine(TacSimLogLine.AtTheControls(null, ln)); };
-            ArenaStage.OnNoticesRead += notices => Hud?.CommsLog?.TakeSides(notices.Select(one => (one.Text, TacSimLogLine.SideOf(one.Kind))));
-            ArenaStage.OnNewDetachmentOrderReceived += ord =>
-            {
-                if (ord == null) return;
-                Audio?.PlayMarketChime();
-                Hud?.FloatingCallouts?.ShowCallout($"ORDER FROM {ord.From.ToUpperInvariant()}: {ord.Objective}", new Color(1.0f, 0.86f, 0.34f, 1f), 2.8f);
-            };
-            ArenaStage.OnToggleCameraViewRequested += ToggleGroundVehicleCameraMode;
-            ArenaStage.OnCycleOpticsZoomRequested += CycleArenaOpticsZoom;
+            BindArenaStage();
 
             Hud.OnCloseReplayRequested += CloseActiveReplayOrObserver;
             Hud.OnEscapePressedWithNoModal += () =>
@@ -618,15 +548,6 @@ namespace TacSim.Core
                     if (isRock) TryOrderSpaceRockApproach(safeId);
                     else GivePanelCommand($"+tac/lock {safeId}");
                 };
-                Hud.Minimap.OnArenaMinimapContactClicked += desig =>
-                {
-                    if (ArenaStage != null && MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
-                        ArenaStage.ExecuteCockpitAction($"lock {safeDesig}");
-                };
-                Hud.Minimap.OnArenaMinimapCellClicked += (cx, cy) =>
-                {
-                    ArenaStage?.ExecuteCockpitAction($"drive {cx},{cy}");
-                };
                 Hud.Minimap.OnReplayMinimapUnitClicked += rosterIdx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -643,11 +564,8 @@ namespace TacSim.Core
             {
                 Hud.Overlays.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.Overlays.OnJudgedCommandRequested += ExecutePlayerCommand;
-                Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.Overlays.OnSimReceiptCopied += _ => Hud?.FloatingCallouts?.ShowCallout("SIM RECEIPT COPIED TO CLIPBOARD", new Color(0.45f, 0.94f, 1f, 1f), 1.6f);
-                Hud.Overlays.OnToggleVehicleCameraViewRequested += ToggleGroundVehicleCameraMode;
-                Hud.Overlays.OnCycleArenaOpticsRequested += CycleArenaOpticsZoom;
                 Hud.Overlays.OnOpsDrawerToggled += _ => Hud?.SyncHelmBarMode();
             }
 
@@ -797,11 +715,6 @@ namespace TacSim.Core
                         GivePanelCommand($"+tac/lock {safeId}");
                     }
                 };
-                Hud.TacticalBrackets.OnArenaBracketClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"lock {safeDesig}");
-                };
                 Hud.TacticalBrackets.OnReplayBracketClicked += rosterIdx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -846,16 +759,6 @@ namespace TacSim.Core
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     GivePanelCommand($"+tac/hail {safeId}");
                 };
-                Hud.TacticalOverview.OnArenaContactLockClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"lock {safeDesig}");
-                };
-                Hud.TacticalOverview.OnArenaContactScanClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"scan {safeDesig}");
-                };
                 Hud.TacticalOverview.OnArenaSpectatorUnitSelected += rosterIdx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -895,7 +798,6 @@ namespace TacSim.Core
                 Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, _) => PickPresent(id, name);
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.OpsDirectory.OnCommandRequested += cmd => GivePanelCommand(cmd);
-                Hud.OpsDirectory.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.OpsDirectory.OnOpenNpcQuestDialogRequested += npcId => Hud?.QuestJournal?.OpenNpcQuestDialog(npcId);
             }
 
@@ -907,7 +809,6 @@ namespace TacSim.Core
                 Hud.CommandPalette.OnPlotStationRoomRequested += roomId => PlotStationWayfinderRoute(roomId, autoWalk: true);
                 Hud.CommandPalette.OnPlotShipCompartmentRequested += compId => PlotShipWayfinderRoute(compId, autoWalk: true);
                 Hud.CommandPalette.OnInspectSolarPortRequested += portSlug => Hud.SolarMap?.FocusPort(portSlug);
-                Hud.CommandPalette.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CommandPalette.OnReplayFollowUnitRequested += idx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -1005,7 +906,6 @@ namespace TacSim.Core
 
             if (Hud.SceneIntelModal != null)
             {
-                Hud.SceneIntelModal.BindArena(ArenaStage);
                 Hud.SceneIntelModal.BindFeeds(_ws);
                 Hud.SceneIntelModal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.SceneIntelModal.OnOrdersDeskRequested += () =>
@@ -1085,6 +985,7 @@ namespace TacSim.Core
                 Hud?.Panels.Sent(line);
                 Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.Ground?.Refusals.Sent(line);
+                Hud?.Fight?.HearSent(line);
                 Hud?.Cargo?.Refusals.Sent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.Money?.Sent(line);
@@ -1399,6 +1300,11 @@ namespace TacSim.Core
 
         private void HandleCycleTargetDirection(int direction)
         {
+            if (Hud != null && Hud.IsFighting)
+            {
+                Hud.Fight.PressKey(KeyCode.Tab, direction < 0);
+                return;
+            }
             int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
@@ -1421,15 +1327,8 @@ namespace TacSim.Core
                 BindCameraToArenaRig();
                 Hud?.ReplayHud?.RefreshView();
             }
-            else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
-            {
-                if (ArenaStage.State.IsWreck) return;
-                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out _, out _) &&
-                    MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
-                {
-                    HandleArenaCockpitVerb($"lock {safeDes}");
-                }
-            }
+            // A fight whose screen is hidden for a picture: nothing there could show who is next.
+            else if (ActiveStage == TacSimActiveStage.SimulatorArena) return;
             else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
             {
                 if (!TryCycleWalkStageTarget(dir))
@@ -1583,8 +1482,7 @@ namespace TacSim.Core
                     (Hud.SolarMap != null && Hud.SolarMap.IsOpen) ||
                     (Hud.DisplayOptions != null && Hud.DisplayOptions.IsOpen);
                 int opticsLevel = CameraRig != null ? CameraRig.ArenaOpticsZoomLevel : 0;
-                bool cupolaView = CameraRig != null && CameraRig.Mode == CameraRigMode.GroundVehicleCupola;
-                Hud.TacticalBrackets.SyncBrackets(stage, activeCam, hideBrackets, opticsLevel, cupolaView);
+                Hud.TacticalBrackets.SyncBrackets(stage, activeCam, hideBrackets, opticsLevel);
                 Hud.TacticalOverview?.SyncOverview(stage, hideBrackets || TacSimDisplayOptions.CurrentHudDensity == TacSimHudDensityPreset.Compact);
             }
 
@@ -1800,170 +1698,7 @@ namespace TacSim.Core
                         }
                         break;
                     }
-                    var st = ArenaStage?.State;
-                    if (st != null)
-                    {
-                        float avgArmor = st.IsWreck
-                            ? 0f
-                            : (st.ArmorFrontPct + st.ArmorLeftPct + st.ArmorRightPct + st.ArmorRearPct) * 0.25f;
-                        float heatFrac = (!st.IsWreck && st.HeatMax > 0) ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
-                        bool isRed = string.Equals(st.Party, "R", StringComparison.OrdinalIgnoreCase);
-                        string coverTag = (!st.IsWreck && !string.IsNullOrEmpty(ArenaStage.CurrentTerrainIntel.CoverLabel))
-                            ? $" | {ArenaStage.CurrentTerrainIntel.CoverLabel}"
-                            : string.Empty;
-                        string clockTag = st.ClockText.Length > 0 ? $"{st.ClockText} | " : string.Empty;
-                        bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
-                        bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-                        bool arenaPowerNotOnline = arenaPowerOff || arenaPowerStarting;
-                        string ecmTag = (!st.IsWreck && !arenaPowerNotOnline && st.HasEcm) ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
-                        string jamTag = (!st.IsWreck && st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
-                        bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
-                        bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
-                        string holdTag = (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
-                        string killsTag = st.ScoreKills > 0 ? $" | {st.ScoreKills}K" : string.Empty;
-                        string wreckTitleTag = st.IsWreck
-                            ? " [WRECK]"
-                            : (arenaPowerOff
-                                ? " [COLD]"
-                                : (arenaPowerStarting
-                                    ? " [BOOT]"
-                                    : (st.Immobile
-                                        ? " [IMMOB]"
-                                        : (arenaUnarmed
-                                            ? " [UNARM]"
-                                            : (arenaAllDry ? " [DRY]" : string.Empty)))));
-                        Hud.UnitFrames.UpdatePlayerFrame(
-                            isRed ? "RED" : "BLUE",
-                            isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
-                            $"{st.Callsign} [{st.Mode.ToUpperInvariant()}]{wreckTitleTag}",
-                            st.IsWreck ? "0 kph | SYSTEMS OFFLINE" : $"{st.SpeedKph:0} kph | HDG {st.HeadingDeg:000}°{coverTag}",
-                            avgArmor / 100f,
-                            st.IsWreck ? "ARMOR 0% [WRECK]" : $"ARMOR {Mathf.RoundToInt(avgArmor)}% (F{st.ArmorFrontPct})",
-                            avgArmor > 45f ? new Color(0.22f, 0.76f, 0.44f, 0.95f) : new Color(0.90f, 0.30f, 0.22f, 0.95f),
-                            heatFrac,
-                            st.IsWreck ? "HULL DESTROYED" : (st.Overheated ? "OVERHEATED!" : $"HEAT {Mathf.RoundToInt(heatFrac * 100f)}%"),
-                            (st.IsWreck || st.Overheated) ? new Color(0.96f, 0.22f, 0.18f, 0.95f) : new Color(0.92f, 0.56f, 0.16f, 0.95f),
-                            $"{clockTag}R{st.RedAliveCount}vB{st.BlueAliveCount}{ecmTag}{jamTag}{holdTag}{killsTag}");
-
-                        if (!string.IsNullOrEmpty(st.LockedDesignator))
-                        {
-                            string des = st.LockedDesignator;
-                            bool validScanDes = MushProtocol.TryValidateSafeCommandToken(des, out string safeDes);
-                            string aspectInfo = string.Empty;
-                            string healthBadge = string.Empty;
-                            string bandMoveInfo = string.Empty;
-                            string staleInfo = string.Empty;
-                            bool targetWrecked = false;
-                            bool targetFriendly = false;
-                            bool targetNeutral = false;
-                            if (ArenaStage.TryGetLockedContact(out var lockedCt) && lockedCt != null)
-                            {
-                                targetWrecked = lockedCt.IsWreck;
-                                targetFriendly = !targetWrecked && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
-                                targetNeutral = !targetWrecked && !targetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
-                                string asp = !string.IsNullOrEmpty(lockedCt.Aspect) ? lockedCt.Aspect.ToUpperInvariant() : "FRONT";
-                                aspectInfo = $" · {asp}";
-                                string hw = (lockedCt.HealthWord ?? string.Empty).Trim().ToLowerInvariant();
-                                if (lockedCt.IsWreck) healthBadge = " [WRECK]";
-                                else if (targetFriendly) healthBadge = " [ALLY]";
-                                else if (targetNeutral) healthBadge = " [NEUT]";
-                                else if (hw == "crippled" || hw == "critical") healthBadge = " [CRIT]";
-                                else if (hw == "scarred" || hw == "damaged") healthBadge = " [SCAR]";
-                                else if (!string.IsNullOrEmpty(lockedCt.ConditionBands))
-                                {
-                                    string lowBands = lockedCt.ConditionBands.ToLowerInvariant();
-                                    if (lowBands.IndexOf('r') >= 0 || lowBands.IndexOf('d') >= 0) healthBadge = " [CRIT]";
-                                    else if (lowBands.IndexOf('y') >= 0) healthBadge = " [SCAR]";
-                                }
-                                if (!string.IsNullOrEmpty(lockedCt.Band))
-                                    bandMoveInfo += $" · {lockedCt.Band.ToUpperInvariant()}";
-                                if (lockedCt.Moving)
-                                    bandMoveInfo += " · MOV";
-                                if (!lockedCt.IsWreck && !targetFriendly && !targetNeutral && lockedCt.AgeMs >= 10000)
-                                    staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
-                            }
-                            bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool canShowFireActions = canActOnTarget && !targetFriendly && !arenaUnarmed;
-                            int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
-                            int readyArenaWeapons = 0;
-                            int bestLoadedHitPct = -1;
-                            bool allArenaWeaponsDry = totalArenaWeapons > 0;
-                            if (st.Weapons != null)
-                            {
-                                for (int wi = 0; wi < st.Weapons.Count; wi++)
-                                {
-                                    var wp = st.Weapons[wi];
-                                    if (wp == null) continue;
-                                    bool wpDry = wp.RoundsMax > 0 && wp.Rounds <= 0;
-                                    if (!wpDry)
-                                    {
-                                        allArenaWeaponsDry = false;
-                                        if (wp.HitPercent > bestLoadedHitPct) bestLoadedHitPct = wp.HitPercent;
-                                        if (wp.Ready) readyArenaWeapons++;
-                                    }
-                                }
-                            }
-                            int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
-                            string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : (targetNeutral ? "NEUT" : "LOCK"));
-                            Color targetCrestCol = targetWrecked
-                                ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
-                                : (targetFriendly
-                                    ? new Color(0.18f, 0.50f, 0.74f, 0.96f)
-                                    : (targetNeutral
-                                        ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
-                                        : new Color(0.76f, 0.20f, 0.18f, 0.96f)));
-                            float targetBarFill = (st.IsWreck || targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || arenaUnarmed || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
-                            string targetBarTxt = st.IsWreck
-                                ? "HULL WRECKED"
-                                : (targetWrecked
-                                    ? "TARGET WRECKED"
-                                    : (targetFriendly
-                                        ? "FRIENDLY CONTACT"
-                                        : (targetNeutral
-                                            ? "NEUTRAL CONTACT"
-                                            : (arenaPowerOff
-                                                ? "REACTOR COLD"
-                                                : (arenaPowerStarting
-                                                    ? "REACTOR STARTING"
-                                                    : (arenaUnarmed
-                                                        ? "UNARMED HULL"
-                                                        : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%")))))));
-                            Color targetBarCol = (st.IsWreck || targetWrecked)
-                                ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
-                                : (targetFriendly
-                                    ? new Color(0.28f, 0.72f, 0.96f, 0.95f)
-                                    : (targetNeutral
-                                        ? new Color(0.56f, 0.72f, 0.84f, 0.95f)
-                                        : (arenaPowerNotOnline
-                                            ? new Color(0.86f, 0.58f, 0.16f, 0.95f)
-                                            : (arenaUnarmed
-                                                ? new Color(0.42f, 0.56f, 0.68f, 0.95f)
-                                                : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f))))));
-                            Hud.UnitFrames.SetTarget(
-                                targetCrest,
-                                targetCrestCol,
-                                $"CONTACT {des}{healthBadge}",
-                                $"{st.LockRangeM:0}m{aspectInfo}{bandMoveInfo}{staleInfo}",
-                                targetBarFill,
-                                targetBarTxt,
-                                targetBarCol,
-                                canShowFireActions ? "FIRE" : null,
-                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire"); }) : null,
-                                canActOnTarget ? "SCAN" : null,
-                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
-                                canShowFireActions ? "VOLLEY" : null,
-                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire all"); }) : null,
-                                action1Interactable: canFireTarget,
-                                action2Interactable: true,
-                                action3Interactable: canFireTarget);
-                        }
-                        else
-                        {
-                            Hud.UnitFrames.ClearTarget();
-                        }
-                    }
+                    Hud.UnitFrames.ClearTarget();
                     break;
                 }
             }
@@ -3838,6 +3573,7 @@ namespace TacSim.Core
         private void ApplySimulatorTradeRoster(JsonNode simNode)
         {
             if (simNode == null || !simNode.IsObject || ArenaStage == null) return;
+            Hud?.Fight?.HearSimulator(simNode);
             bool isShipBay = simNode.Bool("is_ship_sim", false);
             ArenaStage.IsShipSimBay = isShipBay;
             // The center does not say its mode and its own unit, so those of a ship do not stay on its console.
@@ -4198,6 +3934,7 @@ namespace TacSim.Core
                 Hud.Panels.Hear(line);
                 Hud.Exchange?.Refusals.Hear(line);
                 Hud.Ground?.Refusals.Hear(line);
+                Hud.Fight?.HearLine(line);
                 Hud.Cargo?.Hear(line);
                 Hud.SocialModal?.Hear(line);
             }
@@ -4458,12 +4195,7 @@ namespace TacSim.Core
                     TakeSiteMap(data);
                     break;
                 case "arena.map":
-                    if (ArenaStage != null)
-                    {
-                        ArenaStage.ApplyLiveArenaMap(data);
-                        if (ArenaStage.IsStageVisible)
-                            BindCameraToArenaRig();
-                    }
+                    TakeArenaMap(data);
                     break;
                 case "arena.replay":
                     if (ArenaStage != null)
@@ -4494,32 +4226,7 @@ namespace TacSim.Core
                     }
                     break;
                 case "arena.cockpit":
-                    if (ArenaStage != null)
-                    {
-                        bool wasActive = ArenaStage.IsArenaActive;
-                        ArenaStage.ApplyLiveCockpitFrame(data);
-                        if (ArenaStage.IsArenaActive)
-                        {
-                            Hud?.Overlays?.ShowArenaLobbyModal(false);
-                            _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-                            BindCameraToArenaRig();
-                            string arenaTitle = (_isAboardShip || ArenaStage.IsShipSimBay)
-                                ? $"ONBOARD SIMULATOR — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]"
-                                : $"OOC SIMULATOR ARENA — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]";
-                            string arenaSub = (_isAboardShip || ArenaStage.IsShipSimBay)
-                                ? $"ENGINEERING SIM BAY · WASD: Drive | LMB: Lock | SPACE: Fire | EXIT: Step Out"
-                                : $"LIVE MATCH #{ArenaStage.State.MatchId} | WASD: Drive | LMB: Lock | SPACE: Fire";
-                            Hud.UpdateTopBar(arenaTitle, arenaSub);
-                        }
-                        else if (wasActive)
-                        {
-                            _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-                            CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
-                            if (Player != null) CameraRig.SnapBehindTarget(Player.transform.eulerAngles.y);
-                            Audio?.SetSoundscape(_isAboardShip ? AmbientSoundscape.ShipInterior : AmbientSoundscape.StationRing);
-                            if (_isAboardShip) RequestPortTradeRefresh();
-                        }
-                    }
+                    TakeArenaCockpit(data);
                     break;
                 default:
                     if (!string.IsNullOrEmpty(feed))
@@ -4603,23 +4310,13 @@ namespace TacSim.Core
             string trimmed = command.Trim();
             string low = trimmed.ToLowerInvariant();
 
-            bool inActiveArena = ArenaStage != null && ArenaStage.IsArenaActive &&
-                                 !trimmed.StartsWith("+", StringComparison.Ordinal);
-            if (inActiveArena && ArenaStage.State != null && ArenaStage.State.IsWreck)
+            if (IsFightHidden) return false;
+            // The screen of a fight shows what an act does and why one cannot go, so nothing is called out over the view.
+            if (ArenaStage != null && ArenaStage.IsArenaActive && !trimmed.StartsWith("+", StringComparison.Ordinal))
             {
-                bool allowOnWreck =
-                    low == "exit" ||
-                    low == "status" ||
-                    low == "look" ||
-                    low == "mind card" ||
-                    low == "sim" ||
-                    low.StartsWith("sim ", StringComparison.Ordinal) ||
-                    low.StartsWith("say ", StringComparison.Ordinal);
-                if (!allowOnWreck)
-                {
-                    Hud?.FloatingCallouts?.ShowCallout("RIG WRECKED — MACRO BLOCKED", new Color(1f, 0.42f, 0.34f, 1f), 1.6f);
-                    return false;
-                }
+                Audio?.PlayUiClick();
+                HandleArenaCockpitVerb(trimmed);
+                return true;
             }
 
             if (SpaceStage != null && SpaceStage.IsHullWrecked &&
@@ -4657,118 +4354,10 @@ namespace TacSim.Core
             if (Audio != null) Audio.PlayUiClick();
             string safeLabel = string.IsNullOrWhiteSpace(label) ? trimmed : label.Trim();
             Hud?.FloatingCallouts?.ShowCallout($"MACRO: {safeLabel.ToUpperInvariant()}", new Color(0.45f, 0.92f, 1f, 1f), 1.5f);
-            if (inActiveArena)
-                HandleArenaCockpitVerb(trimmed);
-            else
-            {
-                _sendsMacro = true;
-                try { ExecutePlayerCommand(trimmed); }
-                finally { _sendsMacro = false; }
-            }
+            _sendsMacro = true;
+            try { ExecutePlayerCommand(trimmed); }
+            finally { _sendsMacro = false; }
             return true;
-        }
-
-        private void HandleArenaCockpitVerb(string verb)
-        {
-            if (ArenaStage == null) return;
-            ArenaStage.ExecuteCockpitAction(verb);
-            if (string.Equals(verb?.Trim(), "exit", StringComparison.OrdinalIgnoreCase) && ArenaStage.IsArenaActive)
-                ArenaStage.ExitArena();
-
-            if (!ArenaStage.IsArenaActive)
-            {
-                _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
-                CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
-                if (Player != null) CameraRig.SnapBehindTarget(Player.transform.eulerAngles.y);
-                Audio?.SetSoundscape(AmbientSoundscape.StationRing);
-                Hud.UpdateTopBar("OOC SIMULATOR POD BAY", ClockAndHull);
-            }
-        }
-
-        private void HandleArenaCombatNotice(ArenaCombatNotice notice)
-        {
-            if (notice == null || string.IsNullOrEmpty(notice.Kind)) return;
-            string safeDesig = MushProtocol.EscapeUnityRichText(notice.Designator ?? string.Empty);
-            string safeSec = MushProtocol.EscapeUnityRichText((notice.Section ?? string.Empty).Replace("_", " ").ToUpperInvariant());
-            switch (notice.Kind)
-            {
-                case "kill":
-                    Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Kill);
-                    CameraRig?.TriggerCameraShake(0.32f, 0.28f);
-                    Audio?.PlayKillConfirmChord();
-                    Hud?.FloatingCallouts?.ShowMilestoneBanner(
-                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.ScoreKills ?? 1, safeDesig),
-                        new Color(1.0f, 0.30f, 0.20f, 0.96f),
-                        3.0f);
-                    break;
-                case "target_section_lost":
-                    Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.SectionCrit);
-                    Audio?.PlayHitConfirmTick(isCrit: true);
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        $"{safeDesig} {safeSec} DESTROYED!",
-                        new Color(1.0f, 0.74f, 0.18f, 1f), 2.2f);
-                    break;
-                case "locked":
-                    Audio?.PlayTargetLockTone();
-                    if (!string.IsNullOrEmpty(safeDesig))
-                        Hud?.FloatingCallouts?.ShowCallout($"LOCK ACQUIRED: {safeDesig}", new Color(1.0f, 0.88f, 0.36f, 1f), 1.3f);
-                    break;
-                case "hit":
-                    Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Hit);
-                    Audio?.PlayHitConfirmTick(isCrit: false);
-                    break;
-                case "miss":
-                    Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Miss);
-                    break;
-                case "struck":
-                case "struck_spent":
-                    Audio?.PlayArmorImpactThud();
-                    CameraRig?.TriggerCameraShake(0.24f, 0.18f);
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc(string.IsNullOrEmpty(safeSec) ? "FRONT" : safeSec, internalBreach: false);
-                    break;
-                case "emcon_on":
-                    Audio?.PlayRadarScanPing();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        notice.DetailRadiusM > 1f ? $"ECM POD ACTIVE ({notice.DetailRadiusM:0}m)" : "ECM POD ACTIVE",
-                        new Color(0.80f, 0.54f, 1.0f, 1f), 1.8f);
-                    break;
-                case "emcon_off":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout("EMCON SILENT", new Color(0.54f, 0.82f, 0.96f, 1f), 1.6f);
-                    break;
-                case "section_lost":
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc("INTERNALS", internalBreach: true);
-                    CameraRig?.TriggerCameraShake(0.65f, 0.38f);
-                    Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        $"SECTION LOST: {(string.IsNullOrEmpty(safeSec) ? "HULL" : safeSec)}!",
-                        new Color(1.0f, 0.20f, 0.18f, 1f), 2.6f);
-                    break;
-                case "destroyed":
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc("INTERNALS", internalBreach: true);
-                    CameraRig?.TriggerCameraShake(0.90f, 0.55f);
-                    Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("VEHICLE DESTROYED!", new Color(1.0f, 0.18f, 0.16f, 1f), 3.2f);
-                    break;
-                case "disabled":
-                    Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("MOBILITY DISABLED!", new Color(1.0f, 0.52f, 0.18f, 1f), 2.4f);
-                    break;
-                case "refused":
-                case "blocked":
-                    string reason = !string.IsNullOrEmpty(notice.Refusal) ? notice.Refusal : notice.Cause;
-                    if (!string.IsNullOrEmpty(reason))
-                        Hud?.FloatingCallouts?.ShowCallout($"ORDER {notice.Kind.ToUpperInvariant()}: {reason.ToUpperInvariant()}", new Color(1.0f, 0.62f, 0.22f, 1f), 1.8f);
-                    break;
-                case "receiver_degraded":
-                    Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("ECM JAMMING DETECTED!", new Color(1.0f, 0.72f, 0.22f, 1f), 2.2f);
-                    break;
-                case "drive_arrived":
-                    Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout("WAYPOINT ARRIVED", new Color(0.32f, 0.96f, 1.0f, 1f), 1.6f);
-                    break;
-            }
         }
 
         private void CloseActiveReplayOrObserver()
@@ -4795,60 +4384,6 @@ namespace TacSim.Core
                 Hud?.UpdateTopBar(_lastRoomView.Name.ToUpperInvariant(), ClockAndHull);
             else
                 Hud?.UpdateTopBar("OOC SIMULATOR CENTRE", ClockAndHull);
-        }
-
-        private void BindCameraToArenaRig()
-        {
-            if (ArenaStage == null) return;
-            Transform target = ArenaStage.IsArenaActive ? ArenaStage.PlayerVehicleTransform : ArenaStage.SpectatorFocusTransform;
-            Transform cupola = ArenaStage.IsArenaActive ? ArenaStage.PlayerCupolaAnchor : ArenaStage.SpectatorFocusCupolaAnchor;
-            if (target == null) return;
-            CameraRig.GroundVehicleTarget = target;
-            CameraRig.GroundCupolaAnchor = cupola;
-            if (CameraRig.Mode != CameraRigMode.GroundVehicleChase &&
-                CameraRig.Mode != CameraRigMode.GroundVehicleCupola &&
-                CameraRig.Mode != CameraRigMode.GroundVehicleOverhead)
-                CameraRig.SetMode(CameraRigMode.GroundVehicleChase);
-        }
-
-        public void ToggleGroundVehicleCameraMode()
-        {
-            if (CameraRig == null) return;
-            if (CameraRig.Mode == CameraRigMode.GroundVehicleChase)
-            {
-                CameraRig.SetMode(CameraRigMode.GroundVehicleCupola);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: COMMANDER CUPOLA", new Color(0.56f, 0.92f, 1f, 1f), 1.3f);
-            }
-            else if (CameraRig.Mode == CameraRigMode.GroundVehicleCupola)
-            {
-                CameraRig.SetMode(CameraRigMode.GroundVehicleOverhead);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: TACTICAL OVERHEAD", new Color(0.65f, 0.95f, 0.72f, 1f), 1.3f);
-            }
-            else
-            {
-                CameraRig.SetMode(CameraRigMode.GroundVehicleChase);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: CHASE VIEW", new Color(0.75f, 0.90f, 1f, 1f), 1.3f);
-            }
-            Hud?.Overlays?.UpdateArenaOpticsButton(CameraRig.ArenaOpticsZoomLevel);
-            Hud?.ReplayHud?.UpdateOpticsButton(CameraRig.ArenaOpticsZoomLevel);
-        }
-
-        public void CycleArenaOpticsZoom()
-        {
-            if (CameraRig == null) return;
-            bool inArenaOrReplay = ActiveStage == TacSimActiveStage.SimulatorArena ||
-                                   (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive);
-            if (!inArenaOrReplay) return;
-
-            int level = CameraRig.CycleArenaOpticsZoom();
-            Audio?.PlayUiClick();
-            Hud?.Overlays?.UpdateArenaOpticsButton(level);
-            Hud?.ReplayHud?.UpdateOpticsButton(level);
-            string label = level == 2
-                ? "OPTICS: 4.0x SNIPER ZOOM"
-                : (level == 1 ? "OPTICS: 2.5x GUNNER ZOOM" : "OPTICS: 1.0x WIDE VIEW");
-            Color col = level > 0 ? new Color(0.36f, 0.96f, 1f, 1f) : new Color(0.75f, 0.90f, 1f, 1f);
-            Hud?.FloatingCallouts?.ShowCallout(label, col, 1.2f);
         }
 
         private void HandlePlayerFootstepStrike(bool isSprinting, bool isStairStep)

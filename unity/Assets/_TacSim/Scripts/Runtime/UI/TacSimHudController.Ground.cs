@@ -30,7 +30,7 @@ namespace TacSim.UI
         /// <summary>The ground has come or gone: every other part that would say the same steps back or comes back.</summary>
         internal void ShowGround()
         {
-            QuestJournal?.StandOnGround(IsOnGround);
+            QuestJournal?.StandOnGround(HasMachine);
             StepOldPartsBack();
             StandPlace();
         }

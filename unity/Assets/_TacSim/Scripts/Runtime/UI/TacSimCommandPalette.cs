@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TacSim.Arena;
 using TacSim.Core;
 using TacSim.Net;
@@ -45,7 +46,6 @@ namespace TacSim.UI
         public event Action<string> OnPlotShipCompartmentRequested;
         public event Action<string> OnInspectSolarPortRequested;
         public event Action<string> OnUiActionRequested;
-        public event Action<string> OnArenaActionRequested;
         public event Action<int> OnReplayFollowUnitRequested;
 
         private const int MaxVisibleRows = 10;
@@ -94,6 +94,7 @@ namespace TacSim.UI
         private StationWorldController _station;
         private ShipInteriorController _ship;
         private OocArenaController _arena;
+        private TacSimFight _fight;
         private SpaceFlightController _space;
         private TacSimQuestJournal _quests;
         private TacSimTradeAndShipState _trade;
@@ -466,9 +467,68 @@ namespace TacSim.UI
             SetQuery(_searchInput != null ? _searchInput.text : string.Empty);
         }
 
-        private void FireInArena(string order)
+        internal void BindFight(TacSimFight fight) => _fight = fight;
+
+        /// <summary>
+        /// The acts of a fight that can go now, as its screen forms them: the same line, the same question, and no other figure. They stand in the order of the
+        /// screen, and none is marked. In the clean view there are none, since nothing there could ask for a second press.
+        /// </summary>
+        private void AddFight()
         {
-            if (_arena != null && _arena.MayFireAtLock()) OnArenaActionRequested?.Invoke(order);
+            var fight = _fight;
+            void Add(string kind, string title, Func<TacSimAct> act, string words = null, string does = null)
+            {
+                var now = act();
+                if (!fight.Acts.CanGo(now)) return;
+                string cap = string.IsNullOrEmpty(now.Cap) ? string.Empty : $" [{now.Cap}]";
+                _allEntries.Add(new PaletteEntry(kind, title + cap, does ?? (now.Names != null ? "Asks once more" : now.Command?.Replace("\n", ", then ")) ?? string.Empty, () => fight.Took(act), words));
+            }
+            const string Fights = "FIGHT", Drives = "DRIVE", Locks = "LOCK", Rules = "RULES AND MIND", Orders = "ORDER";
+            Add(Fights, "Startup", () => fight.Startup, "power up reactor cold online");
+            Add(Fights, "Fire the main gun", () => fight.Fire, "shoot cannon");
+            Add(Fights, "Volley", () => fight.Volley, "fire all guns salvo");
+            for (int i = 1; i <= fight.State.Guns.Count; i++)
+            {
+                int gun = i;
+                Add(Fights, $"Fire: {fight.Shoot(gun).Label}", () => fight.Shoot(gun), "shoot gun");
+            }
+            Add(Fights, "Scan the target", () => fight.Scan, "read inspect damage");
+            Add(Fights, fight.Gate.Label, () => fight.Gate, "fire gate rules hold free");
+            Add(Fights, fight.Jammer.Label, () => fight.Jammer, "emcon ecm radar");
+            Add(Locks, "Next target", () => fight.Next, "cycle");
+            foreach (var one in fight.Contacts)
+            {
+                string name = one.Name, machine = TacSimFightWords.Machine(one.UnitType);
+                Add(Locks, $"Lock {string.Join(" · ", new[] { name, machine, TacSimContacts.WordOf(one.Side), TacSimFightParts.DistanceTo(fight.Frame, one) }.Where(words => words != null))}", () => fight.Lock(name), "target contact");
+            }
+            Add(Drives, "Stop", () => fight.Stop, "halt brake all stop");
+            foreach (var place in fight.Ground?.Places ?? Array.Empty<TacSimFightMapData.Place>())
+                Add(Drives, $"Drive to {place.Name} ({place.Letter})", () => fight.DriveTo(place.Letter), "waypoint move place spot");
+            foreach (TacSimFightMove move in Enum.GetValues(typeof(TacSimFightMove))) Add(Drives, fight.Move(move).Label, () => fight.Move(move), "turn steer");
+
+            Add(Rules, "Rules and mind", () => new TacSimAct { Id = "fight:drawer", Label = "Rules and mind", Local = () => fight.DrawerIsOpen = true }, "drawer doctrine", "Opens beside the fight");
+            Add(Rules, fight.RuleLock.Label, () => fight.RuleLock, "auto lock nearest");
+            Add(Rules, fight.RuleFire.Label, () => fight.RuleFire, "auto fire");
+            Add(Rules, "Remove all rules", () => fight.RulesClear, "clear");
+            foreach (string profile in fight.Frame.Mind?.Profiles ?? Array.Empty<string>()) Add(Rules, $"Profile: {profile}", () => fight.Profile(profile), "mind doctrine");
+            foreach (string posture in TacSimRulesDrawer.Postures) Add(Rules, $"Posture: {posture}", () => fight.Posture(posture), "mind");
+
+            Add(Orders, "Wilco", () => fight.Wilco, "answer acknowledge confirm", TacSimFightWords.OrderOf(fight.Detachment?.MyOrder?.Objective, fight.Ground).Words);
+            Add(Orders, "Negative", () => fight.Negative, "answer decline refuse", TacSimFightWords.OrderOf(fight.Detachment?.MyOrder?.Objective, fight.Ground).Words);
+            if (fight.WhyNoOrders == null)
+            {
+                string to = TacSimSquadWords.ToNow(fight);
+                // The line to a detachment has numbers that say nothing to a player.
+                string does = fight.Detachment != null ? "An order to your detachment" : null;
+                foreach (string what in new[] { "engage", "hold", "screen", "withdraw", "release" }) Add(Orders, $"{fight.Order(what).Label}, {to}", () => fight.Order(what), "squad detachment", does);
+                foreach (var place in TacSimSquadWords.Places(fight)) Add(Orders, $"Advance to {place.Words}, {to}", () => fight.Order("advance", place.Id), "squad detachment", does);
+                foreach (var unit in TacSimSquadWords.Support(fight)) Add(Orders, $"Support {unit.Words}, {to}", () => fight.Order("support", unit.Id), "squad detachment escort", does);
+            }
+            Add(Fights, "Camera", () => fight.Camera, "view chase cupola overhead");
+            Add(Fights, "Optics", () => fight.Optics, "zoom sight gunner");
+            Add(Fights, "Concede", () => fight.Concede, "give up surrender");
+            Add(Fights, "Abort the match", () => fight.Abort, "end");
+            Add(Fights, "Exit", () => fight.Exit, "leave pod disembark");
         }
 
         public void RebuildCatalog()
@@ -479,220 +539,9 @@ namespace TacSim.UI
             // 0. Context-First Live OOC Simulator Arena & 3D Replay Theater Actions
             if (_activeStage == TacSimActiveStage.SimulatorArena && _arena != null)
             {
-                if (_arena.IsArenaActive && _arena.State != null)
+                if (_arena.IsArenaActive)
                 {
-                    var st = _arena.State;
-                    bool arenaWrecked = st.IsWreck;
-                    bool arenaImmobile = st.Immobile;
-                    bool allWeaponsDry = st.Weapons != null && st.Weapons.Count > 0;
-                    if (allWeaponsDry)
-                    {
-                        for (int wi = 0; wi < st.Weapons.Count; wi++)
-                        {
-                            var wp = st.Weapons[wi];
-                            if (wp != null && (wp.RoundsMax <= 0 || wp.Rounds > 0))
-                            {
-                                allWeaponsDry = false;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!arenaWrecked)
-                    {
-                        bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
-                        bool powerNotOnline = _arena.IsPowerNotOnline;
-                        bool arenaUnarmed = _arena.IsUnarmedHull;
-                        bool arenaWeaponsUnavailable = powerNotOnline || allWeaponsDry || arenaUnarmed;
-                        bool hasLockedArenaCt = _arena.TryGetLockedContact(out var lockedArenaCt) && lockedArenaCt != null;
-                        bool lockedNonFireable = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                            (!hasLockedArenaCt ||
-                             lockedArenaCt.IsWreck ||
-                             TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) ||
-                             TacSimGroundCombatTactics.IsNeutralContact(lockedArenaCt));
-                        string squadPrefix = (st.Detachment != null && !string.IsNullOrEmpty(st.Detachment.AllOrderPrefill))
-                            ? st.Detachment.AllOrderPrefill
-                            : "order all ";
-
-                        if (powerCold)
-                        {
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA POWER",
-                                "Power Up Reactor [Z]",
-                                "startup",
-                                () => OnArenaActionRequested?.Invoke("startup"),
-                                "reactor cold startup power online"));
-                        }
-
-                        for (int i = 0; i < st.Contacts.Count; i++)
-                        {
-                            var ct = st.Contacts[i];
-                            if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)) continue;
-                            if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
-                            string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
-                            string lockLabel = arenaWeaponsUnavailable
-                                ? $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m]"
-                                : $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]";
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA LOCK",
-                                lockLabel,
-                                $"lock {safeDesig}",
-                                () => OnArenaActionRequested?.Invoke($"lock {safeDesig}"),
-                                $"contact target enemy {safeDesig} {cls}"));
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA SCAN",
-                                $"Scan {safeDesig} [{cls}]",
-                                $"scan {safeDesig}",
-                                () => OnArenaActionRequested?.Invoke($"scan {safeDesig}"),
-                                $"inspect hull damage {safeDesig} {cls}"));
-                        }
-
-                        if (_arena.TerrainGrid?.KeySpots != null)
-                        {
-                            for (int i = 0; i < _arena.TerrainGrid.KeySpots.Count; i++)
-                            {
-                                var sp = _arena.TerrainGrid.KeySpots[i];
-                                if (!MushProtocol.TryValidateSafeCommandToken(sp.Letter, out string safeLtr, maxLen: 16)) continue;
-                                string sName = string.IsNullOrEmpty(sp.Name) ? safeLtr : sp.Name;
-                                if (!arenaImmobile && !powerNotOnline)
-                                {
-                                    _allEntries.Add(new PaletteEntry(
-                                        "ARENA DRIVE",
-                                        $"Drive to [{safeLtr}] {sName}",
-                                        $"drive {safeLtr}",
-                                        () => OnArenaActionRequested?.Invoke($"drive {safeLtr}"),
-                                        $"waypoint autopilot move spot {safeLtr} {sName}"));
-                                }
-                                string advCmd = $"{squadPrefix}advance {safeLtr}";
-                                _allEntries.Add(new PaletteEntry(
-                                    "ARENA SQUAD",
-                                    $"Squad Advance to [{safeLtr}] {sName}",
-                                    advCmd,
-                                    () => OnArenaActionRequested?.Invoke(advCmd),
-                                    $"squad order advance keyspot {safeLtr} {sName}"));
-                            }
-                        }
-
-                        bool mindIsRom = st.Mind != null &&
-                            (st.Mind.IsOff || string.Equals(st.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
-                        bool mindSwitchCooling = st.IsMindSwitchCoolingDown;
-                        if (st.Mind != null && !mindIsRom && !mindSwitchCooling && st.Mind.Profiles != null)
-                        {
-                            for (int i = 0; i < st.Mind.Profiles.Count; i++)
-                            {
-                                if (i == st.Mind.ActiveIndex) continue;
-                                string rawProf = st.Mind.Profiles[i];
-                                if (!MushProtocol.TryValidateSafeCommandToken(rawProf, out string safeProf, maxLen: 32)) continue;
-                                _allEntries.Add(new PaletteEntry(
-                                    "ARENA MIND",
-                                    $"Switch Mind Profile: {safeProf}",
-                                    $"MIND PROFILE {safeProf}",
-                                    () => OnArenaActionRequested?.Invoke($"MIND PROFILE {safeProf}"),
-                                    $"mind profile preset doctrine {safeProf}"));
-                            }
-                        }
-
-                        string[] postures = { "return", "guard", "hold" };
-                        for (int p = 0; p < postures.Length; p++)
-                        {
-                            string pw = postures[p];
-                            if (string.Equals(st.Posture, pw, StringComparison.OrdinalIgnoreCase)) continue;
-                            string pwUp = pw.ToUpperInvariant();
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA POSTURE",
-                                $"Set Hull Posture: {pwUp}",
-                                $"MIND POSTURE {pw}",
-                                () => OnArenaActionRequested?.Invoke($"MIND POSTURE {pw}"),
-                                $"posture mind roe {pw}"));
-                        }
-
-                        string engCmd = $"{squadPrefix}engage";
-                        string holdCmd = $"{squadPrefix}hold";
-                        string withdrawCmd = $"{squadPrefix}withdraw";
-                        string releaseCmd = $"{squadPrefix}release";
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Engage All", engCmd, () => OnArenaActionRequested?.Invoke(engCmd), "squad attack engage all"));
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Hold Position", holdCmd, () => OnArenaActionRequested?.Invoke(holdCmd), "squad defend hold position"));
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Withdraw", withdrawCmd, () => OnArenaActionRequested?.Invoke(withdrawCmd), "squad retreat withdraw fall back"));
-                        string rawSupportTarget = (hasLockedArenaCt && !lockedArenaCt.IsWreck &&
-                                                   TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) &&
-                                                   !string.IsNullOrEmpty(lockedArenaCt.Designator))
-                            ? lockedArenaCt.Designator
-                            : st.Callsign;
-                        if (MushProtocol.TryValidateSafeCommandToken(rawSupportTarget, out string safeSupportTarget, maxLen: 16))
-                        {
-                            string supCmd = $"{squadPrefix}support {safeSupportTarget}";
-                            _allEntries.Add(new PaletteEntry("ARENA SQUAD", $"Squad Support ({safeSupportTarget})", supCmd, () => OnArenaActionRequested?.Invoke(supCmd), $"squad escort support protect {safeSupportTarget}"));
-                        }
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Release Orders", releaseCmd, () => OnArenaActionRequested?.Invoke(releaseCmd), "squad release clear orders"));
-                        if (st.Detachment?.MyOrder != null)
-                        {
-                            string resp = (st.Detachment.MyOrder.Response ?? string.Empty).Trim();
-                            string objLbl = !string.IsNullOrEmpty(st.Detachment.MyOrder.Objective)
-                                ? st.Detachment.MyOrder.Objective
-                                : "Order";
-                            if (!string.Equals(resp, "wilco", StringComparison.OrdinalIgnoreCase) &&
-                                !string.IsNullOrEmpty(st.Detachment.WilcoCommand))
-                            {
-                                string wilcoCmd = st.Detachment.WilcoCommand;
-                                _allEntries.Add(new PaletteEntry(
-                                    "ARENA ORDER",
-                                    $"Acknowledge Order (Wilco): {objLbl}",
-                                    wilcoCmd,
-                                    () => OnArenaActionRequested?.Invoke(wilcoCmd),
-                                    $"arena detachment order wilco acknowledge confirm {objLbl}"));
-                            }
-                            if (!string.Equals(resp, "negative", StringComparison.OrdinalIgnoreCase) &&
-                                !string.IsNullOrEmpty(st.Detachment.NegativeCommand))
-                            {
-                                string negCmd = st.Detachment.NegativeCommand;
-                                _allEntries.Add(new PaletteEntry(
-                                    "ARENA ORDER",
-                                    $"Decline Order (Negative): {objLbl}",
-                                    negCmd,
-                                    () => OnArenaActionRequested?.Invoke(negCmd),
-                                    $"arena detachment order negative decline refuse {objLbl}"));
-                            }
-                        }
-                    }
-
-                    _allEntries.Add(new PaletteEntry("ARENA", "Cycle Gunner Optics (1x / 2.5x / 4x) [Q]", "Zoom gunner sights", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom sniper reticle sight"));
-
-                    if (!arenaWrecked)
-                    {
-                        bool powerNotOnline = _arena.IsPowerNotOnline;
-                        bool arenaUnarmed = _arena.IsUnarmedHull;
-                        // Review B-45: Require at least one ready weapon with ammo, and conservatively treat
-                        // a locked designator missing from the contact list as non-fireable (matching hotkeys).
-                        bool hasReadyWeapon = st.Weapons.Count == 0 ||
-                            st.Weapons.Exists(w => w != null && w.Ready && !(w.RoundsMax > 0 && w.Rounds <= 0));
-                        bool hasLockedDesig = !string.IsNullOrEmpty(st.LockedDesignator);
-                        bool lockedNonFireable = hasLockedDesig &&
-                            (!_arena.TryGetLockedContact(out var lockedCmdCt) ||
-                             lockedCmdCt == null ||
-                             lockedCmdCt.IsWreck ||
-                             TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt));
-                        _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                        if (!arenaUnarmed && !allWeaponsDry && hasReadyWeapon && !lockedNonFireable && !powerNotOnline)
-                        {
-                            _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => FireInArena("fire"), "shoot gun cannon"));
-                            _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => FireInArena("fire all"), "salvo alpha strike volley"));
-                        }
-                        if (!arenaUnarmed && !allWeaponsDry && !powerNotOnline)
-                        {
-                            string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
-                            _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
-                        }
-                        if (st.HasEcm)
-                        {
-                            string emconCmd = st.EmconSilent ? "emcon on" : "emcon off";
-                            _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", emconCmd, () => OnArenaActionRequested?.Invoke(emconCmd), "ecm radar silent jammer"));
-                        }
-                        _allEntries.Add(new PaletteEntry("ARENA", "Active Sensor Sweep [N]", "scan", () => OnArenaActionRequested?.Invoke("scan"), "radar ping scan"));
-                        if (!arenaImmobile && !powerNotOnline)
-                            _allEntries.Add(new PaletteEntry("ARENA", "All Stop [X / 0]", "speed 0", () => OnArenaActionRequested?.Invoke("speed 0"), "halt brake stop"));
-                    }
-                    _allEntries.Add(new PaletteEntry("ARENA", "Exit Simulator Pod", "exit", () => OnArenaActionRequested?.Invoke("exit"), "leave disembark pod"));
+                    if (_fight?.IsShown == true) AddFight();
                 }
                 else if (_arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null)
                 {

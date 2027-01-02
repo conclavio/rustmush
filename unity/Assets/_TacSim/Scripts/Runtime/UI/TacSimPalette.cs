@@ -73,6 +73,12 @@ namespace TacSim.UI
         /// </summary>
         internal static readonly Color GroundShut = Rgb(4, 6, 9), GroundUntold = Panel, GroundUntoldDot = Rgb(50, 62, 78);
         internal static readonly Color GroundLoose = Rgb(37, 45, 57), GroundOther = Rgb(66, 61, 81), GroundRock = Rgb(77, 88, 105), GroundIce = Rgb(44, 113, 147);
+        /// <summary>
+        /// The ground of a fight, dim, so that every mark on it is brighter. Two kinds differ by a contrast of 1.3 at least or by their tint, and none is near
+        /// the red, the green or the amber of a state. Ground that is not loaded has stripes.
+        /// </summary>
+        internal static readonly Color FightWall = Rgb(3, 4, 6), FightWaterDeep = Rgb(14, 38, 62), FightWater = Rgb(30, 76, 106), FightWoodsDeep = Rgb(27, 38, 40), FightWoods = Rgb(47, 60, 62),
+            FightOpen = Rgb(71, 76, 83), FightRough = Rgb(101, 80, 106), FightRoad = Rgb(104, 112, 123);
         public static readonly Color GroundGrass = Rgb(22, 32, 27);
         public static readonly Color GroundRoad = Rgb(57, 67, 79);
 

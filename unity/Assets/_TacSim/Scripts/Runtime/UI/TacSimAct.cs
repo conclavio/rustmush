@@ -16,7 +16,9 @@ namespace TacSim.UI
         /// <summary>A way to the quest or to its next step: a line and words in amber.</summary>
         Way,
         /// <summary>What helps where the act beside it is off, or what a page is for: a thick bright line.</summary>
-        Leads
+        Leads,
+        /// <summary>Filled and bright at rest, without a bar: the one thing to do where all others wait for it, as `Startup` in a cold machine.</summary>
+        Bright
     }
 
     /// <summary>A button of a row, with the command that it sends.</summary>
@@ -62,6 +64,11 @@ namespace TacSim.UI
         public bool GoesOnce;
         /// <summary>It is on its way, and its owner is the one who knows when that ends. Then it reads <see cref="OutWords"/>, however long it takes.</summary>
         public bool IsOut;
+        /// <summary>
+        /// It waits for a second press that its owner counts and not the desk, since any of several acts is the answer. The share of the time that is
+        /// left, from 1 down to 0, or null. It looks as an act that the desk has armed, without its key.
+        /// </summary>
+        public float? Waits;
         /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
         public bool IsUnknown;
         /// <summary>The player gets the price. It is green then, and has a plus before it.</summary>
@@ -80,7 +87,7 @@ namespace TacSim.UI
             other != null && Label == other.Label && Offered == other.Offered && Reason == other.Reason && Command == other.Command && Names == other.Names &&
             (Local == null) == (other.Local == null) && Id == other.Id && Price == other.Price && Total == other.Total && Kind == other.Kind && Shape == other.Shape && Asks == other.Asks &&
             OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome &&
-            Cap == other.Cap && IsKeyOff == other.IsKeyOff && IsOfQuest == other.IsOfQuest;
+            (Waits == null) == (other.Waits == null) && Cap == other.Cap && IsKeyOff == other.IsKeyOff && IsOfQuest == other.IsOfQuest;
 
         /// <summary>
         /// Off while the last try to read its section failed. The page says once that what stands there may be out of date, and offers to ask again. Until then

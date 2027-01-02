@@ -146,8 +146,8 @@ of the hull. The room of the player has a box and `You`. The room of the quest i
 a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. The open
 steps of the tracked quest stand on their rooms as numbers, the same as in the tracker. A license can be got anywhere and
 has none, and neither has a landing site. A press on a room walks there. Short names come from the exits that lead into a
-room. At [the quiet helm](#the-helm) the place stands there too, with the card of the ship under it in place of the map. In a fight,
-on the ground and in the arena the strip at the top, the frame of the player and the minimap are there instead.
+room. At [the quiet helm](#the-helm) the place stands there too, with the card of the ship under it in place of the map. On the
+ground and in a fight on the ground the header of that screen stands there. In a fight in space and in a replay the strip at the top, the frame of the player and the minimap are there instead.
 
 **The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
 out. Without a ship it says `No charter · no ship`.
@@ -192,7 +192,7 @@ first row, and so the one that Enter runs, when no entry holds your words.
 
 **Some letter keys are taken while you are at the controls**, so their windows do not open on them:
 - at the helm in space, G, O and J, and F1, which fires the lasers (`?` still shows the keys);
-- in the arena, G, M, N and L;
+- in a fight on the ground, G, M, N and L;
 - while docking by hand, all eight letters in the table.
 
 The panel bar and the menu show no cap for such a key there. A window that is already open still closes on its key, except G while docking.
@@ -213,7 +213,7 @@ space](../help/space.md), under "The keys of the bridge". The file
 | The bridge: flight, mining and space combat | `SpaceFlightController` |
 | Docking by hand, at 60 steps a second | `DockingKinematics60Hz` |
 | A rover on the surface | `SurfaceMiningController` |
-| The simulator's cockpit, and its replays | `OocArenaController`, `TacSimReplayControlsHud` |
+| A fight on the ground, in the simulator or in an open field, and the replays | `OocArenaController`, `TacSimReplayControlsHud` |
 
 **A button that says WALK walks there.** The character goes through the doors, around what stands in the rooms, and
 the server follows as it does when the player walks (`TacSimFootWalk`). A movement key, Esc or a window that opens
@@ -713,6 +713,60 @@ arrows drive, Tab goes to the next ore, and G opens the ground survey.
 - **An order is of one rig.** It reads `Sent` until that rig reports, the server refuses it or five seconds are over, and it holds no act of another rig, whichever is picked.
 - **The names in the view** are left out where a card, a window or another name covers them (`SurfaceMiningController.Names`). The mark stays, and the map and the readings have the name. The step of the
   quest comes first, then the picked rig, then the nearest. A line of news stands under the bar of the panels, over the names.
+
+## The fight
+
+While the player sits in a machine, in a pod of the simulator, in the bay of a ship or in an open field of the world, one screen stands, `hud.Fight` (`TacSimFight`). It is laid out as [the
+ground](#the-ground) is. Each of its thirteen places has one part (`TacSimFightPlace`), and every act is formed once, in `TacSimFight.Acts`: a key, a slot, a button, a press in the view, the
+palette, the directory and the window of signals send the same line and ask the same question. `TacSimFightFrame` reads `arena.cockpit` without a default, so what the server did not say is
+unknown and never 0. `TacSimFightState` says what stands, `TacSimFightWords` has the words, and `TacSimFightClock` counts on between two frames.
+
+| Where | Part | What it has |
+|---|---|---|
+| Left | `TacSimFightHeader`, `TacSimUnitCard` | Where it is fought and what, the machine with its side, power, speed, heading and heat, and its worst two parts |
+| | `TacSimFightMapCard` | The ground as the server told it, in three sizes, the zone to hold, the goal and every contact. A press drives there or locks |
+| Right | `TacSimMatchCard` | What is played, the time that is left, the score, a drill with its time, and the way of the ship |
+| | `TacSimFightTargetCard` | The lock with what was read of it, the chance of each gun, and `Fire`, `Volley`, `Scan`, `Next` |
+| | `TacSimOrderToMe`, `TacSimSquadCard` | The order of the leader with both answers, and the squads or the detachment that the player may order |
+| | `TacSimContactList`, `TacSimBodyCard` | The lock first, then by side and distance, and the own machine part by part. Without room that is one line |
+| | `TacSimRulesDrawer` | The rules, the mind, its profile and the posture, in place of contacts, squad and machine |
+| Foot | `TacSimFightSlotsView`, `TacSimDriveStrip` | The guns with their rounds and one word each, the switch for the fire, camera, optics and `Exit`. Over them the order of the drive, the places and `More` |
+| | `TacSimAlertLine` | The worst alert with its act, and how many others there are |
+| View | `TacSimFightNames` | A name and a distance over each contact, and a name at each place. A press on a place drives there |
+
+**The keys:**
+
+| Key | What it does |
+|---|---|
+| W, S and the arrows | Faster, slower |
+| A, D and the arrows | Turn |
+| X | `Stop` |
+| 1 to 3 | Fire the gun of that slot. They rest for a second when a fight begins |
+| Space, G | The main gun, all guns |
+| N, Tab, Shift Tab | `Scan`, the next target, the one before |
+| F | `Hold fire` or `Free fire` |
+| L, Shift F | The rule that locks, the rule that fires |
+| M, Z | The jammer, `Startup` |
+| V, Q | Camera, optics |
+| Y, Shift N | `Wilco`, `Negative` |
+| Esc | Closes a list, then the drawer. It never leaves a fight |
+
+- **Nothing is picked or marked as better.** There is no best gun, no closest threat and no advice. The chance of each gun is the server's own, and it stands in the card of the target and nowhere else. There is no amber.
+- **The main gun is the cannon, or else the first gun that is left.** That is the rule of the server for a bare `FIRE`. A gun that was shot off keeps its slot and reads `lost`, and the word `Space` moves on.
+- **A neutral is asked about once** for all that fires. The sentence stands over the row of the target for 8 seconds, and any control that fires is the answer. The lock is found by its id, here and on the cards.
+- **A second press** is asked for `Exit`, `Concede`, `Abort the match`, and for a lock on a friend or a neutral that a typed rule would fire at. `Exit` says what follows by the place. A first press holds no shot back. What
+  the player types goes out at once. The menu says the same for the whole game: aboard a ship
+  the match ends or goes on without the player, in the center the mind takes the machine until `BOARD`, and in a field until the player is back. No mind flies a wreck. A first press ends with the match and the seat.
+- **Why an act is off** that a macro, another window or a press in the view has given stands on the line of alerts for 3 seconds at most, and only while it is true (`Fight.WhyOff`). Power and heat stay over it. It is no refusal:
+  what the server refuses stands first, until the next press.
+- **A contact has one distance** on the whole screen (`TacSimFightParts.DistanceTo`), the finer one for the lock. Its age is the one of the newest frame and is not counted on.
+- **The card of a squad stands only for who may order somebody** (`command` of the feed), so never aboard a ship. `Concede` stands in the center for who leads (`leads`), and aboard for every pilot.
+- **An open field is no match:** no time, no `Concede`, and `Exit` is off, since the server refuses it there.
+- **A large ground comes in windows.** When the machine nears an edge of what is loaded, the next one is asked for without a word. What is not loaded has stripes.
+- **The column shares its height** (`TacSimSideColumn`): the contacts give first, then the own machine folds to one line, then the match card gets low. After that the column scrolls. A card that is opened comes into sight.
+- **Beside a side panel** the column and the foot are covered, and the panel has the keys. The line of alerts stays for power, heat and an own loss.
+- **With the HUD hidden** the machine still drives, and V and Q work. Nothing else goes out, a macro neither, since nothing could ask for a second press.
+- **A replay and the view of staff are no fight.** They keep the older map, list and brackets.
 
 ## The solar chart
 

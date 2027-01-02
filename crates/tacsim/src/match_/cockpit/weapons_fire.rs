@@ -1270,13 +1270,12 @@ pub(super) fn say_and_frame(ctx: &mut Ctx<'_>, held: Option<&CockpitFrame>, line
         return;
     };
     // 16b cut B.4 (`T-60`): the frame with the ranges the pilot was told.
-    let payload = crate::detachment::commands::enrich(
+    let payload = pilot_payload(
         ctx.w,
+        Some(&*ctx),
         actor,
         status_frame_held(held.match_id, &held.frame, &held.ranges),
     );
-    // Doc 32 cut CF.4: a field's picture, as every cockpit keyframe carries it.
-    let payload = crate::port::site_map::cockpit_payload(ctx.w, &*ctx, actor, payload);
     ctx.out.push(
         mush_core::Audience::Actor(actor),
         OutputEvent::Panel {

@@ -1238,6 +1238,8 @@ pub fn cockpit_payload(
             "hull_name": bay.hull_name,
             "ship_class": bay.ship_class,
             "mode": bay.mode.as_str(),
+            // Whether another person sits in a pod of this bay: the match ends with the last who leaves.
+            "others": bay.live_human_count() > 1,
             "active_drill": drill.map(|d| d.id),
             "drill_title": drill.map(|d| d.title),
             "target_s": drill.map(|d| d.target_ms / 1_000),

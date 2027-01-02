@@ -503,6 +503,7 @@ namespace TacSim.UI
             ResetQuickBar();
             ResetHelm();
             ResetGround();
+            ResetFight();
             ResetNotices();
             ResetLog();
             if (_passwordInput != null) _passwordInput.text = string.Empty;
@@ -645,6 +646,7 @@ namespace TacSim.UI
             CommandPalette = gameObject.GetComponent<TacSimCommandPalette>() ?? gameObject.AddComponent<TacSimCommandPalette>();
             CommandPalette.BuildModal(_hudRoot.transform, _uiFont);
             CommandPalette.BindQuestJournal(QuestJournal);
+            BindFightToWindows();
 
             DisplayOptions = gameObject.GetComponent<TacSimDisplayOptions>() ?? gameObject.AddComponent<TacSimDisplayOptions>();
             DisplayOptions.BuildModal(canvasGo.transform, _uiFont);
@@ -780,6 +782,7 @@ namespace TacSim.UI
             BuildHelmFlightDeckBar(_hudRoot.transform);
             BuildHelm();
             BuildGround();
+            BuildFight();
 
             BuildLog();
 
@@ -1033,11 +1036,10 @@ namespace TacSim.UI
                 FollowTerminal();
                 Cargo.Follow();
                 SolarMap?.Follow();
-                Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
                 Room.SideWidth = SideWidth;
-                Room.IsOnGround = IsOnGround;
+                Room.IsOnGround = HasMachine;
                 Room.MindsAreBehind = ResolveActiveMindTerminal()?.IsBehind ?? false;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 FollowPlace();
@@ -1048,6 +1050,7 @@ namespace TacSim.UI
                 FollowQuickBar();
                 FollowHelm();
                 FollowGround();
+                FollowFight();
                 FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
                 PanelBar.Refresh();
@@ -1111,7 +1114,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !(Ground?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !(Ops?.Leave() ?? false) && !(Helm?.Leaves() ?? false) && !(Ground?.Leaves() ?? false) && !(Fight?.Leaves() ?? false) && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }
@@ -1586,8 +1589,6 @@ namespace TacSim.UI
         public bool TriggerContextActionSlot(int slotIndex)
         {
             if (slotIndex < 0) return false;
-            if (Overlays != null && Overlays.IsArenaLiveCombatActive && TacSim.Arena.OocArenaController.IsThrottleKey(KeyCode.Alpha1 + slotIndex))
-                return false;
             // What a number means has just changed: the strip with its windows gave way to a row with guns, or came back.
             FollowHelmState();
             if (Time.unscaledTime < HelmKeysRestUntil) return false;
@@ -1595,10 +1596,10 @@ namespace TacSim.UI
             bool fired = false;
             if (IsOnGround)
                 fired = Ground.Press(slotIndex + 1);
+            else if (IsInFight)
+                fired = Fight.Press(slotIndex + 1);
             else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
                 fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);
-            else if (Overlays != null && Overlays.IsArenaActionBarActive)
-                fired = Overlays.TriggerArenaActionSlot(slotIndex);
             else if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
                 fired = TriggerQuickActionSlot(slotIndex);
 

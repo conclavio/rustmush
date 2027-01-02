@@ -56,6 +56,10 @@ namespace TacSim.UI
         /// on its way for one of them does not hold the same act for another one.
         /// </summary>
         internal Func<string, string> About { get; set; }
+        /// <summary>
+        /// No row of this desk ever moves for another one, as in a fight: a first press holds nothing then, so that an act right after it goes out.
+        /// </summary>
+        internal bool RowsStand { get; set; }
         private string AboutNow(string id) => id == null ? null : About?.Invoke(id);
 
         /// <summary>Why no act that sends can go now, or null. A list says it once, over its rows.</summary>
@@ -124,7 +128,10 @@ namespace TacSim.UI
         public bool IsHeld => Time.unscaledTime < _heldUntil;
 
         /// <summary>The list has other rows now. A new one can lie under the mouse as well, so it waits too.</summary>
-        public void RowsMoved() => (_heldId, _heldUntil) = (null, Time.unscaledTime + HoldSeconds);
+        public void RowsMoved()
+        {
+            if (!RowsStand) (_heldId, _heldUntil) = (null, Time.unscaledTime + HoldSeconds);
+        }
 
         /// <summary>
         /// While <see cref="OnChanged"/> says that the line of an act came or went. The desk holds the other acts for that already, so a list
@@ -134,7 +141,7 @@ namespace TacSim.UI
 
         private void RowsMove(string id)
         {
-            if (id != null) (_heldId, _heldUntil) = (id, Time.unscaledTime + HoldSeconds);
+            if (id != null && !RowsStand) (_heldId, _heldUntil) = (id, Time.unscaledTime + HoldSeconds);
             MovesRows = true;
             try
             {
