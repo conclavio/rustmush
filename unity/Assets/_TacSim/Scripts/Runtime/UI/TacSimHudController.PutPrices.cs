@@ -8,13 +8,8 @@ namespace TacSim.UI
     {
         private TacSimPricesState _pricesState;
 
-        /// <summary>
-        /// Puts all four pages in, and with them the tab stands. While the money has no tab of its own the older body of this one still holds it, so this is
-        /// called from `PutPrices` only once that one stands.
-        /// </summary>
-        internal void PutPricePages()
+        partial void PutPrices()
         {
-            if (Prices.Stands) return;
             _pricesState = new TacSimPricesState(this, Prices);
             Prices.Out = SendOffers;
             Prices.Sides = () => TacSimMoneySections.SidesOf<TacSimPricesSection>(TacSimMoneySections.NameOf, section =>

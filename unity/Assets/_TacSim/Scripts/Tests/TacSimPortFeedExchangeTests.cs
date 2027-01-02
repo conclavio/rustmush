@@ -19,7 +19,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string Bar = @"port.trade {""sections"":[""ship"",""listings"",""market_bulletins""]}";
-        private const string Books = @"port.finance {""sections"":[""obligations"",""my_listings"",""my_orders"",""my_sales""]}";
+        private const string Books = @"port.finance {""sections"":[""my_listings"",""my_orders"",""my_sales"",""order_depth""]}";
 
         private TacSimTradeAndShipState Trade => _coord.TradeState;
         private TacSimEconomyPanels Desk => _coord.Hud.EconomyPanels;
@@ -222,13 +222,17 @@ namespace TacSim.Tests
         public void ALockerThatWasOpened_IsReadAgain()
         {
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(false);
-            OpenTrade(TradeTerminalTab.History);
+            OpenTrade(TradeTerminalTab.Prices);
+            _coord.Hud.OpenPrices(TacSimPricesSection.Offer);
+            Follow();
+            _server.Asked.Clear();
             Assert.IsFalse(Trade.PortLockerOpen);
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
-            Press("Open Locker");
+            Time.unscaledTime += 0.6f;
+            Press("Open a locker");
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { "+locker/open" }, _sent);
-            CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""locker""]}" }, _server.Asked);
+            Assert.AreEqual(1, _server.Asked.Count(ask => ask.StartsWith("port.trade") && ask.Contains("locker")), string.Join("\n", _server.Asked));
             Assert.IsTrue(Trade.PortLockerOpen);
         }
 
@@ -236,7 +240,7 @@ namespace TacSim.Tests
         private const string CharterPapers = "|port.finance {\"sections\":[\"coop\"]}";
 
         [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
-        [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
+        [TestCase(TradeTerminalTab.Prices, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.fleet {\"sections\":[\"hulls\"]}")]
         [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         public void ATradeTabAsksOnceWhenItOpens_AndTheMovedOnesSendNoCommand(TradeTerminalTab tab, string stillText, string asks)
         {
@@ -263,29 +267,26 @@ namespace TacSim.Tests
             OpenClient();
             _server.Silent = true;
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Prices);
             Follow(GatherMs + 2 * AnswerMs);
-            foreach (string card in new[] { "ListingsLine", "OrdersLine", "HistoryMarketDepthCard" })
-                StringAssert.Contains("No answer from the game.", Words(card), card);
-            StringAssert.Contains("No answer from the game.", Desk.HistorySparkSummarySnapshot);
+            StringAssert.Contains("No answer from the game.", _coord.Hud.Prices.Host.Words);
             Assert.AreEqual("hold unknown · tank unknown · stores unknown", ShipLine);
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
             StringAssert.Contains("No answer from the game.\nTry again", _coord.Hud.Sale.Words);
-            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Prices);
 
             _server.Silent = false;
-            Press("REFRESH");
+            _coord.Hud.OpenPrices(TacSimPricesSection.Yours);
+            Press("Refresh");
             _server.Pass(AnsweredMs);
-            Assert.AreEqual("You have nothing listed.", Rowless("my_listings", "ListingsLine"));
-            Assert.AreEqual("You have no orders.", Rowless("my_orders", "OrdersLine"));
-        }
-
-        private string Rowless(string section, string line)
-        {
-            Rows(section);
-            Press("REFRESH");
-            _server.Pass(AnsweredMs);
-            return Words(line);
+            foreach (var (section, says) in new[] { ("my_listings", "You have nothing listed."), ("my_orders", "You have bought nothing that is still on its way.") })
+            {
+                StringAssert.DoesNotContain(says, _coord.Hud.Prices.Host.Words);
+                Rows(section);
+                _server.Change($"port.finance/{section}");
+                Follow();
+                StringAssert.Contains(says, _coord.Hud.Prices.Host.Words);
+            }
         }
 
         // ---- The board --------------------------------------------------------------------------------------

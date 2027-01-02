@@ -25,13 +25,12 @@ namespace TacSim.UI
         /// <param name="place">Where the player stands, or the empty place while nobody has told.</param>
         /// <param name="need">What the open quest wants of this port, or null.</param>
         /// <param name="now">For the way of a ship, in unscaled seconds.</param>
-        /// <param name="isHistoryOld">The tab of the prices still shows the 24-week history.</param>
-        internal static TacSimTerminalHead Of(TradeTerminalTab tab, TacSimTradeView view, in TacSimPlaceLine place, TacSimTradeAndShipState trade, QuestTradeNeed? need, float now, bool isHistoryOld = true)
+        internal static TacSimTerminalHead Of(TradeTerminalTab tab, TacSimTradeView view, in TacSimPlaceLine place, TacSimTradeAndShipState trade, QuestTradeNeed? need, float now)
         {
             var shop = tab == TradeTerminalTab.Exchange && (view == TacSimTradeView.ForSale || view == TacSimTradeView.Wanted) ? trade?.OpenShop : null;
             var head = new TacSimTerminalHead
             {
-                Title = shop != null ? shop.Name : TitleOf(tab, isHistoryOld),
+                Title = shop != null ? shop.Name : TitleOf(tab),
                 Kicker = shop != null ? Join(trade.PortHereName, shop.KeeperName, shop.RoomName)
                     : tab == TradeTerminalTab.Sailing || place.Aboard ? OfShip(place, trade, now) : OfPlace(place, trade),
                 KnowsCredits = trade?.KnownCreditsMinor != null,
@@ -56,12 +55,9 @@ namespace TacSim.UI
             return head;
         }
 
-        /// <summary>What the tab of the prices is called on its row, while the older body stands in it and after.</summary>
-        internal static string NameOfHistory(bool isOld) => isOld ? "24-week history" : "Prices & listings";
-
-        private static string TitleOf(TradeTerminalTab tab, bool isHistoryOld) => tab switch
+        private static string TitleOf(TradeTerminalTab tab) => tab switch
         {
-            TradeTerminalTab.History => isHistoryOld ? "24-week history" : "Prices and listings",
+            TradeTerminalTab.Prices => "Prices and listings",
             TradeTerminalTab.Money => "Money",
             TradeTerminalTab.Jobs => "Jobs and crew",
             TradeTerminalTab.Industry => "Works and shipyard",

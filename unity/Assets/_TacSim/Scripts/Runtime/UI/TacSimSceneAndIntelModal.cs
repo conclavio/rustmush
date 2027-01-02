@@ -2078,7 +2078,7 @@ namespace TacSim.UI
             if (note == null && !view.Data["rows"].IsArray) note = TacSimFeedWords.UnknownList;
             if (note == null && view.Data.Bool("truncated")) note = "The game did not send every debt, so there can be more.";
             // The record names the fines of an organization too, for those who fly its ships.
-            if (note == null) note = (fines.Count == 0 ? "You owe no fine and no charge. " : string.Empty) + "What an organization owes is in the treasury.";
+            if (note == null) note = (fines.Count == 0 ? "You owe no fine and no charge. " : string.Empty) + "What an organization owes stands under Money, in the trade terminal.";
             ShowListLine(_finesEmptyText, note);
         }
 

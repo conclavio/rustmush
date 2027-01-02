@@ -287,7 +287,7 @@ namespace TacSim.Tests
         public void OnlyTheBoardItselfIsReadOn()
         {
             FullHoldFeed.Fill(_server);
-            OpenTrade(TradeTerminalTab.History);
+            OpenTrade(TradeTerminalTab.Prices);
             Frames(3);
             Assert.IsFalse(_server.Asked.Any(ask => ask.Contains("after")));
         }
@@ -480,7 +480,7 @@ namespace TacSim.Tests
             OpensPlainly();
             Assert.AreEqual((TacSimTradeView.ForSale, 23, ""), (_coord.Hud.Exchange.View, ShownRows.Length, HiddenLine));
 
-            // And so does what the History tab set.
+            // And so does what the tab of the prices set.
             _coord.Hud.JumpFromHistoryToExchange("metals");
             Assert.AreEqual("Showing only what matches \"metals\". 9 offers are hidden. | Show all", HiddenLine);
             CloseTrade();

@@ -350,6 +350,7 @@ namespace TacSim.UI
             Leaves();
             _parts.Clear();
             (_open, _store, _picked, _many, _typedGrade) = (null, null, null, string.Empty, string.Empty);
+            foreach (var field in new[] { _amount, _grade }) field.Empty();
             _stores = new List<TacSimLotRows.Store>();
             _list.ToTop();
         }

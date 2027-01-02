@@ -13,7 +13,7 @@ namespace TacSim.UI
             PutMoney();
         }
 
-        /// <summary>The pages of the tab, from a file of their own, and the counts of its sidebar (<see cref="TacSimDeskTab.Sides"/>). Until each section has one the older desk stays.</summary>
+        /// <summary>The pages of the tab, from a file of their own, and the counts of its sidebar (<see cref="TacSimDeskTab.Sides"/>).</summary>
         partial void PutMoney();
         /// <summary>Opens one thing in a section, such as a contract by its number. It draws nothing.</summary>
         partial void PickOfMoney(TacSimMoneySection section, string id);
@@ -24,12 +24,6 @@ namespace TacSim.UI
         internal void OpenMoney(TacSimMoneySection? section = TacSimMoneySection.Overview, string id = null)
         {
             if (Terminal == null) return;
-            if (!Money.Stands)
-            {
-                // The older tab has the debts among its cards, and the rest behind a button.
-                OpenTerminal(TradeTerminalTab.History);
-                return;
-            }
             Money.Turn(section?.ToString());
             if (section is { } to && id != null) PickOfMoney(to, id);
             ShowDeskTab(TradeTerminalTab.Money);

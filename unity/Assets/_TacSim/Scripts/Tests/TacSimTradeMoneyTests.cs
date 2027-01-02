@@ -162,8 +162,6 @@ namespace TacSim.Tests
                 balance: @"""balance_minor"": 1000000, ""balance_text"": ""10000.00cr"",");
             Assert.IsTrue(trade.TryEvaluateSailingOrderLegPreview(true, "structural_alloys", "count", 50, 0, "stickney", out var leg));
             Assert.AreEqual((23, 23, true), (leg.AffordableQty, leg.RecommendedClampQty, leg.ShortCredits));
-            Assert.IsTrue(trade.TryEvaluateHistoryLiveBookContext("structural_alloys", null, null, out var book));
-            Assert.AreEqual((7001, 23), (book.LiveAskQty, book.AffordableBuyUnits));
         }
 
         [Test]
@@ -401,27 +399,6 @@ namespace TacSim.Tests
 
             panels.SetHaulOptionsForTests(0, "", "vcc");
             Assert.IsFalse(panels.TriggerPostHaulWaveODForTests(commit: true));
-        }
-
-        [Test]
-        public void ABuyBidReceivesIntoTheLockerAlone()
-        {
-            var sent = new List<string>();
-            var trade = Trade(lockerOpen: false);
-            var hud = Hud(trade, sent);
-            var panels = hud.EconomyPanels;
-            panels.SetPersonalBidDraftForTests("metals", 1, 5m);
-            StringAssert.Contains("Open a Port Locker here first", panels.BidEscrowHintSnapshot);
-            Assert.IsFalse(panels.TriggerPersonalBidSubmitForTests());
-
-            // The locker opens while the bid is on the screen. A hint brings its frame.
-            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"",
-                ""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"", ""listings"": [],
-                ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 77, ""items"": [] } }"));
-            hud.RefreshTradeTerminal();
-            StringAssert.Contains("into vault#77", panels.BidEscrowHintSnapshot);
-            Assert.IsTrue(panels.TriggerPersonalBidSubmitForTests());
-            Assert.IsFalse(_root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t => t.text.Contains("Into: Hold")));
         }
     }
 }

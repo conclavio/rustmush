@@ -73,8 +73,8 @@ namespace TacSim.Tests
             Assert.AreEqual(height - 139f, stage.Hud.EconomyPanels.BodyHeight);
 
             // Every part of the head lies in the window, and none over another.
-            var names = new[] { "TerminalKicker", "TerminalTitle", "TerminalShip", "TerminalShipLine_0", "TerminalCreditsLabel", "TerminalCredits", TacSimTerminal.CloseName, "TradeTab_Exchange", "TradeTab_History", "TradeTab_Jobs", "TradeTab_Industry",
-                "TradeTab_Sailing", TacSimTerminal.RefreshName, TacSimTerminal.HelpName };
+            var names = new[] { "TerminalKicker", "TerminalTitle", "TerminalShip", "TerminalShipLine_0", "TerminalCreditsLabel", "TerminalCredits", TacSimTerminal.CloseName, "TradeTab_Exchange", "TradeTab_Prices", "TradeTab_Jobs", "TradeTab_Industry",
+                "TradeTab_Money", "TradeTab_Sailing", TacSimTerminal.RefreshName, TacSimTerminal.HelpName };
             var places = names.Select(name => Part<RectTransform>(stage, name)).Select(at => Rect.MinMaxRect(at.offsetMin.x, at.offsetMin.y, at.offsetMax.x, at.offsetMax.y)).ToList();
             for (int i = 0; i < places.Count; i++)
             {
@@ -119,7 +119,7 @@ namespace TacSim.Tests
         });
 
         /// <summary>What the terminal could do before cut 6 of the board, and where that is now. `~` stands before the beginning of a longer label.</summary>
-        [TestCase("trade-exchange-whole-port", "Close|Exchange|24-week history|Jobs & crew|Works & yard|Sailing plan|Refresh|Help|For sale|Wanted|~In hold · |Spreads|1|5|10|25|Max|Whole port|−|+|~Buy 5 |Load more")]
+        [TestCase("trade-exchange-whole-port", "Close|Exchange|Prices & listings|Jobs & crew|Works & yard|Sailing plan|Refresh|Help|For sale|Wanted|~In hold · |Spreads|1|5|10|25|Max|Whole port|−|+|~Buy 5 |Load more")]
         [TestCase("trade-shop", "Whole port|Open shop|~Sell 3 ")]
         [TestCase("trade-sale-none", "Show all|Show|×")]
         [TestCase("trade-sale-aboard", "Step ashore to trade")]
@@ -142,21 +142,38 @@ namespace TacSim.Tests
                 Assert.IsTrue(act[0] == '~' ? labels.Exists(label => label.StartsWith(act.Substring(1))) : labels.Exists(label => label == act || label == act + " Esc"), $"{act} in {string.Join(" | ", labels)}");
         });
 
+        /// <summary>It is built before the canvas has its scale, and the letters have another width after that, also on a screen of the size of the boards.</summary>
+        [Test]
+        public void TheFirstScreenLaysTheTabsOutAnew()
+        {
+            var root = new GameObject("TerminalRoot", typeof(RectTransform));
+            try
+            {
+                var terminal = new TacSimTerminal(root.transform, null, _ => { }, () => { }, () => { }, () => { });
+                Assert.IsTrue(terminal.LayOut(Board));
+                Assert.IsFalse(terminal.LayOut(Board), "and only when something changed after that");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         [Test]
         public void EachTabHasItsBodyInTheWindow() => With("trade-exchange", stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })
-                foreach (var tab in ((TradeTerminalTab[])Enum.GetValues(typeof(TradeTerminalTab))).Where(stage.Hud.Terminal.Has))
+                foreach (var tab in (TradeTerminalTab[])Enum.GetValues(typeof(TradeTerminalTab)))
                 {
                     stage.PressNamed(TacSimTerminal.TabName + tab);
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
                     var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
-                    Assert.AreEqual(7, bodies.Count, "that of the prices waits beside the others");
+                    Assert.AreEqual(6, bodies.Count);
                     var open = bodies.Single(body => body.gameObject.activeSelf);
                     Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : $"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));
-                    Assert.AreEqual(tab == TradeTerminalTab.Exchange || tab == TradeTerminalTab.Industry || tab == TradeTerminalTab.Money, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
+                    Assert.AreEqual(tab != TradeTerminalTab.Jobs && tab != TradeTerminalTab.Sailing, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
                 }
         });
 
@@ -227,9 +244,9 @@ namespace TacSim.Tests
             string Of(TradeTerminalTab tab) => $"{Head(trade, tab).Kicker} | {Head(trade, tab).Title}";
             CollectionAssert.AreEqual(new[]
             {
-                "Ceres Freeport · Exchange Hall | Commodity Exchange", "Ceres Freeport · Exchange Hall | 24-week history", "Ceres Freeport · Exchange Hall | Jobs and crew",
+                "Ceres Freeport · Exchange Hall | Commodity Exchange", "Ceres Freeport · Exchange Hall | Prices and listings", "Ceres Freeport · Exchange Hall | Jobs and crew",
                 "Ceres Freeport · Exchange Hall | Works and shipyard", "Salt Moth · docked at Ceres Freeport | Sailing plan",
-            }, new[] { TradeTerminalTab.Exchange, TradeTerminalTab.History, TradeTerminalTab.Jobs, TradeTerminalTab.Industry, TradeTerminalTab.Sailing }.Select(Of));
+            }, new[] { TradeTerminalTab.Exchange, TradeTerminalTab.Prices, TradeTerminalTab.Jobs, TradeTerminalTab.Industry, TradeTerminalTab.Sailing }.Select(Of));
             Assert.AreEqual("15,800 cr", Head(trade).Credits);
         }
 
@@ -241,7 +258,7 @@ namespace TacSim.Tests
             foreach (var view in new[] { TacSimTradeView.ForSale, TacSimTradeView.Wanted })
                 Assert.AreEqual(("Ice and fuel", "Ceres Freeport · Rosalind Qureshi-Mbeki · Exchange Hall"), (Head(trade, view: view).Title, Head(trade, view: view).Kicker));
             Assert.AreEqual("Commodity Exchange", Head(trade, view: TacSimTradeView.InHold).Title);
-            Assert.AreEqual("24-week history", Head(trade, TradeTerminalTab.History).Title);
+            Assert.AreEqual("Prices and listings", Head(trade, TradeTerminalTab.Prices).Title);
         }
 
         [Test]
@@ -756,8 +773,8 @@ namespace TacSim.Tests
             Assert.AreEqual((TacSimTradeView.Wanted, 25, "assay"), Now());
             hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Spreads, shopId: "metals");
             Assert.AreEqual((TacSimTradeView.Spreads, 25, (string)null), Now());
-            hud.JumpFromHistoryToExchange("metals", preferSellBids: true);
-            Assert.AreEqual((TacSimTradeView.Wanted, "metals"), (hud.Exchange.View, hud.Exchange.Search));
+            hud.JumpFromHistoryToExchange("metals");
+            Assert.AreEqual((TacSimTradeView.ForSale, "metals"), (hud.Exchange.View, hud.Exchange.Search));
             hud.OpenTerminal(TradeTerminalTab.Sailing);
             Assert.AreEqual((TradeTerminalTab.Sailing, TacSimTradeView.ForSale, ""), (hud.ActiveTradeTab, hud.Exchange.View, hud.Exchange.Search), "the Exchange behind it is as if it had opened");
         });

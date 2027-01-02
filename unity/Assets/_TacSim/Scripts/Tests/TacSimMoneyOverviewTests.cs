@@ -4,6 +4,7 @@ using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.UI;
 using static TacSim.Tests.MoneyStage;
 
 namespace TacSim.Tests
@@ -326,6 +327,24 @@ namespace TacSim.Tests
             StringAssert.Contains("It runs.", Page(stage));
             Twice(stage, "debt:63:cancel", "forgives the debt of 12 cr", "@obligation/cancel #63");
         }, stage => List(stage, "obligations")["rows"].Add(Like(Row(stage, "obligations"), @"{""id"":63,""role"":""creditor"",""status"":""suspended"",""amount_minor"":1200,""amount_text"":""12.00cr"",""can_advance"":true,""can_cancel"":true,""can_reinstate"":false,""reinstate_blocked_text"":""It runs.""}")));
+
+        /// <summary>Without a row that has an act, the figure of an account has its room all the same.</summary>
+        [Test]
+        public void TheFigureOfAnotherAccount_StandsInTheList_AlsoWhenNothingWaits() => With(TacSimMoneySection.Overview, stage =>
+        {
+            StringAssert.Contains("nothing waits", Page(stage));
+            var list = (RectTransform)stage.Hud.Money.Body.GetComponentsInChildren<Transform>().First(one => one.name == TacSimMoneyOverview.ListName);
+            var figure = list.GetComponentsInChildren<Text>().Single(text => text.text.Replace('\u00a0', ' ') == "50,000 cr");
+            Assert.LessOrEqual(TacSimOnPage.On(list, figure.transform).xMax, list.sizeDelta.x);
+        }, stage =>
+        {
+            foreach (string section in new[] { "approvals", "contracts", "obligations" }) Only(stage, section);
+        });
+
+        [Test]
+        public void PaymentsThatStoppedAreTakenAgain() => With(TacSimMoneySection.Debts, stage =>
+            Twice(stage, "debt:63:reinstate", "takes payments of 12 cr again, without those that were missed", "@obligation/reinstate #63"),
+            stage => List(stage, "obligations")["rows"].Add(Like(Row(stage, "obligations"), @"{""id"":63,""role"":""creditor"",""status"":""delinquent"",""amount_minor"":1200,""amount_text"":""12.00cr"",""can_reinstate"":true,""reinstate_blocked_text"":null}")));
 
         [Test]
         public void ADebtIsPaidWithItsPrice_FromTheOverviewToo() => With(TacSimMoneySection.Overview, stage =>

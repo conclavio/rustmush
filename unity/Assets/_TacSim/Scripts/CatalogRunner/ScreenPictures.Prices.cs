@@ -37,25 +37,25 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 // A new session under way, and no quest: what the other ports ask and pay is known there too.
-                Id = "prices-away", Room = "bridge", At = "trade History", Words = TacSimPriceWords.NoneAway, Before = stage =>
+                Id = "prices-away", Room = "bridge", At = "trade Prices", Words = TacSimPriceWords.NoneAway, Before = stage =>
                 {
                     NoMarket(stage.Server);
                     stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth.");
                     stage.Server.Frames["tacsim.quests"] = JsonNode.Parse(@"{""schema"":1,""active"":[],""available"":[],""completed"":[]}");
                 },
-                Go = Ways(stage => PricesOf(stage).OpenPrices(TacSimPricesSection.Prices)),
+                Go = Ways(stage => stage.Hud.OpenPrices(TacSimPricesSection.Prices)),
             },
 
             OfPrices("trade-listings", TacSimPricesSection.Yours, "1 of 32 places used", stage => Made.AtCeres(stage.Server)),
             OfPrices("trade-listings-confirm", TacSimPricesSection.Yours, "Press again to send: it ends the listing and forfeits its fee", stage => Made.AtCeres(stage.Server), OneAct(TacSimListingRows.WithdrawId("88"))),
             new ScreenPicture
             {
-                Id = "trade-listings-refused", At = "trade History", Words = "Too many requests.",
-                Go = Ways(stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; PricesOf(stage).OpenPrices(TacSimPricesSection.Yours); }),
+                Id = "trade-listings-refused", At = "trade Prices", Words = "Too many requests.",
+                Go = Ways(stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.Hud.OpenPrices(TacSimPricesSection.Yours); }),
             },
             OfPrices("yours-states", TacSimPricesSection.Yours, "run out, the lot is still held", States, null),
 
-            OfPrices("prices-lots", TacSimPricesSection.Lots, "Where it came from", stage => LotsOf(stage.Server), stage => PricesOf(stage).PricePage<TacSimLotsView>().Turn(Metals)),
+            OfPrices("prices-lots", TacSimPricesSection.Lots, "Where it came from", stage => LotsOf(stage.Server), stage => stage.Hud.PricePage<TacSimLotsView>().Turn(Metals)),
             OfPrices("offer-ask", TacSimPricesSection.Offer, "Press again to send: lists 20 t structural alloy stock, grade 4, at 450 cr a tonne for 14 real days", OwnLot, Sells(MyLot, "as the ask"), OneAct(TacSimOfferForms.AskId)),
             OfPrices("offer-ask-org", TacSimPricesSection.Offer, "that Larkline pays", stage =>
             {
@@ -79,18 +79,11 @@ namespace TacSim.Tests
 
         // ---- The ways ---------------------------------------------------------------------------------------------------
 
-        /// <summary>The client with the new pages in the tab.</summary>
-        internal static TacSimHudController PricesOf(ScreenStage stage)
-        {
-            stage.Hud.PutPricePages();
-            return stage.Hud;
-        }
-
         private static TacSimOfferView OfferPage(ScreenStage stage) => stage.Hud.PricePage<TacSimOfferView>();
 
         private static ScreenPicture OfPrices(string id, TacSimPricesSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
         {
-            Id = id, At = "trade History", Words = words, Before = before, Go = new Action<ScreenStage>[] { stage => PricesOf(stage).OpenPrices(section) }.Concat((then ?? new Action<ScreenStage>[0]).Where(way => way != null)).ToArray(),
+            Id = id, At = "trade Prices", Words = words, Before = before, Go = new Action<ScreenStage>[] { stage => stage.Hud.OpenPrices(section) }.Concat((then ?? new Action<ScreenStage>[0]).Where(way => way != null)).ToArray(),
         };
 
         private static Action<ScreenStage> PickGood(string good) => stage => stage.Hud.OpenPrices(TacSimPricesSection.Prices, good);

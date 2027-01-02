@@ -3516,7 +3516,6 @@ namespace TacSim.Core
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
             Hud?.SocialModal?.ApplyRoom(rv.Id);
             Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
-            Hud?.EconomyPanels?.ApplyRoom(rv.Id);
             Hud?.Money?.ApplyRoom(rv.Id);
             Hud?.Prices?.ApplyRoom(rv.Id);
 

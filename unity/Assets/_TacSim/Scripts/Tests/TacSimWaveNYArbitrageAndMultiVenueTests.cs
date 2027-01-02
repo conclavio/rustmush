@@ -78,31 +78,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Formatters_SupportARemoteQuote()
-        {
-            Assert.AreEqual("+market/quote 301=5 remote", TacSimEconomyParsers.FormatMarketQuoteCommand(301UL, 5, remote: true));
-            Assert.AreEqual("+market/quote 301 remote", TacSimEconomyParsers.FormatMarketQuoteCommand(301UL, 0, remote: true));
-        }
-
-        [Test]
-        public void Panels_Expose19GoodsSeries_MultiVenueHistoryJobs_AndRemoteQuoteDispatch()
+        public void TheJobsBoard_IsAskedForAnotherPort_AndForTheCrew()
         {
             var panels = _hud.EconomyPanels;
-            Assert.AreEqual(20, panels.HistoryGoodsCountForTests);
-
-            // Raw ore and munitions have a series too, and a good that is chosen asks the feed and not the game.
-            _dispatched.Clear();
-            panels.SelectHistoryGoodForTests("metal_ore");
-            Assert.AreEqual("metal_ore", panels.SelectedHistoryGood);
-            panels.SelectHistoryGoodForTests("torpedo");
-            Assert.AreEqual("torpedo", panels.SelectedHistoryGood);
-            CollectionAssert.IsEmpty(_dispatched);
-
-            // Remote quote dispatch
-            _dispatched.Clear();
-            Assert.IsTrue(panels.TriggerRemoteQuoteForTests(301UL, 4));
-            Assert.AreEqual("+market/quote 301=4 remote", _dispatched[0]);
-
             // Multi-venue Jobs board + Crew filter
             _dispatched.Clear();
             Assert.IsTrue(panels.SetJobsVenueForTests("luna"));

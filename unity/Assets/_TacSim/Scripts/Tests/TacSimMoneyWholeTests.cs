@@ -105,6 +105,46 @@ namespace TacSim.Tests
             StringAssert.Contains("lapses in 21 h 5", Page(stage));
         });
 
+        /// <summary>A debt that a hint brought alone sets its own time, and the one of the other lists stays.</summary>
+        [Test]
+        public void EachListHasItsOwnTime() => With(TacSimMoneySection.Signatures, stage =>
+        {
+            const string debts = @"port.finance {""sections"":[""obligations""]}";
+            long now = stage.Server.Frames[Finance].Long("now_utc");
+            var rent = BookFeed.Debt(70, 500, "Ceres Freeport", canPay: false);
+            rent["due"] = JsonNode.Parse($@"{{""clock"":""utc"",""at"":{now + 60}}}");
+            stage.Server.Frames[Finance]["obligations"] = BookFeed.List(rent);
+            stage.Server.Change("port.finance/obligations");
+            stage.Pass(ScreenStage.SettleMs);
+            CollectionAssert.AreEqual(new[] { debts }, stage.Server.Asked);
+            stage.Server.Asked.Clear();
+            After(stage, 110f);
+            stage.Pass(ScreenStage.SettleMs);
+            CollectionAssert.IsEmpty(stage.Server.Asked);
+            After(stage, 15f);
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.IsTrue(stage.Server.Asked.Count == 1 && stage.Server.Asked[0].Contains("obligations"), string.Join("\n", stage.Server.Asked));
+            stage.Server.Asked.Clear();
+            Only(stage, "obligations");
+            After(stage, 400f);
+            stage.Pass(ScreenStage.SettleMs);
+            StringAssert.Contains("approvals", string.Join("\n", stage.Server.Asked));
+        }, stage =>
+        {
+            foreach (string list in new[] { "holds", "obligations", "contracts" }) Only(stage, list);
+            Row(stage, "approvals")["expires_utc"] = JsonNode.FromLong(stage.Server.Frames[Finance].Long("now_utc") + 400);
+        });
+
+        /// <summary>A charge that repeats is taken without a hint, on the clock of the game.</summary>
+        [Test]
+        public void TheNextTimeOfAList_IsThatOfItsFirstCharge()
+        {
+            var frame = JsonNode.Parse(@"{""now_ic"":1000,""now_utc"":50}");
+            var charge = JsonNode.Parse(@"{""rows"":[{""due"":{""clock"":""ic"",""at"":3400}},{""due"":{""clock"":""manual"",""at"":3}},{""due"":null}]}");
+            Assert.AreEqual(161.0, TacSimMarketBooks.NextTimeIn(charge, frame));
+            Assert.IsNull(TacSimMarketBooks.NextTimeIn(null, frame));
+        }
+
         // ---- Words ------------------------------------------------------------------------------------------------------
 
         private static ScreenPicture[] Pictures => ScreenPictures.All.Where(picture => picture.At == "trade Money").ToArray();

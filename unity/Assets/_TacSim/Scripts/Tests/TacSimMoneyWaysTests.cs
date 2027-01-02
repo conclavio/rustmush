@@ -11,8 +11,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The tabs Money and Prices &amp; listings in the head of the trade window, and every way in. Each of them is there once all of its sections have a page, and
-    /// until then the older body stands under the older name. The pages are stand-ins.
+    /// The tabs Money and Prices &amp; listings in the head of the trade window, and every way in. The pages are stand-ins.
     /// </summary>
     [TestFixture]
     internal sealed class TacSimMoneyWaysTests
@@ -20,13 +19,13 @@ namespace TacSim.Tests
         private static readonly Vector2 Board = new Vector2(1600f, 900f);
 
         /// <summary>The client beside the recorded server, in the Exchange Hall, with the window closed.</summary>
-        private static void With(Action<ScreenStage, Dictionary<string, DeskStandIn>, Dictionary<string, DeskStandIn>> check, bool prices = true)
+        private static void With(Action<ScreenStage, Dictionary<string, DeskStandIn>, Dictionary<string, DeskStandIn>> check)
         {
             using var stage = new ScreenStage(new ScreenPicture { Id = "money-ways" });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
             var ofMoney = DeskStandIn.Fill(stage.Hud.Money, TacSimMoneySections.Ids(TacSimMoneySection.Overview));
-            var ofPrices = prices ? DeskStandIn.Fill(stage.Hud.Prices, TacSimMoneySections.Ids(TacSimPricesSection.Prices)) : null;
+            var ofPrices = DeskStandIn.Fill(stage.Hud.Prices, TacSimMoneySections.Ids(TacSimPricesSection.Prices));
             ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = Board;
             stage.Hud.Terminal.LayOut(Board);
             check(stage, ofMoney, ofPrices);
@@ -51,21 +50,6 @@ namespace TacSim.Tests
             stage.Hud.GetComponentsInChildren<Button>(true).First(one => one.GetComponentInChildren<Text>(true)?.text == "CHECK DEBTS").onClick.Invoke();
             Assert.IsFalse(stage.Hud.InventoryModal.IsOpen);
         }
-
-        /// <summary>The money is there before the prices are. Until then the older tab has its name, and every way to the prices leads there.</summary>
-        [Test]
-        public void UntilThePricesStand_TheOlderTabHasItsName() => With((stage, _, __) =>
-        {
-            stage.Hud.Prices.Put("Prices", new DeskStandIn(stage.Hud.Prices.Host));
-            Assert.AreEqual("HistoryTabBody", Does(stage, () => stage.Hud.OpenPrices(TacSimPricesSection.Yours)));
-            CollectionAssert.AreEqual(new[] { "Exchange", "24-week history", "Jobs & crew", "Works & yard", "Money", "Sailing plan" }, Tabs(stage));
-            Assert.AreEqual("24-week history", stage.Hud.TradeTitleSnapshot);
-            Assert.IsFalse(Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
-            Assert.IsTrue(stage.Server.Asked.Any(ask => ask.Contains("market_history")), "the older tab asks as before");
-            Assert.AreEqual("MoneyTabBody Overview", Does(stage, () => stage.Hud.OpenMoney()));
-            Assert.AreEqual("HistoryTabBody", Does(stage, () => stage.PressNamed("TradeTab_History")));
-            Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => AskForDebts(stage)));
-        }, prices: false);
 
         [Test]
         public void TheSixTabs_StandInTheirOrder_WithRoomForHelpAndRefresh() => With((stage, _, __) =>
@@ -180,16 +164,6 @@ namespace TacSim.Tests
             stage.Hud.CloseTradeTerminal();
             stage.Pass(ScreenStage.SettleMs);
             Assert.AreEqual(string.Empty, Shown());
-        });
-
-        /// <summary>The older body is not built up behind the new one, and asks for nothing.</summary>
-        [Test]
-        public void TheOlderTabAsksForNothing_OnceThePricesStand() => With((stage, _, __) =>
-        {
-            stage.Server.Asked.Clear();
-            stage.Hud.OpenPrices();
-            stage.Pass(ScreenStage.SettleMs);
-            CollectionAssert.IsEmpty(stage.Server.Asked.Where(ask => ask.Contains("market_history") || ask.Contains("my_listings")));
         });
 
         [Test]

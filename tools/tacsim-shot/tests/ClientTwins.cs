@@ -140,7 +140,6 @@ namespace TacSim.UI
     {
         public GameObject? _tradePanel;
         public int ActiveTradeTab { get; set; }
-        public TacSimEconomyPanels? EconomyPanels { get; set; }
         public TacSimWorksTab? Works { get; set; }
         public TacSimDeskTab? Money { get; set; }
         public TacSimDeskTab? Prices { get; set; }
@@ -235,17 +234,7 @@ namespace TacSim.UI
 
     internal sealed class TacSimWorksTab { public string OpenSection { get; set; } = string.Empty; }
 
-    internal sealed class TacSimDeskTab
-    {
-        public string OpenSection { get; set; } = string.Empty;
-        public bool IsOffered { get; set; }
-    }
-
-    internal sealed class TacSimEconomyPanels
-    {
-        public GameObject _lotInspectorPanel = new();
-        public GameObject _postAskPanel = new(), _postBidPanel = new();
-    }
+    internal sealed class TacSimDeskTab { public string OpenSection { get; set; } = string.Empty; }
 
     internal sealed class TacSimDisplayOptions
     {

@@ -42,13 +42,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Track6_Doc48_Full24WeekHistory_PerTabIsolation_AndStaleHistoryClearing()
+        public void TheLinesOfTheGame_StandInTheTabThatWasOpen_AndSpeechStandsInNone()
         {
-            var weeks = new (long? ask, long? bid)[24];
-            for (int w = 0; w < 24; w++) weeks[w] = (42000 - 100 * w, w == 23 ? (long?)null : 36000 - 100 * w);
-            var series = BookFeed.List(BookFeed.Weeks("structural_alloys", "Structural Alloys", 42000, 36000, weeks));
-
-            var rootGo = new GameObject("TestDoc48History");
+            var rootGo = new GameObject("TestDoc48TabLines");
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -60,24 +56,11 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += emitted.Add;
 
                 hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: true);
-                CollectionAssert.IsEmpty(emitted, "the History tab asks its feed and sends no command");
-                hud.EconomyPanels.SelectHistoryGoodForTests("structural_alloys");
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Prices, autoQuery: true);
+                CollectionAssert.IsEmpty(emitted, "the tab of the prices asks its feeds and sends no command");
                 hud.AppendModalResponseLine("Structural Alloys: a line of the game.");
 
-                Assert.AreEqual("Structural Alloys", hud.EconomyPanels.LatestHistory.GoodLabel);
-                Assert.AreEqual(24, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
-                Assert.AreEqual("420.00cr", hud.EconomyPanels.LatestHistory.LatestAsk);
-                Assert.AreEqual("360.00cr", hud.EconomyPanels.LatestHistory.LatestBid);
-                StringAssert.Contains("·", hud.EconomyPanels.LatestHistory.BidSparkline);
-
-                // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
-                var histOut = typeof(TacSimEconomyPanels).GetField("_historyOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
-                StringAssert.DoesNotContain("Margit", histOut.text);
-
-                // Jobs tab has its own separate echo buffer — switching tabs must NOT show History text in Jobs (`U-M14`).
+                // Jobs tab has its own separate echo buffer — switching tabs must NOT show its text in Jobs (`U-M14`).
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
                 CollectionAssert.IsEmpty(emitted, "the Jobs tab asks its feeds too");
                 hud.AppendModalResponseLine("<color=#BBD8EE>Job #9: Haul 10t metals to stickney</color>");
@@ -85,12 +68,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Job #9", jobsOut.text);
                 StringAssert.DoesNotContain("Structural Alloys", jobsOut.text);
 
-                // Another good without a series does not keep the one of before.
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
-                Assert.AreEqual(0, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
-                StringAssert.Contains("No price history is kept here for <b>metals</b>.", hud.EconomyPanels.HistorySparkSummarySnapshot);
+                // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
+                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
+                StringAssert.DoesNotContain("Margit", jobsOut.text);
             }
             finally
             {
@@ -442,29 +422,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveB_InteractiveCards_JobsIndustryDebts_AndGraphicalPriceChart()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveBInteractiveCardsTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
-
-                // 1. 24-Week Graphical Chart bars
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
-                    ("market_history", BookFeed.List(BookFeed.Weeks("volatiles", "Volatiles", 11000, 9200, (11000, 9200), (10500, 8800), (10000, 8400)))));
-                Assert.AreEqual(6, hud.EconomyPanels.RenderedChartBarCount, "3 weeks x (ask+bid) = 6 graphical chart bars");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveD_TradeDeltaFloatingCallouts_OrbitalCollarReticle_AndSurfacePipelineStrip()
         {
             var rootGo = new UnityEngine.GameObject("WaveDMiningAndDeltasTest");
@@ -541,46 +498,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("EXTRACT ORE", hud.Overlays.OrbitalCollarPrimaryLabel);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
                 Assert.AreEqual("space:mine_laser", emitted[emitted.Count - 1]);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveG_ActiveContractsPortfolio_AndPersonalMarketDeskCards()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveGContractsAndMarketDeskTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 2. The player's listings and orders, with a WITHDRAW and an ACCEPT QUOTE that ask twice
-                emitted.Clear();
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
-                    ("my_listings", BookFeed.List(
-                        BookFeed.Listing(301, "ask", "metals", "Metal Concentrate", 10, 24000),
-                        BookFeed.Listing(302, "bid", "volatiles", "Volatiles", 15, 9500))),
-                    ("my_orders", BookFeed.List(BookFeed.Order(88, "open", 5, "metal concentrate", 100000))));
-                Assert.AreEqual(2, hud.EconomyPanels.ParsedPersonalListingCount);
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedOpenQuoteCount);
-
-                var withdrawBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "WITHDRAW");
-                withdrawBtn.onClick.Invoke();
-                CollectionAssert.DoesNotContain(emitted, "+market/withdraw 301");
-                withdrawBtn.onClick.Invoke();
-                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "ACCEPT QUOTE").onClick.Invoke();
-                CollectionAssert.DoesNotContain(emitted, "+market/accept #88");
-                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM ACCEPT").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+market/withdraw 301");
-                CollectionAssert.Contains(emitted, "+market/accept #88");
-
-                // 3. Personal post formatter converts human credits into server minor units
-                Assert.AreEqual("+market/post #99 price=250000 days=7", TacSimEconomyParsers.FormatPersonalPostCommand("#99", 2500m, 7));
             }
             finally
             {
@@ -1268,68 +1185,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveME_HistoryBuySellSignals()
-        {
-            var rootGo = new GameObject("WaveMEHistoryAndWorksTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 30, ""published_ic_secs"": 2592000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""best_bid_qty"": 120, ""is_current_port"": false }
-                            ],
-                            ""metal_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""best_bid_qty"": 200, ""is_current_port"": true }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#930"", ""hull_name"": ""Refinery Tug"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 13000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good_id"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""cost_source"": ""mined"" },
-                                { ""good_id"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""quantity"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""cost_source"": ""mined"" }
-                            ]
-                        }
-                    }
-                }"));
-
-                // 1. 24-week history Buy Signal when latest ask drops sharply below 24w average
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
-                    BookFeed.Weeks("volatiles", "Volatiles", 8000, 7000, (8000, 7000), (10000, 8500), (11000, 9000), (11000, 9500)))));
-                Assert.AreEqual("buy", hud.EconomyPanels.LatestHistory.SignalKind);
-                Assert.IsTrue(hud.EconomyPanels.LatestHistory.AskAverageMajor.HasValue);
-                Assert.AreEqual(100.0, hud.EconomyPanels.LatestHistory.AskAverageMajor.Value, 0.01);
-                // Review B-139: 4-week sample displays actual window length ("4w avg") instead of fixed "24w avg"
-                StringAssert.Contains("BUY SIGNAL (-20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
-                StringAssert.Contains("Avg 100.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
-
-                // 2. Price history Sell Signal when latest bid surges above 4w average
-                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
-                    BookFeed.Weeks("metals", "Metals", 34000, 30000, (34000, 30000), (29000, 25000), (28000, 23000), (27000, 22000)))));
-                Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
-                StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
-                StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveMF_OrbitalOreHoldReturnBannerBestPortAndGuards()
         {
             var rootGo = new GameObject("WaveMFOreReturnTestRoot");
@@ -1490,75 +1345,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.InventoryModal.VisibleLockerFilteredVaultCount);
                 StringAssert.Contains("Carbon Ore", hud.InventoryModal.LockerVaultRowsSnapshot);
                 StringAssert.DoesNotContain("Metals", hud.InventoryModal.LockerVaultRowsSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveMJ_PersonalMarketPostPricingAssistantAndUndercutPresets()
-        {
-            var rootGo = new GameObject("WaveMJPersonalPostTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"",
-                    ""listings"": [
-                        { ""id"": 501, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""vendor_name"": ""House"", ""available_qty"": 50, ""unit_price_minor"": 25000, ""price_text"": ""250.00cr"" },
-                        { ""id"": 502, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Buyer"", ""available_qty"": 30, ""unit_price_minor"": 21000, ""price_text"": ""210.00cr"" }
-                    ],
-                    ""ship"": {
-                        ""hull_id"": ""#980"", ""hull_name"": ""Market Maker"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
-                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 30, ""stores_limit_days"": 120,
-                            ""items"": [
-                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.EconomyPanels.SetPersonalPostOpen(true);
-                Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
-
-                // 1. A good is none of the choices (Review B-58), so nothing goes out.
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false,""is_personal"":true}"))));
-                hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("metals", 275m, 7);
-                Assert.IsFalse(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
-                Assert.AreEqual(0, emitted.Count);
-
-                // 2. A lot of metals flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
-                hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 275m, 7);
-                StringAssert.Contains("Best Ask 250.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Best Bid 210.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Above best ask (+10%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Hold 10t ~2613cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-
-                // 3. Undercut preset sets 247cr (-1% below 250cr), shows net proceeds (~2347cr), and emits +market/post lot#0123456789abcdef price=24700 days=7
-                Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("undercut"));
-                Assert.AreEqual("247", hud.EconomyPanels.PersonalPostPriceTextForTests);
-                StringAssert.Contains("Undercuts best ask (-1%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Hold 10t ~2347cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                Assert.IsTrue(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
-                CollectionAssert.Contains(emitted, "+market/post lot#0123456789abcdef price=24700 days=7");
-
-                // 4. Match Bid preset sets 210cr -> Review B-79: warns to sell into bid to avoid 1% listing fee (never claims "Instant fill")
-                Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("match_bid"));
-                Assert.AreEqual("210", hud.EconomyPanels.PersonalPostPriceTextForTests);
-                StringAssert.DoesNotContain("Instant fill", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("sell into bid to avoid 1% listing fee", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
             }
             finally
             {
@@ -2544,84 +2330,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNG_PriceHistoryLiveBookContextAndExchangeJump()
-        {
-            var rootGo = new GameObject("WaveNGHistoryLiveBridgeTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""credits_text"": ""1,000.00cr"",
-                    ""listings"": [
-                        { ""id"": 701, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 30, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"" },
-                        { ""id"": 702, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 25, ""unit_price_minor"": 8500, ""price_text"": ""85.00cr"", ""funded"": true },
-                        { ""id"": 703, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Ceres House"", ""available_qty"": 20, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"" }
-                    ],
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metals"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""best_ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""best_bid_qty"": 25, ""is_current_port"": true },
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""best_bid_qty"": 80, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#1010"", ""hull_name"": ""Chart Trader"", ""docked"": true,
-                        ""stowage"": {
-                            ""cargo_kg"": 12000, ""cargo_limit_kg"": 100000,
-                            ""items"": [
-                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 12, ""unit"": ""t"", ""mass_kg"": 12000 }
-                            ]
-                        }
-                    }
-                }"));
-
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history",
-                    BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 9000, 8500, (9000, 8500), (11000, 10500)))));
-
-                // 1. Live book context strip compares live ask/bid vs 24w avg (avg ask = 100cr -> -10%), shows hold valuation and best remote bid
-                Assert.IsTrue(hud.EconomyPanels.IsHistoryLiveStripVisible);
-                StringAssert.Contains("Ask <b>90.00cr</b>", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("-10% vs 24w", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("afford 11", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("Hold: 12t", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("~1020cr here", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("135.00cr", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("Stickney Yards", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                StringAssert.Contains("+45cr/t", hud.EconomyPanels.HistoryLiveSummarySnapshot);
-                Assert.IsTrue(hud.EconomyPanels.IsHistoryBuyJumpVisible);
-                Assert.IsTrue(hud.EconomyPanels.IsHistorySellJumpVisible);
-                Assert.AreEqual("SELL HELD (12t)", hud.EconomyPanels.HistorySellJumpLabelSnapshot);
-
-                // 2. 1-click Buy jump switches to Exchange Book filtered to BuyAsks + "metals"
-                Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
-                Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
-                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
-                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
-
-                // 3. 1-click Sell Held jump switches to Exchange Book filtered to SellBids + "metals"
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
-                Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimTradeView.Wanted, hud.Exchange.View);
-                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
-                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveNI_SpaceMiningDroneBayCapacityStandoffGuardAndReset()
         {
             var rootGo = new GameObject("WaveNIDroneBayStandoffTestRoot");
@@ -2700,61 +2408,6 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveNJ_PersonalListingsCompetitiveAuditRepriceAndWithdrawAllStale()
-        {
-            var rootGo = new GameObject("WaveNJPersonalListingAuditTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2,500.00cr"",
-                    ""listings"": [
-                        { ""id"": 42, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Me"", ""available_qty"": 10, ""unit_price_minor"": 12500, ""price_text"": ""125.00cr"", ""is_personal"": true },
-                        { ""id"": 10, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 30, ""unit_price_minor"": 11000, ""price_text"": ""110.00cr"" },
-                        { ""id"": 43, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Me"", ""available_qty"": 5, ""unit_price_minor"": 3500, ""price_text"": ""35.00cr"", ""is_personal"": true },
-                        { ""id"": 11, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Ceres House"", ""available_qty"": 40, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"" },
-                        { ""id"": 44, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Me"", ""available_qty"": 15, ""unit_price_minor"": 8000, ""price_text"": ""80.00cr"", ""funded"": true, ""is_personal"": true },
-                        { ""id"": 12, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 50, ""unit_price_minor"": 9200, ""price_text"": ""92.00cr"", ""funded"": true }
-                    ]
-                }"));
-
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_listings", BookFeed.List(
-                    BookFeed.Listing(42, "ask", "metals", "Refined Metals", 10, 12500), BookFeed.Listing(43, "ask", "volatiles", "Volatiles", 5, 3500),
-                    BookFeed.Listing(44, "bid", "metals", "Refined Metals", 15, 8000))));
-
-                // 1. Audit flags #42 UNDERCUT (+15.00cr vs 110.00cr), #43 TOP OF BOOK (-5.00cr vs next), #44 OUTBID (-12.00cr vs 92.00cr)
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedPersonalListingCount);
-                Assert.AreEqual(2, hud.EconomyPanels.StalePersonalListingCountSnapshot);
-                StringAssert.Contains("#42: UNDERCUT (+15.00cr vs 110.00cr)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
-                StringAssert.Contains("#43: TOP OF BOOK (-5.00cr vs next)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
-                StringAssert.Contains("#44: OUTBID (-12.00cr vs 92.00cr)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
-
-                // 2. Suggested undercut target (108cr = floor(110*0.99)) is shown as a non-destructive hint (Review B-58: no broken 1-click Reprice)
-                Assert.AreEqual(108, hud.EconomyPanels.FirstRepriceSuggestedCrSnapshot);
-                Assert.AreEqual(0, emitted.Count);
-
-                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then runs #42 and #44 and spares Top-of-Book #43
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
-                Assert.IsTrue(hud.EconomyPanels.IsWithdrawAllStaleArmedSnapshot);
-                Assert.AreEqual(0, emitted.Count);
-                Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
-                CollectionAssert.AreEqual(new[] { "+market/withdraw 42", "+market/withdraw 44" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
             }
             finally
             {
@@ -2844,60 +2497,6 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void WaveNL_PublicMarketDepthOrderBookLadderAndCrossPortQuery()
-        {
-            var rootGo = new GameObject("WaveNLPublicDepthLadderTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-
-                // 1. The order book of the port here, with its levels, what buyers can pay for, and the volume-weighted price
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("order_depth",
-                    BookFeed.Depth("metals", new[] { (9000L, 30), (9400L, 10), (10200L, 40) }, new[] { (8500L, 12) }, last: 9500, wholeLots: 2)));
-
-                Assert.IsTrue(hud.EconomyPanels.IsHistoryDepthCardVisible);
-                Assert.IsTrue(hud.EconomyPanels.LatestMarketDepth.HasData);
-                Assert.AreEqual("metals", hud.EconomyPanels.LatestMarketDepth.GoodCode);
-                Assert.AreEqual("ceres", hud.EconomyPanels.LatestMarketDepth.Venue);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestMarketDepth.Levels.Count);
-                Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.TotalDepthQty);
-                // VWAP = (9000*30 + 9400*10 + 10200*40) / 80 = (270000 + 94000 + 408000) / 80 = 772000 / 80 = 9650 (96.50cr)
-                Assert.AreEqual(9650L, hud.EconomyPanels.LatestMarketDepth.WeightedAvgMinor);
-                Assert.AreEqual(30, hud.EconomyPanels.LatestMarketDepth.Levels[0].CumulativeQty);
-                Assert.AreEqual(40, hud.EconomyPanels.LatestMarketDepth.Levels[1].CumulativeQty);
-                Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.Levels[2].CumulativeQty);
-                StringAssert.Contains("[PUBLIC DEPTH — METALS @ CERES]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("Last: <b>95.00cr</b> · Band: 90.00cr..102.00cr · 7d Vol: <b>18400.00cr</b>", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("2 sold only whole", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("BIDS: <color=#77DDFF><b>85.00cr</b></color> ×12", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("Depth: 80 units (VWAP 96.50cr)", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("90.00cr</b></color> ×30", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("cum 80", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-
-                // 2. Of another port there is its daily bulletin and no more (Q-53-10), and the button sends nothing.
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""market_bulletins"": { ""age_ic_hours"": 5, ""by_good"": { ""metals"": [
-                    { ""venue"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""best_ask_minor"": null }] } } }"));
-                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenue());
-                StringAssert.Contains("BOOK:", hud.EconomyPanels.HistoryDepthSummarySnapshot, "the port here has its own book");
-                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenue());
-                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                StringAssert.Contains("From the daily bulletin, 5 IC hours old.\nAsk none  |  Bid <b>280.00cr</b> ×40", hud.EconomyPanels.HistoryDepthSummarySnapshot);
-                CollectionAssert.IsEmpty(emitted);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
 
         [Test]
         public void WaveNM_HaulPostReadinessLockerGuardQuickFixAndBondEconomics()
@@ -3172,63 +2771,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNR_OpenBuyerQuotesAffordabilityAuditAndTwoClickBatchAccept()
-        {
-            var rootGo = new GameObject("WaveNROpenQuotesAuditTestRoot");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 1. Balance 1500cr with two open quotes totaling 1800cr (1000cr + 800cr) -> flags Short 300.00cr and disables batch Accept All
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 150000
-                }"));
-                void Orders() => BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_orders", BookFeed.List(
-                    BookFeed.Order(701, "open", 10, "metals", 100000), BookFeed.Order(702, "open", 8, "metals", 80000), BookFeed.Order(703, "paid", 5, "metals", 25000))));
-                Orders();
-
-                Assert.AreEqual(3, hud.EconomyPanels.ParsedOpenQuoteCount);
-                Assert.AreEqual(2, hud.EconomyPanels.OpenQuotesBatchCountSnapshot);
-                Assert.AreEqual(180000L, hud.EconomyPanels.OpenQuotesTotalMinorSnapshot);
-                StringAssert.Contains("Open Quotes (2): Total 1800.00cr · Short 300.00cr (1500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
-                Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                Assert.AreEqual(0, emitted.Count);
-
-                // 2. Balance 2500cr -> all affordable; 2-click armed batch Accept All arms on click 1 and emits both +market/accept commands on click 2
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000
-                }"));
-                Orders();
-
-                StringAssert.Contains("Open Quotes (2): Total 1800.00cr · All Affordable (2500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
-                Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
-                Assert.AreEqual("ACCEPT ALL (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
-                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
-
-                Assert.IsFalse(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                Assert.AreEqual(0, emitted.Count);
-                Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesArmed);
-                Assert.AreEqual("CONFIRM ACCEPT (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                CollectionAssert.AreEqual(new[] { "+market/accept #701", "+market/accept #702" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
-                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void ReviewLQNR_PR1_ServerAuthenticTradePortP1Guards()
         {
             // B-58: +market/post rejects bare goods slugs, and accepts 16-hex lot IDs and #hull refs
@@ -3334,40 +2876,8 @@ namespace TacSim.Tests
             Assert.IsNotNull(fixturePath, "Expected shared T-11 parity fixture web/src/lib/fixtures/trade_twin_parity.json");
             var fx = JsonNode.Parse(System.IO.File.ReadAllText(fixturePath));
 
-            // 1. .50 midpoint rounding parity (B-88, B-79)
+            // 1. .50 midpoint rounding parity (B-88, B-79). What the web says of a price for a listing has no twin here any more.
             var r = fx["rounding_half_up"];
-            var roundState = new TacSimTradeAndShipState();
-            roundState.ApplyPortTradeFeed(JsonNode.Parse($@"{{
-                ""enabled"": true, ""venue"": ""{r.Str("venue", "ceres")}"",
-                ""listings"": [
-                    {{ ""id"": 501, ""side"": ""ask"", ""good"": ""{r.Str("good", "metals")}"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": {r.Long("best_ask_minor", 0)}, ""price_text"": ""102.50cr"", ""funded"": true }},
-                    {{ ""id"": 502, ""side"": ""bid"", ""good"": ""{r.Str("good", "metals")}"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": {r.Long("best_bid_minor", 0)}, ""price_text"": ""98.50cr"", ""funded"": true }}
-                ],
-                ""ship"": {{
-                    ""hull_id"": ""#901"", ""hull_name"": ""Dray"", ""docked"": true,
-                    ""stowage"": {{
-                        ""vault_id"": 101, ""charter_locked"": false,
-                        ""cargo_kg"": {r.Int("hold_qty", 10) * 1000}, ""cargo_limit_kg"": 100000,
-                        ""items"": [
-                            {{ ""good"": ""{r.Str("good", "metals")}"", ""label"": ""Metals"", ""qty"": {r.Int("hold_qty", 10)}, ""unit"": ""t"", ""reference_minor"": 20000 }}
-                        ]
-                    }}
-                }}
-            }}"));
-            Assert.IsTrue(roundState.TryEvaluatePersonalPostPricing(r.Str("good", "metals"), (decimal)r.Double("draft_price_cr", 0), out var postHint));
-            Assert.AreEqual(r.Int("expected_match_ask_cr", 0), postHint.MatchAskCr);
-            Assert.AreEqual(r.Int("expected_undercut_ask_cr", 0), postHint.UndercutAskCr);
-            Assert.AreEqual(r.Int("expected_match_bid_cr", 0), postHint.MatchBidCr);
-            Assert.AreEqual(r.Str("expected_competitiveness_kind", string.Empty), postHint.CompetitivenessKind);
-            StringAssert.DoesNotContain("Instant fill", postHint.CompetitivenessText);
-            StringAssert.Contains("sell into bid", postHint.CompetitivenessText);
-            Assert.AreEqual(r.Long("expected_est_hold_proceeds_minor", 0), postHint.EstHoldProceedsMinor);
-
-            Assert.IsTrue(roundState.TryEvaluatePersonalListingAudit(
-                r.Str("audit_listing_id", "#901"), false, "metals", (long)(decimal.Parse(r.Str("audit_my_price_text", "110.00cr").Replace("cr", string.Empty), System.Globalization.CultureInfo.InvariantCulture) * 100m), r.Str("venue", "ceres"), out var audit));
-            Assert.AreEqual(r.Str("expected_audit_status_kind", string.Empty), audit.StatusKind);
-            Assert.AreEqual(r.Int("expected_audit_suggested_reprice_cr", 0), audit.SuggestedRepriceCr);
-
             var basisState = new TacSimTradeAndShipState();
             basisState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"",
@@ -3532,7 +3042,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewB83_B84_B140_B143_UnityTradePortFixes()
+        public void ReviewB83_B143_UnityTradePortFixes()
         {
             // B-83: Co-op buyout lay computes strictly from price above reference (0 lay when bid <= reference)
             var coopTrade = new TacSimTradeAndShipState();
@@ -3579,32 +3089,6 @@ namespace TacSim.Tests
             Assert.IsTrue(exactKgTrade.TryEvaluateSailingOrderLegPreview(true, "metals", "count", 1, 0, "stickney", out var legPrev));
             Assert.AreEqual(0, legPrev.MaxFitQty);
             Assert.IsTrue(legPrev.ExceedsCapacity);
-
-            // B-84 + B-140: Depth venues cycle ONLY shipped commercial ports; 0 credits flags quotes as short (not affordable)
-            var rootGo = new GameObject("ReviewB84B140Root");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                var cycled = new List<string>();
-                for (int i = 0; i < 6; i++)
-                    cycled.Add(hud.EconomyPanels.CycleDepthVenue());
-                CollectionAssert.AreEqual(new[] { "ceres", "stickney", "luna", "deimos", "isidis", "titan" }, cycled);
-
-                // B-140: Explicit 0 credits marks open quotes as unaffordable (SHORT CREDITS)
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"" }"));
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
-                    ("my_orders", BookFeed.List(BookFeed.Order(801, "open", 5, "metals", 50000), BookFeed.Order(802, "open", 5, "metals", 50000))));
-                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
-                Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
-                StringAssert.Contains("Short 1000.00cr (0.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
         }
 
         [Test]

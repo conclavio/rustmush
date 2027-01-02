@@ -316,17 +316,18 @@ tracker does.
 **The window** (`TacSimTerminal`) has the room beside the left column and grows with the screen. Its head says the place, the title of
 the open tab or shop, how full the ship is, and the player's credits. What nobody has told reads `unknown`. While the ship lies
 at another port, the head shows the locker here when it is open, and else says that no ship of the player is here.
-- **The five tabs** are the Exchange, the price history, jobs and crew, [works and yard](#the-works), and [the sailing plan](#the-sailing-plan). The code
-  of the history and the jobs is in `TacSimEconomyPanels`.
+- **The six tabs** are the Exchange, [prices and listings](#prices-and-listings), jobs and crew, [works and yard](#the-works), [money](#money), and
+  [the sailing plan](#the-sailing-plan). The code of the jobs is in `TacSimEconomyPanels`.
+- **A press on the credits** in the head opens the money.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
 - **Esc** leaves a field first, as in every window, then closes the list of the shops or the help page, then the window. A run of trades
   goes on when a field is left. Closing the window in any way stops the run. The keys 1 to 9 pick nothing here.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
-- **On History and Jobs the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
-  tab, and scrolls from there. The lists have the rest. It never moves a row under the mouse.
-- **`Refresh`** in the head asks again for what the open tab shows, on the Exchange and on the works.
+- **On Jobs the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
+  tab, and scrolls from there. The list has the rest. It never moves a row under the mouse.
+- **`Refresh`** in the head asks again for what the open tab shows, on every tab but the jobs and the sailing plan.
 
 **The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
 four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
@@ -476,6 +477,55 @@ the room that the server sends. The server sends none for the Co-op yard: its ro
 **Elsewhere:** a mind is sealed in the window of the minds, which has the proving bench as its fifth tab. Nothing tells when a run of the bench is over, so
 `Refresh Runs` asks. A rig goes down the ramp with a mind from the vehicle bay, on a pad: name the mind (`filed:12`, `draft:name`) and press the button of the rig. The corridor atlas, the
 world clock and the rules packs are typed (`@corridor/show`, `@tacsim/time show`, `@tacsim/pack list`).
+
+## Money
+
+The tab `Money` is a desk with a sidebar, as the works is. Its frame is `TacSimDeskTab`, the same class as that of [prices and listings](#prices-and-listings): the sections,
+the one desk of all acts, and what the server has against them. It is read from everywhere. What needs a place, such as `Withdraw`, is off with the reason of the server.
+- **`TacSimMoneyState` reads the feeds.** Accounts, signatures, held money, debts and contracts come with one question, whichever section is open. Vaults, things, lots and
+  loans are asked for only while their page shows them. No hint tells that a debt can be paid now, so a new answer about the accounts asks for the debts and the contracts again, once.
+- **The sidebar counts** the payments that wait for a signature, the contracts that are not over, and the player's own debts. Before the answer it counts nothing.
+- **Nothing is sorted by amount, and nothing is called urgent.** Each list names its order. `Needs you` goes by the time that is left.
+- **Time on the real clock** (signatures, loans) is said alone, and time on the clock of the game has the player's own time first. Hours stay beside days.
+- **What an act only prints** comes in the log, and a line under its button says so.
+
+**`Overview`** (`TacSimMoneyOverview`) has the player's own account with what is set aside on it, the other accounts, and `Needs you`: what waits for the player's signature or
+word, and debts that can be paid, are late, or are not covered when they fall due. A charge that is covered and taken by itself is one quiet line at the foot of the account.
+The act there is the act of the section, with the same id, so after one press both read `Sent`.
+
+**`Accounts`** (`TacSimMoneyAccounts`, `TacSimPayForm`) has the accounts with what is set aside, and one form with two halves, `Pay` and `Set aside`. Accounts and people are
+picked by name, and `Type a number` takes any other. After an answer that asks for signatures the form keeps its content and says so: the payment goes out when the player sends it again.
+
+**`Signatures`** and **`Debts`** (`TacSimSignaturesView`) are tables. `It is the last signature` is said only of a payment out of one account: with several the server does not say
+for which of them the player signs. A debt without a button has one sentence in its place. The reason of the server stands there only for a debt of the player's own, since of any other it
+says that the player owes none.
+
+**`Contracts`** (`TacSimContractsView`) is a list, and beside it the open contract with its parties, terms and conditions. The conditions are numbered from 1, and the command counts from 0.
+Raw words of a condition are cut to a line with `Show all`.
+
+**`Things and loans`** (`TacSimThingsView`, `TacSimLendCard`) and **`Vaults`** (`TacSimVaultsView`) are tables over the whole width. The three forms stand behind three buttons at the
+lower edge, one at a time. Where a thing can go into several vaults, the pick in the list is the first press. Cargo of a lost ship has a group of its own.
+
+## Prices and listings
+
+The tab `Prices & listings` is the other desk of that class. `TacSimPricesState` holds its feeds and the good that is picked.
+
+**`Prices`** (`TacSimPricesView`) is about one good: four figures, the chart of past prices, the book of this port, the player's own rows, and the other ports. The box of the good has every good on
+the board and in the hold, in three groups by name. It opens on the good of this session, else on that of the quest, else on the first by name. Away from a port it has the goods of the bulletin, and only the other ports are shown.
+- **The figures `A house asks` and `A house pays` are of the houses alone**, as the record of past prices is. So `no house sells it now` can stand over a book with a player's lot in it.
+- **The chart** (`TacSimKitPriceChart`, `TacSimPriceScale`) has a mark for each week, and no line over a week that nobody kept. Its axis ends with this week, also when the record ends before. The lowest line of the
+  scale is said under it, and is never over the lowest price.
+- **The book** (`TacSimPriceBook`) has sellers from the lowest price and buyers from the highest, twelve rows a side. Who stands behind a row is not in the feed of the book. The client takes it from the
+  board, and only when that one has exactly as many listings as the row says. While the board has a second page no row has such a word. The chip `yours` is found in the same way.
+- **The other ports** stand by the time of the flight, each with its prices from the free bulletin. They have no gain and no link.
+
+**`Yours`** (`TacSimYoursView`) has the player's listings and bids, orders and sales. An order is paid where it was made, and elsewhere the button says where that is. `Pay all` takes the orders that can be paid here, one
+after another, and meanwhile no other act of the tab goes out. Nothing says how a price compares with another.
+
+**`Lots`** (`TacSimLotsView`) has the lots with their store: split, merge, dissolve, and `Sell it`, which opens the form with the lot. At the foot loose goods are made into a lot.
+
+**`Post an offer`** (`TacSimOfferView`, `TacSimOfferForms`) has two forms beside each other. An ask sells a lot, a ship or a facility, and a bid waits for a seller. The fields and the foot stand still, and the sums between them scroll where there is no room.
+The buttons at the price write it into the field and send nothing. The command carries a price for one unit in the smallest coin. An organization whose lot is sold pays the fee and gets the money, and its places for listings are not the player's 32.
 
 ## The sailing plan
 

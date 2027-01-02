@@ -184,7 +184,7 @@ namespace TacSim.UI
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
-            bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.History && !IsHistoryOld;
+            bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Prices;
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices ? ActiveTradeTab : (TradeTerminalTab?)null);
             Works?.FollowFeeds(isWorks, feeds);
             Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);

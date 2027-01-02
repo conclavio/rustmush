@@ -20,7 +20,6 @@ namespace TacSim.Tests
             Stage.Hud.BindWsClient(Stage.Server.Client);
             Stage.Pass(ScreenStage.SettleMs);
             Size(1600f, 900f);
-            Stage.Hud.PutPricePages();
             Stage.Server.Asked.Clear();
             then?.Invoke(Stage.Server);
             Open(section);

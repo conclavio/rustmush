@@ -218,9 +218,9 @@ namespace TacSim.UI
                 Works.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Money)
                 Money.Draw();
-            else if (ActiveTradeTab == TradeTerminalTab.History && !IsHistoryOld)
+            else if (ActiveTradeTab == TradeTerminalTab.Prices)
                 Prices.Draw();
-            else if (ActiveTradeTab == TradeTerminalTab.History || ActiveTradeTab == TradeTerminalTab.Jobs)
+            else if (ActiveTradeTab == TradeTerminalTab.Jobs)
                 EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
         }
     }

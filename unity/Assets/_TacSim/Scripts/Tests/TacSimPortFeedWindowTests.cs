@@ -404,7 +404,7 @@ namespace TacSim.Tests
             StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
             CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""obligations""]}" }, _server.Asked);
             Assert.IsNull(World.PayFirstFineButtonForTests);
-            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge. What an organization owes is in the treasury."));
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge. What an organization owes stands under Money, in the trade terminal."));
         }
 
         // ---- What the client sends by itself -----------------------------------------------------------------

@@ -65,35 +65,33 @@ namespace TacSim.Tests
             return foot - top;
         }
 
-        private static string BoxOf(ScreenStage stage) => Body(stage).name switch { "HistoryTabBody" => "HistoryViewport", _ => "JobsViewport" };
-
         private static void Answers(ScreenStage stage, int lines)
         {
             for (int i = 0; i < lines; i++) stage.Game.SimulateServerSystemLineForTests($"Line {i} of the answer.");
         }
 
         [Test]
-        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-debts", stage =>
+        public void TheWordsKeepTheirHeight_WhileAFirstPressWaits() => With("trade-jobs", stage =>
         {
-            stage.Press("WITHDRAW");
+            stage.Press("Post Escort");
             Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
-            float before = High(stage, "HistoryViewport");
+            float before = High(stage, "JobsViewport");
             Answers(stage, 30);
-            Assert.AreEqual(before, High(stage, "HistoryViewport"), "the button can be in the last row");
+            Assert.AreEqual(before, High(stage, "JobsViewport"), "the button can be in the last row");
             stage.Hud.EconomyPanels.DisarmConfirm();
             Answers(stage, 1);
-            Assert.AreEqual(132f, High(stage, "HistoryViewport"));
+            Assert.AreEqual(132f, High(stage, "JobsViewport"));
         });
 
         [Test]
-        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-debts", stage =>
+        public void ALongLineCountsWithEveryLineThatItTakes_AlsoAtAnotherWidth() => With("trade-jobs", stage =>
         {
             // A letter is 8 wide in the tests, and the words have 1042: 130 letters.
             stage.Hud.AppendModalResponseLine(string.Join(" ", Enumerable.Repeat("seventy", 80)), resetPreviousResponses: true);
-            float narrow = High(stage, "HistoryViewport");
+            float narrow = High(stage, "JobsViewport");
             Assert.AreEqual(5 * 13f * TacSimFonts.BuiltInLine + 8f, narrow, 0.01f);
             Frame(stage, Wide);
-            Assert.AreEqual(4 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "HistoryViewport"), 0.01f);
+            Assert.AreEqual(4 * 13f * TacSimFonts.BuiltInLine + 8f, High(stage, "JobsViewport"), 0.01f);
         });
 
         [TestCase("sailing-plan")]
@@ -139,7 +137,7 @@ namespace TacSim.Tests
         [Test]
         public void NothingOfATabIsOnTheScreen_WhileItsHelpIs() => WithHelp((stage, asked) =>
         {
-            foreach (var tab in Tabs.Where(stage.Hud.Terminal.Has))
+            foreach (var tab in Tabs)
             {
                 stage.PressNamed(TacSimTerminal.TabName + tab);
                 string[] was = Bodies(stage);

@@ -13,7 +13,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimDoc48EconomyTests
     {
         [Test]
-        public void Track6_Doc48_EscortHullDbref_DecoupledHaulGood_AndCanonicalPortsDock()
+        public void Track6_Doc48_EscortHullDbref_HaulGood_AndCanonicalPortsDock()
         {
             using var ws = new MushWsClient();
             var rootGo = new GameObject("TestDoc48JobsAndPorts");
@@ -68,13 +68,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, emitted.Count);
                 Assert.AreEqual("+escort/post #42 to=luna fee=250 go", emitted[1]);
 
-                // 3. `Post Haul` is decoupled from History tab's `SelectedHistoryGood` (`U-M15`).
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                var metalsHistoryBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "Metals");
-                metalsHistoryBtn.onClick.Invoke();
-                Assert.AreEqual("metals", hud.EconomyPanels.SelectedHistoryGood);
-                Assert.AreEqual("volatiles", hud.EconomyPanels.SelectedHaulGood, "History selection must not silently mutate Jobs haul good");
-
+                // 3. `Post Haul` has a good of its own.
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
                 emitted.Clear();
                 var postHaulBtn = FindButton(hud.EconomyPanels.JobsTabBody.transform, "Post Haul");

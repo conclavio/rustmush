@@ -384,7 +384,7 @@ namespace TacSim.Tests
             Follow("vault:170", "Your orders");
             Assert.AreEqual((TradeTerminalTab.Industry, TacSimWorksSection.Orders), (stage.Hud.ActiveTradeTab, stage.Hud.Works.Section));
             Follow("vault:169", "Lots");
-            Assert.AreEqual(TradeTerminalTab.History, stage.Hud.ActiveTradeTab);
+            Assert.AreEqual(TradeTerminalTab.Prices, stage.Hud.ActiveTradeTab);
             Follow("vault:169", "Cargo");
             Assert.IsTrue(stage.Hud.InventoryModal.IsOpen);
         });

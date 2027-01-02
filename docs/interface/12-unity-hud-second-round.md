@@ -177,7 +177,7 @@ Nothing here holds up the next cuts.
 - **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
   (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
   share. The cargo window has its own board in a later batch.
-- **Two tabs of the terminal** (history, jobs) have their old rows, words and buttons in the new window. Only their heights
+- **One tab of the terminal** (jobs) has its old rows, words and buttons in the new window. Only their heights
   are new. The help page is in the new look.
 - **The advisors of the works** are gone from Unity, with the strip `REFINING MARGINS` and the list `Ore Chains`: each named a best run
   or port. The rows of the catalog say how many runs the hold covers and where the product sells, and leave the choice to the player.
@@ -727,3 +727,75 @@ The owner can overrule each.
 - **The fight on the ground** still has the older minimap, contacts and brackets.
 - **Not from the server:** the cell of the ramp, so slot 6 says `the drive and 13 s` also beside it, what a rig has in tow, whether the player may mine a claimed block, and how much is left in a pocket.
 - **Not run against a real server.** Maps and states come from recorded stories and frames made out of them.
+
+## 16. Money, and prices and listings (boards 10a and 10b) as they are built
+
+What they do is in [07](07-unity-client.md#money). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 10a-1 | `coop-treasury`, `money-quiet`, `money-late`, `money-none` |
+| 10a-2 | `money-contracts`, `money-contract-raw`, `money-disputed` |
+| 10a-3 | `money-accounts`, `money-set-aside`, `money-pick`, `money-signatures-wait` |
+| 10a-4 | `coop-assets`, `coop-loans`, `coop-vaults` |
+| 10b-1 | `trade-history`, `prices-one-week`, `prices-one-side`, `trade-depth`, `prices-goods`, `prices-away` |
+| 10b-2 | `trade-listings`, `trade-listings-confirm`, `trade-listings-refused`, `yours-states` |
+| 10b-3 | `offer-ask`, `offer-ask-org`, `offer-ship`, `offer-bid`, `offer-away` |
+| Without a board | `money-signatures`, `trade-debts`, `prices-lots` |
+| The parts alone | `kit-prices` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| 10a-1 | `lapses in 23 h (23 game days)` | `lapses in 23 h 57 min`, real time alone | A signature runs on the real clock, and no minute is hidden |
+| 10a-1 | The berth under `Needs you` with `Pay now` off | A quiet line at the foot of the account, with the link `Debts` | It pays itself, as the brief says. It comes under `Needs you` when the account does not cover it or it is late |
+| 10a-1 | `Needs you` as a title, the other accounts in a frame | A head and rows of one list | The list scrolls as one |
+| 10a-1 | `It is the last signature` for every payment | Only for a payment out of one account | With several the server does not say for which the player signs |
+| 10a-1 | `Release and Take it stand in Accounts.` | Left out | As the brief says |
+| 10a-2 | A sum held for the other side | Rows of the parties alone | The feed has no such sum |
+| 10a-3 | `Who may use it` | `Rule for signatures` | It is what the command prints |
+| 10a-3 | People as who gets a payment, and a reason | `Pay` picks an account, and has no reason. Both stand in `Set aside` | The server pays into accounts and keeps no reason |
+| 10a-4 | `20 cr an hour when full` beside a vault, its port | The port of a hold alone | No rent and no place in the feed |
+| 10a-4 | Things and vaults on one page | A section each | The sidebar has both |
+| 10a-4 | `Put in` and `Withdraw` beside the vault | Beside the thing. Where it can go into several vaults, a list of them | The server moves one thing at a time. The pick in the list is the first press, and into the player's own vault it sends |
+| 10b-1 | No title | `Prices`, with the port beside it | The frame has one for every section |
+| 10b-1 | `nobody sells it now` | `no house sells it now` | The figure is of the houses alone. A player can sell it all the same, and stands in the book beside it |
+| 10b-1 | The scale of the chart | Its lowest line is never over the lowest price | The line under the chart says where the scale starts, and that has to be true |
+| 10b-1, 10b-2 | `13 d left (312 game days)` | `13 d 23 h left, in real days` | A listing runs on the real clock |
+| 10b-1 | `a house` in each row | Only when the board has just as many listings as the row says | The feed of the book names nobody. A port with more than 20 offers can show none |
+| 10b-2 | `listing fee 60 cr, paid` | Left out | No field has it |
+| 10b-3 | The field for another market | Gone | As the brief says. It can be typed |
+| 10b-3 | `14` in the field for the days | Empty, and the line beside it says what that means | 14 is the server's own. The older form wrote 7 |
+| 10b-3 | The sums over the whole card | They scroll between the fields and the foot where there is no room | No button moves at the first press |
+| None | | No box at the foot for the server's replies, which the older tab had | The log has every line, and a refusal stands under its row. What an act only prints has under its button `The answer comes in the log.` |
+| None | | The credits in the head are a link to the money | As the brief proposes |
+
+### What the player had and finds elsewhere
+
+| Before, in `24-week history` | Now |
+|---|---|
+| `Treasury`, `Assets`, `Vaults`, the cards of the debts | The tab `Money` |
+| Twenty chips of goods, `Load Quest Trend` | The box of the good, which opens on that of the quest |
+| `Depth: Here` with six ports to step through | `The book here` and `Other ports` |
+| `Post Ask`, `Post Bid`, `Lots`, `Open Locker` | `Post an offer` and `Lots`. The locker is opened beside the bid |
+| `WITHDRAW`, `ACCEPT QUOTE`, `ACCEPT ALL`, `ASK AGAIN` | `Yours`: `Withdraw`, `Pay`, `Pay all`, `Ask again` |
+| `Crystallize`, `LINEAGE` | `Make a lot`, `Where it came from` |
+
+- **Gone by the rule that nothing is picked for the player:** `UNDERCUT` by 1 percent (`1 under the ask` is 1 cr now), `WITHDRAW ALL STALE`, the signals to buy and to sell, percents against the average, how many
+  the money buys, what the hold is worth, the best port, the mark `TOP OF BOOK`.
+- **Gone as figures:** the band of prices, the average by amount, the sums up to a price.
+- **Typed:** `+market/quote` for a listing by its number, `+market/show`, a listing at another port (`+market/post ... market=`), a payment out of an account that is in no list of the player (`@econ/pay`), and a thing lent to a
+  typed name.
+
+### Left
+
+- **Not from the server:** the port of a vault, who may use an account, for which accounts of a payment the player signs, why an organization's debt cannot be paid, which port takes an import duty, who stands behind a row of the book, and how many places for
+  listings an organization has left.
+- **Nothing tells of a signature that came** but the log: the form keeps the payment, and the player sends it again.
+- **Aboard, `Post an offer` can have `Step ashore` twice:** in the band of the quest and on the page.
+- **That a bid for a part is delivered into a locker** was read in the code and not followed to its end.
+- **Charter and license** stay in the sheet, and the jobs have their older tab, each until its own slice.
+- **Not run against a real server.** The 24 weeks of the chart are invented, since the recorded world is a week old. Most crowded frames are made by hand.

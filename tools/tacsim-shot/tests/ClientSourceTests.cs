@@ -119,7 +119,6 @@ public sealed class ClientSourceTests
         ["mindCls"] = "TacSimMindTerminal",
         ["studioInst"] = "TacSimContentStudioModal",
         ["studioCls"] = "TacSimContentStudioModal",
-        ["econ"] = "TacSimEconomyPanels",
         ["works"] = "TacSimWorksTab",
         ["desk"] = "TacSimDeskTab",
         ["qj"] = "TacSimQuestJournal",

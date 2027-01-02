@@ -285,24 +285,8 @@ namespace TacSim.Tests
 
         private static List<string> OpenTradeSubPanels(TacSimHudController hud, string tab)
         {
-            object econ = hud.EconomyPanels;
-            var open = new List<string>();
-            void AddIfActive(string name, string fieldName)
-            {
-                if (GoActive(econ, fieldName)) open.Add(name);
-            }
-
-            if (tab == "History" && !hud.Prices.IsOffered)
-            {
-                AddIfActive("LotInspector", "_lotInspectorPanel");
-                AddIfActive("PostAsk", "_postAskPanel");
-                AddIfActive("PostBid", "_postBidPanel");
-            }
-            else if (tab == "Industry")
-                open.Add(hud.Works.OpenSection);
-            else if (tab == "Money" || tab == "History")
-                open.Add((tab == "Money" ? hud.Money : hud.Prices).OpenSection);
-            return open;
+            string section = tab == "Money" ? hud.Money.OpenSection : tab == "Prices" ? hud.Prices.OpenSection : tab == "Industry" ? hud.Works.OpenSection : null;
+            return section == null ? new List<string>() : new List<string> { section };
         }
 
         private static JsonNode ExportRecentChatLog(TacSimHudController hud, int maxEntries)

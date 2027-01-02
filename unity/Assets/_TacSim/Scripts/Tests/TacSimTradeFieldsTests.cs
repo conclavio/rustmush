@@ -34,21 +34,20 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var fields = new List<InputField>();
                 var starts = new List<string>();
-                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody,
+                foreach (var body in new[] { hud.EconomyPanels.JobsTabBody, hud.Prices.Body.gameObject,
                     TacSimSecondPressTests.Part(root, "SailingTabBody"), TacSimSecondPressTests.Part(root, "ExchangeTabBody") })
-                    // The limit of an order is that of its row, which writes it at each draw. So are the fields of the works (TacSimWorksWholeTests).
-                    foreach (var f in body.GetComponentsInChildren<InputField>(true).Where(field => field.name != "PlanLimit_Field"))
+                    // The limit of an order and the part of a lot are those of their row, which writes them when it is drawn. A list empties its search each time it opens. So are the fields of the works (TacSimWorksWholeTests), and of the money (TacSimMoneyAccountsTests, TacSimThingsTests).
+                    foreach (var f in body.GetComponentsInChildren<InputField>(true).Where(field => field.name != "PlanLimit_Field" && field.name != "LotPart_Typed_Field" && !field.name.EndsWith("_Search_Field")))
                     {
                         fields.Add(f);
                         starts.Add(f.text);
                     }
-                Assert.Greater(fields.Count, 30);
+                Assert.Greater(fields.Count, 20);
                 string order = hud.InForm().Line;
                 Assert.IsNull(order, "the form of an order picks nothing");
                 foreach (var f in fields) f.text = "Old Name";
                 hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
                 Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
-                TacSimSecondPressTests.Click(root, "Cryst: Hold");
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
                 // The form of an order: all of its four kinds hold something.
@@ -71,7 +70,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("passage", hud.EconomyPanels.SelectedEscortMode);
                 Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
                 Assert.IsTrue(TacSimSecondPressTests.Shows(root, "Board: Here"));
-                Assert.IsTrue(TacSimSecondPressTests.Shows(root, "Cryst: Hold"));
                 Assert.AreEqual((TacSimOrderForm.Buy, order, "Pick a good."), (form.Kind, hud.InForm().Line, hud.InForm().Why));
                 form.Show(TacSimOrderForm.Sell);
                 Assert.AreEqual("Pick a good.", hud.InForm().Why);

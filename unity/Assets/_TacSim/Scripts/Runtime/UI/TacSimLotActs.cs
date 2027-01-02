@@ -38,40 +38,6 @@ namespace TacSim.UI
 
         internal static string MergeCommand(JsonNode row, List<JsonNode> others) => LotIn(row) == null ? null : $"@inv/merge {string.Join(",", new[] { row }.Concat(others).Select(LotIn))}";
 
-        /// <summary>The rows of `lots`.</summary>
-        /// <param name="own">The buttons of the window itself beside a lot, from its row.</param>
-        /// <param name="parts">How many to split off a lot, or null for the half of it.</param>
-        public static List<TacSimActCard> LotCards(JsonNode lots, Func<JsonNode, IEnumerable<TacSimAct>> own, Func<string, int?> parts)
-        {
-            var rows = TacSimFeedWords.Rows(lots);
-            return rows.ConvertAll(row =>
-            {
-                string lot = LotIn(row);
-                string what = $"{Plain(row, "quantity")} × {Plain(row, "good_label")}, grade {Plain(row, "grade")}";
-                var lines = new List<string> { $"{Plain(row, "lot")}, in {Plain(row, "vault_name")}{Whose(row, string.Empty, name => $", of {name}")}." };
-                if (IsTrue(row, "is_listed")) lines.Add("A listing that sells it holds it.");
-                else if (!IsFalse(row, "is_listed")) lines.Add($"Whether a listing holds it {(IsNullField(row, "is_listed") ? "cannot be read" : $"is {Unknown}")}.");
-                if (!IsNullField(row, "lost_ship_id")) lines.Add(row.ContainsKey("lost_ship_id") ? "It is aboard a lost ship." : $"Whether it is aboard a lost ship is {Unknown}.");
-
-                var split = PortGateButton.From(row, "can_split");
-                long quantity = row.Long("quantity");
-                bool canSplit = split.Interactable && quantity > 1;
-                long part = Math.Min(quantity - 1, Math.Max(1, parts(lot) ?? quantity / 2));
-                var others = AlikeOf(row, rows);
-                var merge = PortGateButton.From(row, "can_merge");
-                var acts = own(row).Concat(new[]
-                {
-                    TacSimAct.From(canSplit ? $"SPLIT OFF {part}" : "SPLIT", split, lot != null && canSplit ? SplitCommand(row, part) : null),
-                    merge.Interactable && others.Count == 0
-                        ? TacSimAct.Off("MERGE", "The lot to merge it with is not in the list.")
-                        : TacSimAct.From(merge.Interactable ? $"MERGE WITH {others.Count} ALIKE" : "MERGE", merge,
-                            MergeCommand(row, others)),
-                    Ends("DISSOLVE", PortGateButton.From(row, "can_dissolve"), lot == null ? null : $"@inv/dissolve {lot}", $"turns {what} into a mere quantity")
-                });
-                return Card(what, lines, acts);
-            });
-        }
-
         // ---- What is for sale --------------------------------------------------------------------------
 
         /// <summary>Who sells what belongs to an organization or, without one, to the player. Null for nobody.</summary>
@@ -93,15 +59,5 @@ namespace TacSim.UI
         internal static IEnumerable<(JsonNode Row, string Seller)> AssetsForSale(JsonNode assets) =>
             TacSimFeedWords.Rows(assets).Where(row => (row.Str("kind") == "ship" || row.Str("kind") == "facility") && IsText(row, "object_id"))
                 .Where(row => row.Str("lifecycle") == "active" && !IsTrue(row, "is_frozen")).Select(row => (row, AssetSeller(row))).Where(one => one.Item2 != null);
-
-        /// <summary>Both of them as the older form for an ask offers them.</summary>
-        public static TacSimChoices SaleChoices(PortSectionView lots, PortSectionView assets) => TacSimChoices.ChoicesOf(new[] { lots, assets },
-            LotsForSale(lots.Data).Select(one => new TacSimChoice
-                {
-                    Value = one.Row.Str("lot"), Seller = one.Seller,
-                    Label = $"{Plain(one.Row, "quantity")} × {Plain(one.Row, "good_label")}, grade {Plain(one.Row, "grade")}, in {Plain(one.Row, "vault_name")}{TacSimVaults.Of(one.Row)}"
-                })
-                .Concat(AssetsForSale(assets.Data).Select(one => new TacSimChoice { Value = one.Row.Str("object_id"), Seller = one.Seller, Label = $"{Plain(one.Row, "object_name")} ({Plain(one.Row, "object_id")}){TacSimVaults.OwnerOf(one.Row)}" })),
-            "Choose what to sell", "You have nothing to sell");
     }
 }

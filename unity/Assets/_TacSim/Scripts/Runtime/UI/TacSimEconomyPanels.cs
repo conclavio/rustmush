@@ -15,7 +15,7 @@ namespace TacSim.UI
     public enum TradeTerminalTab
     {
         Exchange = 0,
-        History = 1,
+        Prices = 1,
         Jobs = 2,
         Industry = 3,
         Sailing = 4,
@@ -24,15 +24,12 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) diegetic uGUI sub-panels inside the Port Terminal:
-    /// 1. 24-Week Price History Sparklines, Public Depth, Debts, Listings &amp; Orders (`port.finance`)
-    /// 2. Open Jobs, Haulage, Escort, Survey, Retrieval &amp; Crew Terms (`port.jobs`, `port.fleet`, `port.operations`)
-    /// The works, the yard and the bay have a desk of their own (<see cref="TacSimWorksTab"/>).
+    /// The one older panel in the port terminal: open jobs, haulage, escort, survey, retrieval and crew terms (`port.jobs`, `port.fleet`, `port.operations`).
+    /// The works have a desk of their own (<see cref="TacSimWorksTab"/>), and so have the money and the prices (<see cref="TacSimDeskTab"/>).
     /// </summary>
     public sealed partial class TacSimEconomyPanels
     {
-
-        private static readonly (string code, string label)[] HistoryAndHaulGoods =
+        private static readonly (string code, string label)[] HaulGoods =
         {
             ("volatiles", "Volatiles"),
             ("metals", "Metals"),
@@ -78,7 +75,7 @@ namespace TacSim.UI
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
 
         // Review B-84: Shipped commercial market venues (`crates/tacsim/content/lane/ceres_phobos.json`).
-        private static readonly (string code, string label)[] DepthVenues =
+        private static readonly (string code, string label)[] JobsVenues =
         {
             ("", "Here"),
             ("ceres", "Ceres"),
@@ -93,7 +90,7 @@ namespace TacSim.UI
         private Button _jobsVenueBtn;
         private Text _jobsVenueBtnLbl;
         private Button _jobsCrewFilterBtn;
-        public string SelectedJobsVenue => DepthVenues[_selectedJobsVenueIndex].code;
+        public string SelectedJobsVenue => JobsVenues[_selectedJobsVenueIndex].code;
 
         private Transform _jobCardsRoot;
         private GameObject _jobCardsPanel;
@@ -225,9 +222,9 @@ namespace TacSim.UI
         }
         public string CycleJobsVenueForTests()
         {
-            _selectedJobsVenueIndex = (_selectedJobsVenueIndex + 1) % DepthVenues.Length;
+            _selectedJobsVenueIndex = (_selectedJobsVenueIndex + 1) % JobsVenues.Length;
             if (_jobsVenueBtnLbl != null)
-                _jobsVenueBtnLbl.text = $"Board: {DepthVenues[_selectedJobsVenueIndex].label}";
+                _jobsVenueBtnLbl.text = $"Board: {JobsVenues[_selectedJobsVenueIndex].label}";
             AskBoard();
             return SelectedJobsVenue;
         }
@@ -235,13 +232,13 @@ namespace TacSim.UI
         {
             if (kind != null) _selectedJobsFilterKind = kind.Trim().ToLowerInvariant();
             string want = (venueCode ?? string.Empty).Trim().ToLowerInvariant();
-            for (int i = 0; i < DepthVenues.Length; i++)
+            for (int i = 0; i < JobsVenues.Length; i++)
             {
-                if (string.Equals(DepthVenues[i].code, want, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(JobsVenues[i].code, want, StringComparison.OrdinalIgnoreCase))
                 {
                     _selectedJobsVenueIndex = i;
                     if (_jobsVenueBtnLbl != null)
-                        _jobsVenueBtnLbl.text = $"Board: {DepthVenues[i].label}";
+                        _jobsVenueBtnLbl.text = $"Board: {JobsVenues[i].label}";
                     AskBoard();
                     return true;
                 }
@@ -279,12 +276,11 @@ namespace TacSim.UI
             BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), _ => OnBoardRefreshRequested?.Invoke());
         }
 
-        /// <summary>Writes to the output box of the tab the player looks at.</summary>
+        /// <summary>Writes to the output box of the tab.</summary>
         private void ShowConfirmText(string text)
         {
-            Text output = IsShown(HistoryTabBody) ? _historyOutputText : _jobsOutputText;
-            if (output != null)
-                output.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
+            if (_jobsOutputText != null)
+                _jobsOutputText.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
         }
         public bool IsHaulReadinessStripVisible => _haulReadinessStrip != null && _haulReadinessStrip.activeSelf;
         public string HaulReadinessSummarySnapshot => _haulReadinessLabel != null ? _haulReadinessLabel.text : string.Empty;
@@ -402,8 +398,6 @@ namespace TacSim.UI
         }
 
         public void ApplyQuestGuidance(
-            string tradeCommoditySlug,
-            string tradeQuestTitle,
             string questDestPortLabel = null,
             bool hasSurfaceMiningQuest = false,
             string questStepTag = null,
@@ -418,8 +412,6 @@ namespace TacSim.UI
             string readyStepSuffix = readyTurnInStepTag != null
                 ? (string.IsNullOrWhiteSpace(readyTurnInStepTag) ? string.Empty : $" {readyTurnInStepTag.Trim()}")
                 : stepSuffix;
-
-            GuideHistory(tradeCommoditySlug, tradeQuestTitle, stepSuffix);
 
             bool jobsRecoverRig = !string.IsNullOrWhiteSpace(recoverRigSummary);
             bool jobsCanFinishHere = !jobsRecoverRig &&
@@ -526,40 +518,22 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(goodCode)) return;
             string trimmed = goodCode.Trim();
             SelectedHaulGood = trimmed;
-            for (int i = 0; i < HistoryAndHaulGoods.Length; i++)
+            for (int i = 0; i < HaulGoods.Length; i++)
             {
-                if (string.Equals(HistoryAndHaulGoods[i].code, trimmed, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(HaulGoods[i].code, trimmed, StringComparison.OrdinalIgnoreCase))
                 {
                     _selectedHaulGoodIndex = i;
                     break;
                 }
             }
             if (_haulGoodBtnLabel != null)
-                _haulGoodBtnLabel.text = $"Good: {ShortName(HistoryAndHaulGoods, SelectedHaulGood)}";
+                _haulGoodBtnLabel.text = $"Good: {ShortName(HaulGoods, SelectedHaulGood)}";
             RefreshJobsHaulReadiness();
         }
 
         public void DisarmConfirm()
         {
             _twice.Disarm();
-        }
-
-        private static long ResolveBestLocalAskMinor(TacSimTradeAndShipState trade, string goodSlug)
-        {
-            if (trade == null || trade.Listings == null || string.IsNullOrWhiteSpace(goodSlug)) return 0L;
-            string want = goodSlug.Trim().ToLowerInvariant();
-            if (want.StartsWith("tacsim:", StringComparison.Ordinal)) want = want.Substring("tacsim:".Length);
-            long best = 0L;
-            for (int i = 0; i < trade.Listings.Count; i++)
-            {
-                var row = trade.Listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
-                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                if (code.StartsWith("tacsim:", StringComparison.Ordinal)) code = code.Substring("tacsim:".Length);
-                if (!string.Equals(code, want, StringComparison.Ordinal)) continue;
-                if (best <= 0L || row.UnitPriceMinor < best) best = row.UnitPriceMinor;
-            }
-            return best;
         }
 
         /// <summary>Every input field with the text it starts with, so that none keeps its words for the next character.</summary>
@@ -579,11 +553,9 @@ namespace TacSim.UI
             _selectedJobsVenueIndex = 0;
             if (_jobsVenueBtnLbl != null) _jobsVenueBtnLbl.text = "Board: Here";
             SetSelectedHaulGood("volatiles");
-            ApplyQuestGuidance(string.Empty, string.Empty);
+            ApplyQuestGuidance();
             _drawnViews.Clear();
             ForgetJobs();
-            ForgetMoney();
-            ForgetHistory();
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             _jobsTakeableOnly = false;
             RefreshJobsTakeableFilterVisuals();
@@ -600,7 +572,6 @@ namespace TacSim.UI
             if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
             if (_postHaulBtn != null) _postHaulBtn.interactable = false;
             UpdateJobsVerticalLayout();
-            UpdateHistoryVerticalLayout();
         }
 
         public TacSimEconomyPanels(
@@ -617,7 +588,7 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
-            _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody));
+            _twice = new TacSimSecondPress(() => IsShown(JobsTabBody));
         }
 
         private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
@@ -630,16 +601,15 @@ namespace TacSim.UI
         {
             if (_bodyWidth == width && BodyHeight == height) return;
             (_bodyWidth, BodyHeight) = (width, height);
-            UpdateHistoryVerticalLayout();
             UpdateJobsVerticalLayout();
         }
 
         /// <summary>
-        /// The box for the server's words at the foot of a tab: two lines at least, and on Jobs three, since the answer to a first press there
+        /// The box for the server's words at the foot of the tab: three lines at least, since the answer to a first press
         /// (what a retrieval would cost) comes while the box may not grow. It is as high as its words, up to a fifth of the tab, and scrolls
         /// from there on. The lists have all the rest.
         /// </summary>
-        internal const float LeastReply = 40f, LeastJobsReply = 56f, MostReply = 0.2f;
+        internal const float LeastJobsReply = 56f, MostReply = 0.2f;
         /// <summary>Between the box and the list over it.</summary>
         private const float OverReply = 4f;
         private readonly Dictionary<Text, float> _replyHeights = new Dictionary<Text, float>();
@@ -831,24 +801,8 @@ namespace TacSim.UI
             UpdateJobsVerticalLayout();
         }
 
-        // ---- What the older tab 24-week history, and the money in it, put in from files of their own. Without the file there is nothing.
-
-        partial void BuildHistory(Transform parent);
-        partial void FollowHistory(PortFeedStore feeds, bool isOpen);
-        partial void ReadHistory(bool trade);
-        partial void HistoryRoomChanged();
-        partial void GuideHistory(string commoditySlug, string questTitle, string stepSuffix);
-        partial void ShowHistoryLog(string lines);
-        partial void UpdateHistoryVerticalLayout();
-        partial void ForgetHistory();
-        partial void FollowMoney(PortFeedStore feeds, bool isOpen);
-        partial void ReadMoney();
-        partial void MoneyRoomChanged();
-        partial void ForgetMoney();
-
         public void BuildSubPanels(Transform tradePanelTransform)
         {
-            BuildHistory(tradePanelTransform);
             BuildJobsTab(tradePanelTransform);
         }
 
@@ -858,7 +812,7 @@ namespace TacSim.UI
         /// </summary>
         public static string HelpPageFor(TradeTerminalTab tab) => tab switch
         {
-            TradeTerminalTab.History => "exchange",
+            TradeTerminalTab.Prices => "exchange",
             TradeTerminalTab.Jobs => "exchange",
             TradeTerminalTab.Money => "exchange",
             TradeTerminalTab.Industry => "works",
@@ -883,8 +837,7 @@ namespace TacSim.UI
             if (opens) _replyHeights.Clear();
             string joined = log.Count > 0 ? string.Join("\n", log) : "Ready.";
 
-            if (tab == TradeTerminalTab.History) ShowHistoryLog(joined);
-            else if (tab == TradeTerminalTab.Jobs)
+            if (tab == TradeTerminalTab.Jobs)
             {
                 if (_jobsOutputText != null) _jobsOutputText.text = joined;
                 UpdateJobsVerticalLayout();
@@ -959,13 +912,6 @@ namespace TacSim.UI
             return btn;
         }
 
-        /// <summary>A command for the number that the player typed. Without a number there is none (53a B-270).</summary>
-        private static string WithNumber(string verb, InputField box)
-        {
-            string number = box != null ? box.text.Trim() : string.Empty;
-            return number.Length > 0 ? $"{verb} {number}" : string.Empty;
-        }
-
         private void BuildJobsTab(Transform parent)
         {
             JobsTabBody = CreatePanel(parent, "JobsTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
@@ -989,10 +935,10 @@ namespace TacSim.UI
             var paramsRow = CreateRow(JobsTabBody.transform, "JobsParamsRow", -82f, -44f);
             // The job box starts empty: a placeholder id such as "1" matches no real job.
             _jobIdInput = CreateMiniInput(paramsRow, "Job #", string.Empty);
-            var haulGoodBtn = CreateButton(paramsRow, $"Good: {ShortName(HistoryAndHaulGoods, SelectedHaulGood)}", new Color(0.16f, 0.34f, 0.42f), () =>
+            var haulGoodBtn = CreateButton(paramsRow, $"Good: {ShortName(HaulGoods, SelectedHaulGood)}", new Color(0.16f, 0.34f, 0.42f), () =>
             {
-                _selectedHaulGoodIndex = (_selectedHaulGoodIndex + 1) % HistoryAndHaulGoods.Length;
-                SetSelectedHaulGood(HistoryAndHaulGoods[_selectedHaulGoodIndex].code);
+                _selectedHaulGoodIndex = (_selectedHaulGoodIndex + 1) % HaulGoods.Length;
+                SetSelectedHaulGood(HaulGoods[_selectedHaulGoodIndex].code);
             });
             _haulGoodBtnLabel = haulGoodBtn.GetComponentInChildren<Text>();
             _haulQtyInput = CreateMiniInput(paramsRow, "Qty t", "10");
@@ -1141,8 +1087,6 @@ namespace TacSim.UI
         public void FollowFeeds(PortFeedStore feeds, TradeTerminalTab? tab)
         {
             _feedsHere = feeds;
-            FollowHistory(feeds, tab == TradeTerminalTab.History);
-            FollowMoney(feeds, tab == TradeTerminalTab.History);
             FollowJobs(tab == TradeTerminalTab.Jobs, feeds);
         }
 
@@ -1154,22 +1098,10 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>Where cargo can be brought to, and where a thing can be put, goes by where the player stands, and no hint says that they came to another room.</summary>
-        public void ApplyRoom(string roomId)
-        {
-            if (roomId == _roomId) return;
-            _roomId = roomId;
-            MoneyRoomChanged();
-            HistoryRoomChanged();
-        }
-        private string _roomId;
-
         /// <summary>Takes in what the feeds have brought, and draws the open tab again when something in it is new.</summary>
         /// <param name="trade">Whether there is something new of `port.trade` too.</param>
         public void ReadFeeds(bool trade = false)
         {
-            ReadMoney();
-            ReadHistory(trade);
             bool jobs = false;
             foreach (var (feed, section, sent) in JobSections)
             {

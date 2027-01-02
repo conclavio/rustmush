@@ -202,6 +202,25 @@ namespace TacSim.Tests
             Assert.IsTrue(stage.Server.Asked.Any(ask => ask.StartsWith("port.trade")));
         }
 
+        /// <summary>What the player changes stands on the Exchange too: the board is read again after the second press, and not after the first.</summary>
+        [TestCase("trade-listings", "yours:88:withdraw")]
+        [TestCase("trade-listings", "order:6:pay")]
+        [TestCase("offer-ask", "offer:ask")]
+        [TestCase("offer-bid", "offer:bid")]
+        public void AfterAnAct_TheBoardIsReadAgain(string picture, string id) => TacSimTerminalTabsTests.With(picture, stage =>
+        {
+            TacSimSecondPress.DropWaiting();
+            stage.Hud.Prices.Draw();
+            int Boards()
+            {
+                stage.Server.Asked.Clear();
+                Press(stage, id);
+                stage.Pass(ScreenStage.SettleMs);
+                return stage.Server.Asked.Count(ask => ask.StartsWith("port.trade"));
+            }
+            Assert.AreEqual((0, 1), (Boards(), Boards()));
+        });
+
         [Test]
         public void AListingThatRunsOut_IsReadAgainOnce()
         {

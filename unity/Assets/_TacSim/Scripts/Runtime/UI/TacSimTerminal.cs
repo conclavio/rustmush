@@ -24,7 +24,7 @@ namespace TacSim.UI
 
         private static readonly (TradeTerminalTab Tab, string Words)[] Tabs =
         {
-            (TradeTerminalTab.Exchange, "Exchange"), (TradeTerminalTab.History, TacSimTerminalWords.NameOfHistory(isOld: true)), (TradeTerminalTab.Jobs, "Jobs & crew"),
+            (TradeTerminalTab.Exchange, "Exchange"), (TradeTerminalTab.Prices, "Prices & listings"), (TradeTerminalTab.Jobs, "Jobs & crew"),
             (TradeTerminalTab.Industry, "Works & yard"), (TradeTerminalTab.Money, "Money"), (TradeTerminalTab.Sailing, "Sailing plan"),
         };
 
@@ -67,7 +67,7 @@ namespace TacSim.UI
         private readonly Word _help, _refresh;
         private string _title = string.Empty;
         private bool _hasQuestPart;
-        private float _scale = 1f;
+        private float _scale;
         private Canvas _canvas;
 
         internal TacSimTerminal(Transform hud, Font font, Action<TradeTerminalTab> pick, Action close, Action help, Action refresh)
@@ -102,7 +102,6 @@ namespace TacSim.UI
             _creditsLine.raycastTarget = false;
             TacSimKitWords.Switch(_creditsLine, false);
             _creditsLink.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => TacSimKitWords.Switch(_creditsLine, over);
-            TacSimKitWords.Switch(_creditsLink, false);
             _diamond = TacSimBarParts.Box(root, "TerminalShipQuest").gameObject.AddComponent<Image>();
             _diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
             _diamond.color = TacSimPalette.Amber;
@@ -114,8 +113,6 @@ namespace TacSim.UI
             _cap = TacSimBarParts.Cap(_close.transform, font, "Esc", out _capWidth);
 
             foreach (var (tab, words) in Tabs) _tabs.Add(tab, new Word(root, TabName + tab, font, words, () => pick(tab)));
-            // It comes with its pages (`Offer`).
-            TacSimKitWords.Switch(_tabs[TradeTerminalTab.Money].Button.Root, false);
             _refresh = new Word(root, RefreshName, font, "Refresh", refresh);
             _help = new Word(root, HelpName, font, "Help", help);
             _rule = TacSimPanelColumn.Hairline(root);
@@ -130,22 +127,8 @@ namespace TacSim.UI
         internal Text TitleText { get; }
         internal Text CreditsText { get; }
 
-        /// <summary>A press on the credits. They are a link once the tab Money is there.</summary>
+        /// <summary>A press on the credits.</summary>
         internal Action OnCredits { get; set; }
-
-        internal bool Has(TradeTerminalTab tab) => _tabs[tab].Button.Root.gameObject.activeSelf;
-
-        /// <summary>Whether the tab is there, and what it is called. The others close up.</summary>
-        internal void Offer(TradeTerminalTab tab, bool isThere, string words)
-        {
-            var button = _tabs[tab].Button;
-            bool isNew = button.Word.text != words || Has(tab) != isThere;
-            if (tab == TradeTerminalTab.Money) TacSimKitWords.Switch(_creditsLink, isThere);
-            if (!isNew) return;
-            button.Say(words);
-            TacSimKitWords.Switch(button.Root, isThere);
-            LayOutTabs();
-        }
 
         internal bool IsOpen => Root != null && Root.activeSelf;
         /// <summary>It is open, and has not stepped back under another window (<see cref="TacSimWindowRoom"/>). A first press does not live on there.</summary>
@@ -282,7 +265,6 @@ namespace TacSim.UI
             float x = Side;
             foreach (var (tab, _) in Tabs)
             {
-                if (!Has(tab)) continue;
                 var button = _tabs[tab].Button;
                 float wide = button.WordWidth;
                 TacSimPanelColumn.Stand(button.Root, x, TabsTop, wide, TabHeight);
