@@ -69,7 +69,8 @@ namespace TacSim.Arena
             OnGroundTold?.Invoke();
             // Each window of a large ground is another answer. The player is told of the first one.
             if (!isNews) return;
-            string safeDisplay = MushProtocol.EscapeUnityRichText(IsArenaActive ? TacSim.UI.TacSimFightMapCard.NameOf(decoded.DisplayName) : decoded.DisplayName);
+            // The ground of a fight can come before its first frame. A replay keeps its line.
+            string safeDisplay = MushProtocol.EscapeUnityRichText(!allowSpectatorMap ? TacSim.UI.TacSimFightMapCard.NameOf(decoded.DisplayName) : decoded.DisplayName);
             OnArenaCombatLog?.Invoke($"The ground of <b>{safeDisplay}</b> is loaded: {decoded.Width} by {decoded.Height}, {decoded.KeySpots.Count} key spots.");
         }
 

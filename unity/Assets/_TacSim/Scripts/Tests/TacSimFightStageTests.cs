@@ -108,6 +108,17 @@ namespace TacSim.Tests
             Assert.AreEqual(2, _asked);
         }
 
+        /// <summary>The server can send the ground before the first frame of the machine. The log names it then as well, and not by the id of its file.</summary>
+        [Test]
+        public void TheLogNamesTheGroundAlsoBeforeTheFirstFrame()
+        {
+            var lines = new List<string>();
+            _arena.OnArenaCombatLog += lines.Add;
+            _arena.ApplyLiveArenaMap(TacSimFightFrameTests.Json("arena_map_ground"));
+            Assert.IsFalse(_arena.IsArenaActive);
+            StringAssert.StartsWith("The ground of <b>Proving ground</b> is loaded: ", lines.Single());
+        }
+
         [Test]
         public void AMachineWithoutPowerIsNotStartedByTheClient()
         {

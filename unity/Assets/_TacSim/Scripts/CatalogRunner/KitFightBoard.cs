@@ -75,7 +75,7 @@ namespace TacSim.Tests
 
         private static void Lines(RectTransform board, float x, float y)
         {
-            Caption(board, "Alerts: the worst one, how many more, and a button. The last has the room beside a side panel, and its words wrap", x, y);
+            Caption(board, "Alerts: the worst one, how many more, and a button. The last beside a side panel: its words wrap", x, y);
             void Line(float top, float width, TacSimGoesOnRow row)
             {
                 var line = new TacSimGoesOnLine(board, TacSimFonts.Base, new TacSimKitDesk(_ => { }, () => null));
