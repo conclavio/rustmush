@@ -17369,6 +17369,59 @@ mod tests {
         }
     }
 
+    /// The seconds that a voyage waits run on between two frames, and the palette has the order that ends them.
+    #[test]
+    fn a_waiting_voyage_counts_on_and_the_palette_ends_the_wait() {
+        let mut app = app();
+        aboard(&mut app);
+        let waiting =
+            super::super::space_orders::testing::space_sample("space_cockpit_waiting.json");
+        app.apply_event(&cockpit_frame(waiting.clone()));
+        assert!(!app.follow_rigs(7), "no picture shows it");
+        let now = Instant::now();
+        app.pixel.probe_sent(now);
+        app.pixel.graphics_reply(true);
+        app.active = CHART_SCREEN;
+        assert!(app.pixel.toggle_for(PictureKind::SpaceCockpit, now));
+        assert_eq!(
+            [7, 7, 8].map(|utc| app.follow_rigs(utc)),
+            [true, false, true]
+        );
+        let drawn = |app: &mut TuiApp| {
+            let backend = ratatui::backend::TestBackend::new(120, 36);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| app.draw(f)).expect("draw");
+            format!("{}", term.backend())
+        };
+        let text = drawn(&mut app);
+        assert!(text.contains("The voyage goes on in 24 s."), "{text}");
+        let Some(then) = app
+            .space_told_at
+            .checked_sub(std::time::Duration::from_secs(12))
+        else {
+            return;
+        };
+        app.space_told_at = then;
+        assert!(drawn(&mut app).contains("The voyage goes on in 12 s."));
+        // The next frame has the word again.
+        app.apply_event(&cockpit_frame(waiting.clone()));
+        assert!(drawn(&mut app).contains("The voyage goes on in 24 s."));
+
+        app.pixel.toggle(now);
+        app.active = ScreenId(1);
+        app.feed_input(b"\x0bgo on with the voyage\r");
+        assert_eq!(app.line.text(), "+helm/resume");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["+helm/resume"], "one press");
+        app.apply_event(&cockpit_frame(without_orders(waiting, &["+helm/resume"])));
+        app.feed_input(b"\x0bgo on with the voyage");
+        assert!(app.palette.as_ref().is_none_or(|open| {
+            open.entries
+                .iter()
+                .all(|entry| entry.insert != "+helm/resume")
+        }));
+    }
+
     /// B-138: an entry that promises several orders shows them all in the line, and one Enter
     /// sends each as its own. A pose that holds the same joint goes whole.
     #[test]
