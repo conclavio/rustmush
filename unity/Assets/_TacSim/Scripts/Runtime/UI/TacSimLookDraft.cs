@@ -45,6 +45,8 @@ namespace TacSim.UI
         internal bool IsTold { get; private set; }
         /// <summary>A look or its removal went out, and the server has not said yet that it is done. It can refuse.</summary>
         internal bool IsSent { get; private set; }
+        /// <summary>What is on its way is the removal of the saved look.</summary>
+        internal bool IsRemovalOut => IsSent && _isRemoval;
         /// <summary>The server has refused what went out last.</summary>
         internal bool IsRefused { get; private set; }
 
@@ -57,9 +59,10 @@ namespace TacSim.UI
         /// <summary>The picked look is not the one that the server holds or was sent.</summary>
         internal bool IsUnsaved => _draft.ToWireSpec() != _wire;
 
-        internal TacSimLookStand Stand =>
+        internal TacSimLookStand Stand => IsRefused ? TacSimLookStand.Refused : Rests;
+        /// <summary>The same without the refusal, which changes nothing of what the server holds: what can be pressed after it goes by this.</summary>
+        internal TacSimLookStand Rests =>
             IsSent && !IsChanged ? TacSimLookStand.Sent
-            : IsRefused ? TacSimLookStand.Refused
             : !IsTold ? TacSimLookStand.NotTold
             : Saved == null ? IsChanged ? TacSimLookStand.Changed : TacSimLookStand.None
             : IsSame(_draft, Saved) ? TacSimLookStand.Saved : TacSimLookStand.Changed;

@@ -171,6 +171,23 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ARefusalChangesNothingOfWhatTheServerHolds()
+        {
+            var look = Held(Astra());
+            look.PickHairColor(4);
+            look.Went();
+            Assert.IsFalse(look.IsRemovalOut);
+            look.Refused();
+            Assert.AreEqual((TacSimLookStand.Refused, TacSimLookStand.Changed), (look.Stand, look.Rests));
+            look.Undo();
+            look.Removed();
+            Assert.IsTrue(look.IsRemovalOut);
+            look.Refused();
+            Assert.AreEqual((TacSimLookStand.Refused, TacSimLookStand.Saved), (look.Stand, look.Rests));
+            Assert.IsFalse(look.IsRemovalOut);
+        }
+
+        [Test]
         public void EachPartThatDiffersIsNamed()
         {
             var look = Held(TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.CyberpunkStreetFighterMale));

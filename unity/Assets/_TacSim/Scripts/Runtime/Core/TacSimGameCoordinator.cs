@@ -1103,7 +1103,8 @@ namespace TacSim.Core
         /// <summary>The player's figure shows the look that is picked, and what goes to the server is kept for the next login.</summary>
         private void FollowLook()
         {
-            Hud.Look.OnBody += body => Hud.AppendLogLine(TacSimLogLine.Note("Avatar", $"Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(body)}</b>. SAVE keeps it."));
+            Hud.LookCatalog = AssetCatalog;
+            Hud.Look.OnBody += body => Hud.AppendLogLine(TacSimLogLine.Note("Avatar", $"Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(body)}</b>. {(Hud.Dossier is { Stands: true } ? "Save look" : "SAVE")} keeps it."));
             Hud.Look.OnPreview += ShowOwnLook;
             Hud.Look.OnWent += look =>
             {
