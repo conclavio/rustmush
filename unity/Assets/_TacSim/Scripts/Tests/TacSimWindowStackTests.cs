@@ -22,7 +22,7 @@ namespace TacSim.Tests
             ("PlanetaryGroundChartModal", stage => stage.Hud.GroundChart.SetOpen(true)),
             ("OocArenaLobbyModal", stage => stage.Hud.Overlays.ShowArenaLobbyModal(true)),
             ("CharacterShipSheetModal", stage => stage.Hud.CharacterSheet.SetOpen(true)),
-            ("InventoryManifestModal", stage => stage.Hud.InventoryModal.SetOpen(true)),
+            ("InventoryManifestModal", stage => stage.Hud.Cargo.SetOpen(true)),
             ("OpsDirectoryModal", stage => stage.Hud.OpsDirectory.SetOpen(true)),
             ("QuestAndOpsJournalModal", stage => stage.Hud.QuestJournal.SetOpen(true)),
             ("NpcQuestDialogModal", stage => Assert.IsTrue(stage.Hud.QuestJournal.OpenQuestDialogByKey("any"))),

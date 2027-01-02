@@ -48,7 +48,7 @@ in `Scripts/Runtime/UI`.
 |---|---|---|
 | Ctrl+K | command palette | `TacSimCommandPalette` |
 | C | pilot, ship and unit sheet | `TacSimCharacterSheet` |
-| I | cargo and inventory | `TacSimInventoryModal` |
+| I | [cargo](#the-cargo-window): the hold, the supplies and the player's locker at this port | `TacSimCargoWindow` |
 | M | [solar chart](#the-solar-chart): the sky, ports, landing sites and belts | `TacSimSolarSystemMap` |
 | G | ground survey chart | `TacSimGroundChartModal` |
 | N | directory of rooms, people and operations | `TacSimOpsDirectory` |
@@ -350,6 +350,12 @@ each good stand its seller, what the player holds of it, and what every other po
 - **What a buyer takes now** stands beside what was wanted: `5,166 of 5,400 t`.
 - **`You hold`** in Wanted is what a sale here takes from. With nothing there it shows what lies aboard a ship that is not here, or else
   what is in the locker, and says where. In For sale the line under the good names each of these places.
+- **Out of the locker** (`TacSimLockerSale`): with the ship here a sale takes from the hold, and the server takes one out of the locker too when the line names it (`from=`).
+  So a bid of a person or of an organization of players has a row under it for what lies free in the locker, with an amount and a button of its own. The
+  Co-op takes no share of it, and it stands while the ship is cleared to leave. A house buys only out of a hold, and has no such row. Both rows are one trade: when one is
+  on its way, the other one is too. With the ship elsewhere the bid itself sells out of the locker.
+- **A bid of the player's own**, or of an organization that they act for, reads `yours` and has no sale. `listings` does not mark it, so the client asks for
+  `my_listings` while Wanted is open and the player has goods here. Until that is read no row for the locker stands, and when it fails the server answers the sale.
 - **Without a ship here a purchase needs a locker.** The line over the table opens one with one press and says what it costs.
 - **What the server says against a trade** stands whole under its row, and against the supplies over their button, until the next press.
   The log has it too. While two trades are out no row claims such a line, since it does not say which one it is about.
@@ -367,8 +373,7 @@ no rows here: the head and the cargo window have them.
   Where only a person buys, the row has that bid, and `Sell all` leaves the lot too.
 - **A ship that is cleared to leave** neither loads nor sells, and the three views say so. That goes for fuel and stores too, also with an open
   locker: while the ship lies here, the server takes goods for its hold. A shopkeeper has the same acts off, with the reason.
-- `Cargo and locker` opens the cargo window over the terminal. Its `SELL` says what the player gets. Its other sums are still before the
-  port's part and the Co-op's share.
+- `Cargo and locker` opens the cargo window over the terminal. A sale of the whole hold goes on under it.
 
 **Spreads** (`TacSimSpreads`, `TacSimSpreadsView`) lists every run of the free bulletin that sells for more than it costs, with the load
 that the player can carry and pay for now, the flight in real time, its fuel and stores, what is left, and that for an hour of the
@@ -420,6 +425,33 @@ nothing to say. On Spreads the band is silent while it is about the board.
 chart, a link in a view, or a warning about supplies. It is over at the arrival, and when the quest goes to another port. With a trip,
 For sale has one button for the fuel and the stores that the flight still needs. It buys both, or the one that the money covers.
 A purchase that leaves too little for them says so and is not held back.
+
+## The cargo window
+
+Key I, at a port and at sea (`TacSimCargoWindow`). It shows what is aboard and what lies in the player's locker at this port, and moves goods between the two. **It
+sells nothing and says nothing of what a good is worth.** Its foot leads to `In hold` of the Exchange and to the shop with fuel. It fills the right area in a frame that
+other windows can take (`TacSimWindowFrame`), and a run of sales on the Exchange goes on under it.
+
+- **The head** has the ship, its class, where it is and, under way, the time that is left. Four bars show hold, volume, tank and stores. What nobody told is `unknown`
+  on a dashed track. Under them the hold is one bar, cut by good (`TacSimHoldBar`).
+- **A row for each good** (`TacSimCargoRows`) has its mass, its volume and what was paid, in the words of `In hold`. Three orders: by name, by mass, and by what was paid
+  for a unit, where mined goods count as 0 and an unknown cost stands last. A press on the row, or on its part of the bar, opens it: what the good is, what one of it takes,
+  and what was paid in all. One search goes through both lists.
+- **A move** (`TacSimCargoMoves`) is `@inv/move`. The amount begins with what fits: the smallest of what can move, of the tonnes and of the cubic meters. Fuel goes by the tank
+  and provisions by the stores. More than that is off with `Room for 4 t`. The second button has all that fits, whatever amount stands there. `All that fits, 14 t` over a list
+  sends one good after another in the order of the list, and says so when that decides what stays behind. The moves go out one at a time and stop when the window closes or the server refuses one:
+  its words stand under the row, also when the hold was read again before they came. A good that the ship has no place for at all (`accepts`, as ore in a Dray) is off with that reason and is left out of `All that fits`.
+  A typed amount goes with the window, and with the hold or the locker that it was for.
+- **What cannot move** has its reason in the row: `5 t going out` is sold and not handed over. The server does not say why a part is held, so the row says `held for the
+  job` only when a haul that the player carries holds just as much, and `held by a listing` only when the player's own asks at this port add up to just that and the hold holds none of the same good.
+  Else it reads `held and cannot be moved`.
+- **On a charter** nothing goes into the locker: the sentence of the server stands once over the list. The way into the hold takes two presses, because nothing of it comes out again.
+  With fuel or provisions in the locker the second press of `All that fits` says of them that they stay aboard, and only of the goods that they can be sold.
+- **Nothing moves** aboard, on a pad, under way, stopped at no port, in free flight, while the ship is at another port, cleared to sail or for sale, and for a pilot who may fly the ship and not trade from its hold
+  (`may_trade_hold`). One line says which it is. Aboard at a berth `Step ashore` stands in the foot.
+- **The locker** (`TacSimLockerCard`) has its two bars, its rent by the hour and its goods. Rent that is owed leads to the debts, and nothing is paid here. Without a locker the card says
+  what one is for and opens it on one press, on a charter too.
+- **It asks** for `port.jobs/work` and `port.finance/my_listings` only while a part of a good is held or an own ship lies here, and for `port.fleet/hulls` while a ship lies here.
 
 ## The works
 

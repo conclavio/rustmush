@@ -54,7 +54,7 @@ namespace TacSim.UI
         private TacSimSaleBoard _board;
         private TacSimTradeTrip _trip;
         private readonly TacSimWaitingSale _waiting = new TacSimWaitingSale();
-        private ulong? _typingFor;
+        private string _typingFor;
         private string _typing = string.Empty;
 
         internal TacSimSaleView(TacSimHudController hud, RectTransform into, Font font)
@@ -262,6 +262,7 @@ namespace TacSim.UI
 
             float foot = DrawFoot(trade, wanted, isRead, trip, size);
             _list.Table.Columns = TacSimSaleBoard.ColumnsOf(view, _hud.Exchange.Lot, _hud.Exchange.IsMax, shop == null && trade.Shops.Count > 0);
+            _list.Table.MoreColumns = _board?.MoreColumns ?? Array.Empty<IReadOnlyList<TacSimKitColumn>>();
             _list.Place(0f, y, size.x, Mathf.Max(0f, size.y - foot - y));
             var (empty, act) = _board == null || _board.Rows.Count > 0 ? (string.Empty, null) : Empty(trade, wanted, shop);
             _list.Draw(state, _board?.Rows, empty, act);
@@ -459,20 +460,21 @@ namespace TacSim.UI
         // ---- The amounts --------------------------------------------------------------------------------------
 
         /// <summary>The player sets the amount of a row. It holds until a lot is picked, or another port.</summary>
-        internal void SetAmount(ulong id, int amount)
+        /// <param name="key">That of the row: <see cref="TacSimSaleBoard.KeyOf"/>.</param>
+        internal void SetAmount(string key, int amount)
         {
-            if (_typingFor == id) HideField();
-            _hud.KeepSaleAmount(id, amount);
-            DrawAmount(id);
+            if (_typingFor == key) HideField();
+            _hud.KeepSaleAmount(key, amount);
+            DrawAmount(key);
         }
 
         /// <summary>
         /// The row reads another amount now. Nothing else does, so it alone is drawn. When it needs another place, such as one whose deed has gone with
         /// the amount, all of it is.
         /// </summary>
-        private void DrawAmount(ulong id)
+        private void DrawAmount(string key)
         {
-            var row = _isShown && _drawn ? _board?.Renew(_hud.Trade, _hud.AskOfTheSale(_hud.Exchange.View, _trip), id) : null;
+            var row = _isShown && _drawn ? _board?.Renew(_hud.Trade, _hud.AskOfTheSale(_hud.Exchange.View, _trip), key) : null;
             if (row == null || !_list.DrawRow(row))
             {
                 _hud.DrawTerminal();
@@ -483,21 +485,21 @@ namespace TacSim.UI
         }
 
         /// <summary>A press on the number of a row: the field stands there, empty, with the number for a hint.</summary>
-        internal void Type(ulong id)
+        internal void Type(string key)
         {
-            if (!(PartOf(id) is { IsShown: true })) return;
-            _typingFor = id;
+            if (!(PartOf(key) is { IsShown: true })) return;
+            _typingFor = key;
             _typing = string.Empty;
             PutField();
             _field.Focus();
         }
 
-        private TacSimSaleAmount PartOf(ulong id) => _list.Table.PartOf(TacSimSaleBoard.RowName + id.ToString(CultureInfo.InvariantCulture)) as TacSimSaleAmount;
+        private TacSimSaleAmount PartOf(string key) => _list.Table.PartOf(key) as TacSimSaleAmount;
 
         private void PutField()
         {
-            if (!(_typingFor is { } id)) return;
-            var part = _board != null ? PartOf(id) : null;
+            if (!(_typingFor is { } key)) return;
+            var part = _board != null ? PartOf(key) : null;
             if (part == null || !part.IsShown)
             {
                 HideField();
@@ -519,13 +521,12 @@ namespace TacSim.UI
         private void Typed(string words)
         {
             _typing = words;
-            if (!(_typingFor is { } id)) return;
+            if (!(_typingFor is { } key)) return;
             string digits = words.Replace(",", string.Empty).Replace(" ", string.Empty);
-            var row = _hud.Trade?.Listings.Find(one => one.ListingId == id);
-            if (row == null || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount <= 0) return;
+            if (!(_board?.MostOf(_hud.Trade, key) is { } most) || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount <= 0) return;
             // More than there can be is the most: at a later draw it would grow by itself.
-            _hud.KeepSaleAmount(id, Math.Min(amount, TacSimTradeActs.Most(_hud.Trade, row)));
-            DrawAmount(id);
+            _hud.KeepSaleAmount(key, Math.Min(amount, most));
+            DrawAmount(key);
         }
 
         private void HideField()
