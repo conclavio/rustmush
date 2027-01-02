@@ -33,6 +33,8 @@ namespace TacSim.UI
         public event Action<TacSimAvatarProfile> OnAvatarProfilePreviewed;
         public event Action<TacSimAvatarProfile> OnAvatarProfileSaved;
         public event Action OnAvatarProfileResetRequested;
+        /// <summary>The look was kept, or taken away, and now a line of the game has to say so to the server.</summary>
+        internal event Action OnSaveAvatarRequested, OnRemoveAvatarRequested;
         public event Action<string> OnCommandRequested;
         public event Action<string> OnArenaActionRequested;
         public event Action OnOpenTradeTerminalRequested;
@@ -53,12 +55,17 @@ namespace TacSim.UI
         // Pilot & Avatar Customizer tab
         private Text _pilotSummaryText;
         private readonly List<Image> _avatarButtons = new List<Image>();
-        private PlayerAvatarPreset _selectedAvatar = PlayerAvatarPreset.StellarTrooperFemale;
-        private TacSimAvatarProfile _draftAvatar = TacSimAvatarProfile.CreateDefault();
-        private TacSimAvatarProfile _committedAvatar = TacSimAvatarProfile.CreateDefault();
-        private string _syncedAvatarWire = string.Empty;
-        /// <summary>A save was sent, and the server has not said that it holds the look. It can refuse, so SAVE stays on.</summary>
-        private bool _awaitsStoredAvatar;
+        /// <summary>The look of the player, which is not this window's. The HUD has the one of the client, and a sheet alone has its own.</summary>
+        internal TacSimLookDraft Look
+        {
+            get
+            {
+                if (_look == null) BindLook(new TacSimLookDraft());
+                return _look;
+            }
+        }
+        private TacSimLookDraft _look;
+        private TacSimAvatarProfile _draftAvatar => Look.Draft;
         private TacSimAssetCatalog _assetCatalog;
         private TacSimAvatarPreviewStudio _previewStudio;
         private RawImage _previewRawImage;
@@ -154,9 +161,9 @@ namespace TacSim.UI
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public CharacterSheetTab ActiveTab { get; private set; } = CharacterSheetTab.Pilot;
-        public PlayerAvatarPreset SelectedAvatar => _selectedAvatar;
-        public TacSimAvatarProfile CurrentAvatarProfile => _draftAvatar != null ? _draftAvatar.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
-        public bool HasUnsavedAvatarChanges => _draftAvatar != null && !string.Equals(_draftAvatar.ToWireSpec(), _syncedAvatarWire, StringComparison.Ordinal);
+        public PlayerAvatarPreset SelectedAvatar => Look.Draft.Archetype;
+        public TacSimAvatarProfile CurrentAvatarProfile => Look.Draft.Clone();
+        public bool HasUnsavedAvatarChanges => Look.IsUnsaved;
         /// <summary>What stands beside SAVE, and whether SAVE can be pressed.</summary>
         internal (string Words, bool CanSave) AvatarSaveSnapshot => (_avatarSyncStatusText.text, _avatarSaveBtn.interactable);
         public TacSimAvatarPreviewStudio StudioPreview => _previewStudio;
@@ -344,8 +351,7 @@ namespace TacSim.UI
             _zoomToggleLabel = zoomBtn.GetComponentInChildren<Text>();
             CreateButton(studioBar.transform, "RANDOM", new Color(0.32f, 0.22f, 0.48f), () =>
             {
-                _draftAvatar.Randomize();
-                NotifyDraftPreviewChanged();
+                Look.Random();
             });
 
             var dossierBox = CreatePanel(leftPane.transform, "PilotDossierBox", new Vector2(0f, 0f), new Vector2(1f, 0.40f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.92f));
@@ -699,137 +705,78 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>The look the player last saved, or the server's. The draft may hold an edit on top of it.</summary>
-        public TacSimAvatarProfile CommittedAvatarProfile => _committedAvatar;
-        /// <summary>The committed look was picked here, and the server has not held it.</summary>
-        public bool HasUnsentAvatar => _committedAvatar.ToWireSpec() != _syncedAvatarWire;
-        public bool IsEditingAvatar => IsOpen && _draftAvatar.ToWireSpec() != _committedAvatar.ToWireSpec();
-
-        /// <summary>False when the player is in the middle of an edit: the draft stays until Save or close.</summary>
-        public bool AdoptServerAvatar(TacSimAvatarProfile look, string storedWire)
+        /// <summary>Goes by this look from now on, and tells of it with the events that the window had for it.</summary>
+        internal void BindLook(TacSimLookDraft look)
         {
-            _syncedAvatarWire = storedWire;
-            _awaitsStoredAvatar = false;
-            if (IsEditingAvatar)
+            if (_look == look) return;
+            if (_look != null)
             {
-                _committedAvatar = look.Clone();
-                RefreshAvatarCustomizerControls();
-                return false;
+                _look.OnChanged -= DrawLook;
+                _look.OnBody -= TellBody;
+                _look.OnPreview -= TellPreview;
+                _look.OnWent -= TellSaved;
+                _look.OnRemoved -= TellRemoved;
+                _look.OnWords -= ReadWords;
+                _look.OnForgotten -= ClearLookParts;
             }
-            SetAvatarProfile(look, markSynced: false);
-            return true;
+            _look = look;
+            _look.OnChanged += DrawLook;
+            _look.OnBody += TellBody;
+            _look.OnPreview += TellPreview;
+            _look.OnWent += TellSaved;
+            _look.OnRemoved += TellRemoved;
+            _look.OnWords += ReadWords;
+            _look.OnForgotten += ClearLookParts;
         }
 
-        public void SetAvatarProfile(TacSimAvatarProfile profile, bool markSynced)
+        private void TellBody(PlayerAvatarPreset body) => OnAvatarPresetSelected?.Invoke(body);
+        private void TellPreview(TacSimAvatarProfile look) => OnAvatarProfilePreviewed?.Invoke(look);
+        private void TellSaved(TacSimAvatarProfile look) => OnAvatarProfileSaved?.Invoke(look);
+        private void TellRemoved() => OnAvatarProfileResetRequested?.Invoke();
+
+        private void ReadWords()
         {
-            _draftAvatar = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
-            _draftAvatar.ClampForArchetype();
-            _committedAvatar = _draftAvatar.Clone();
-            _selectedAvatar = _draftAvatar.Archetype;
-            if (markSynced)
-                _syncedAvatarWire = _draftAvatar.ToWireSpec();
+            SetLookLine(Look.Line);
+            SetOwnDescription(Look.Own);
+        }
+
+        private void DrawLook()
+        {
             RefreshAvatarCustomizerControls();
             if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
                 _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
         }
 
-        public void CycleFace(int delta)
+        /// <summary>False when the player is in the middle of an edit: the draft stays until Save or close.</summary>
+        public bool AdoptServerAvatar(TacSimAvatarProfile look, string storedWire) => Look.Take(look, storedWire);
+
+        public void SetAvatarProfile(TacSimAvatarProfile profile, bool markSynced)
         {
-            int max = TacSimAvatarProfile.GetMaxFaceIndex(_draftAvatar.Archetype) + 1;
-            _draftAvatar.Face = ((_draftAvatar.Face + delta) % max + max) % max;
-            NotifyDraftPreviewChanged();
+            profile = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault(SelectedAvatar);
+            Look.Take(profile, markSynced ? profile.ToWireSpec() : null, always: true);
         }
 
-        public void CycleHair(int delta)
-        {
-            int max = TacSimAvatarProfile.GetMaxHairIndex(_draftAvatar.Archetype) + 1;
-            _draftAvatar.Hair = ((_draftAvatar.Hair + delta) % max + max) % max;
-            NotifyDraftPreviewChanged();
-        }
-
-        public void CycleBangs(int delta)
-        {
-            int max = TacSimAvatarProfile.GetMaxBangsIndex(_draftAvatar.Archetype) + 1;
-            if (max <= 1) return;
-            _draftAvatar.Bangs = ((_draftAvatar.Bangs + delta) % max + max) % max;
-            NotifyDraftPreviewChanged();
-        }
-
-        public void CycleEyes(int delta)
-        {
-            int max = TacSimAvatarProfile.MaxEyeIndex + 1;
-            _draftAvatar.Eyes = ((_draftAvatar.Eyes + delta) % max + max) % max;
-            NotifyDraftPreviewChanged();
-        }
-
-        public void CycleOutfit(int delta)
-        {
-            int max = TacSimAvatarProfile.MaxOutfitIndex + 1;
-            _draftAvatar.Outfit = ((_draftAvatar.Outfit + delta) % max + max) % max;
-            NotifyDraftPreviewChanged();
-        }
-
-        public void SetHairColor(int swatchIndex)
-        {
-            _draftAvatar.HairColor = Mathf.Clamp(swatchIndex, 0, TacSimAvatarProfile.MaxHairColorIndex);
-            NotifyDraftPreviewChanged();
-        }
-
-        public void SetHairTipColor(int tipIndex)
-        {
-            _draftAvatar.HairTip = Mathf.Clamp(tipIndex, 0, TacSimAvatarProfile.MaxHairTipIndex);
-            NotifyDraftPreviewChanged();
-        }
-
-        public void ToggleGear(AvatarGearFlags flag)
-        {
-            if (TacSimAvatarProfile.GetGearLabel(_draftAvatar.Archetype, flag) == null) return;
-            _draftAvatar.SetGear(flag, !_draftAvatar.HasGear(flag));
-            NotifyDraftPreviewChanged();
-        }
-
-        public void SetPrimarySuitHex(string hex)
-        {
-            _draftAvatar.PrimaryHex = TacSimAvatarProfile.SanitizeHex6(hex, _draftAvatar.PrimaryHex);
-            _draftAvatar.Outfit = TacSimAvatarProfile.MaxOutfitIndex; // Switch to Custom Trim so primary hex shows cleanly
-            NotifyDraftPreviewChanged();
-        }
-
-        public void SetAccentGlowHex(string hex)
-        {
-            _draftAvatar.AccentHex = TacSimAvatarProfile.SanitizeHex6(hex, _draftAvatar.AccentHex);
-            _draftAvatar.Outfit = TacSimAvatarProfile.MaxOutfitIndex;
-            NotifyDraftPreviewChanged();
-        }
+        public void CycleFace(int delta) => Look.TurnFace(delta);
+        public void CycleHair(int delta) => Look.TurnHair(delta);
+        public void CycleBangs(int delta) => Look.TurnBangs(delta);
+        public void CycleEyes(int delta) => Look.TurnEyes(delta);
+        public void CycleOutfit(int delta) => Look.TurnOutfit(delta);
+        public void SetHairColor(int swatchIndex) => Look.PickHairColor(swatchIndex);
+        public void SetHairTipColor(int tipIndex) => Look.PickTips(tipIndex);
+        public void ToggleGear(AvatarGearFlags flag) => Look.TurnGear(flag);
+        public void SetPrimarySuitHex(string hex) => Look.PickSuit(hex);
+        public void SetAccentGlowHex(string hex) => Look.PickTrim(hex);
 
         public void SaveAndSyncCurrentAvatar()
         {
-            _draftAvatar.ClampForArchetype();
-            _committedAvatar = _draftAvatar.Clone();
-            _syncedAvatarWire = _draftAvatar.ToWireSpec();
-            _awaitsStoredAvatar = true;
-            _draftAvatar.SaveLocal();
-            RefreshAvatarCustomizerControls();
-            OnAvatarProfileSaved?.Invoke(_draftAvatar.Clone());
+            Look.Went();
+            OnSaveAvatarRequested?.Invoke();
         }
 
         public void ResetCurrentAvatarToDefault()
         {
-            _draftAvatar = TacSimAvatarProfile.CreateDefault(_draftAvatar.Archetype);
-            _committedAvatar = _draftAvatar.Clone();
-            _syncedAvatarWire = string.Empty;
-            NotifyDraftPreviewChanged();
-            OnAvatarProfileResetRequested?.Invoke();
-        }
-
-        private void NotifyDraftPreviewChanged()
-        {
-            _draftAvatar.ClampForArchetype();
-            _selectedAvatar = _draftAvatar.Archetype;
-            RefreshAvatarCustomizerControls();
-            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
-                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
-            OnAvatarProfilePreviewed?.Invoke(_draftAvatar.Clone());
+            Look.Removed();
+            OnRemoveAvatarRequested?.Invoke();
         }
 
         private void RefreshAvatarCustomizerControls()
@@ -882,10 +829,10 @@ namespace TacSim.UI
             {
                 bool unsaved = HasUnsavedAvatarChanges;
                 _avatarSyncStatusText.text = unsaved ? "PREVIEW ONLY. Press SAVE to keep this look."
-                    : _awaitsStoredAvatar ? "SAVING..."
+                    : Look.IsSent ? "SAVING..."
                     : "SAVED. This is the look others see.";
-                _avatarSaveBtn.interactable = unsaved || _awaitsStoredAvatar;
-                _avatarSyncStatusText.color = unsaved || _awaitsStoredAvatar ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
+                _avatarSaveBtn.interactable = unsaved || Look.IsSent;
+                _avatarSyncStatusText.color = unsaved || Look.IsSent ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
             }
         }
 
@@ -1231,17 +1178,10 @@ namespace TacSim.UI
                 _twice.Disarm();
                 _previewStudio?.SetActive(false);
                 // Review B-54: Revert unsaved draft avatar preview back to the last committed profile on close.
-                if (_committedAvatar != null &&
-                    (_draftAvatar == null || !string.Equals(_draftAvatar.ToWireSpec(), _committedAvatar.ToWireSpec(), StringComparison.Ordinal)))
-                {
-                    _draftAvatar = _committedAvatar.Clone();
-                    _draftAvatar.ClampForArchetype();
-                    _selectedAvatar = _draftAvatar.Archetype;
-                    RefreshAvatarCustomizerControls();
-                    OnAvatarProfilePreviewed?.Invoke(_committedAvatar.Clone());
-                }
+                Look.SetOpen(false);
                 return;
             }
+            Look.SetOpen(true);
             _modalRoot.transform.SetAsLastSibling();
             if (ActiveTab == CharacterSheetTab.Pilot &&
                 (_activeStage == TacSimActiveStage.SimulatorArena || _activeStage == TacSimActiveStage.PlanetarySurface))
@@ -1305,19 +1245,13 @@ namespace TacSim.UI
 
         public void ApplyAvatarChoice(PlayerAvatarPreset preset, bool notify)
         {
-            _selectedAvatar = preset;
-            if (_draftAvatar == null)
-                _draftAvatar = TacSimAvatarProfile.CreateDefault(preset);
-            else
-                _draftAvatar.SwitchArchetype(preset);
-            RefreshAvatarCustomizerControls();
-            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
-                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
             if (notify)
             {
-                OnAvatarPresetSelected?.Invoke(preset);
-                OnAvatarProfilePreviewed?.Invoke(_draftAvatar.Clone());
+                Look.PickBody(preset);
+                return;
             }
+            Look.Draft.SwitchArchetype(preset);
+            DrawLook();
         }
 
         private void Update()

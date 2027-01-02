@@ -521,6 +521,7 @@ namespace TacSim.UI
             Overlays?.ResetSessionState();
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
+            Look.Forget();
             CharacterSheet?.ResetSessionState();
             Cargo?.Reset();
             OpsDirectory?.ResetSessionState();
@@ -596,6 +597,7 @@ namespace TacSim.UI
             GroundChart.BuildModal(_hudRoot.transform, _uiFont);
 
             CharacterSheet = gameObject.GetComponent<TacSimCharacterSheet>() ?? gameObject.AddComponent<TacSimCharacterSheet>();
+            CharacterSheet.BindLook(Look);
             CharacterSheet.BuildModal(_hudRoot.transform, _uiFont);
 
             BuildCargo();
