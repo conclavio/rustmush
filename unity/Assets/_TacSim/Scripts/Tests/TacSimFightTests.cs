@@ -182,6 +182,8 @@ namespace TacSim.Tests
         [Test]
         public void TheContactsGiveWayFirstThenTheBodyThenTheMatchAndThenItScrolls()
         {
+            _parts = FightStandIn.Fill(Hud);
+            foreach (var where in new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Contacts, TacSimFightPlace.Body }) _parts[where] = FightStandIn.InPlaceOf(Hud, where);
             Sit();
             FightStandIn Part(TacSimFightPlace where) => _parts[where];
             float Foot() => _parts.Values.Where(part => part.IsShown && part.At.width == 380f).Max(part => part.At.yMax);
