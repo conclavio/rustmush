@@ -19,7 +19,7 @@ namespace TacSim.World
     /// sends the whole ground, or a window of it around the machine when the ground is too large. Nothing of the ground that the view draws until this has
     /// come can reach it.
     /// </summary>
-    internal sealed class TacSimFightMapData
+    internal sealed class TacSimFightMapData : ITacSimMapGround
     {
         /// <summary>A named place of the ground.</summary>
         internal sealed class Place
@@ -130,6 +130,47 @@ namespace TacSim.World
             float x = Width * NearEdge, y = Height * NearEdge;
             return X0 > 0 && cell.X - X0 < x || Y0 > 0 && cell.Y - Y0 < y || X0 + Width < WholeWidth && X0 + Width - 1 - cell.X < x || Y0 + Height < WholeHeight && Y0 + Height - 1 - cell.Y < y;
         }
+
+        // ---- For the map ------------------------------------------------------------------------------------
+
+        /// <summary>The whole ground is painted once, and what is not loaded has stripes: a fight drives, and a window of the picture goes with it.</summary>
+        Rect ITacSimMapGround.Shown => Whole;
+        int ITacSimMapGround.CellsWide => WholeWidth;
+        int ITacSimMapGround.CellsHigh => WholeHeight;
+        int ITacSimMapGround.Fine => 1;
+        (int X, int Y) ITacSimMapGround.CellAt(Vector2 meters) => CellAt(meters);
+        bool ITacSimMapGround.SameGroundAs(ITacSimMapGround other) => HasGroundOf(other as TacSimFightMapData);
+
+        private const int StripeEvery = 8, StripeWide = 2;
+        /// <summary>How much lighter or darker a slope is, and the slope at which that ends, as meters of height to a meter of way.</summary>
+        private const float ShadeMost = 0.35f, SteepestShade = 0.5f;
+
+        Color ITacSimMapGround.ColorOf(int x, int y, int pointX, int pointY)
+        {
+            var ground = GroundAt(x, y);
+            if (ground == TacSimFightGround.Untold) return (x + y) % StripeEvery < StripeWide ? TacSim.UI.TacSimPalette.GroundUntoldDot : TacSim.UI.TacSimPalette.GroundUntold;
+            var tone = ToneOf(ground);
+            // One light from the north-west: what falls toward it is lit, and what falls away is in the shade.
+            float slope = (HeightNear(x + 1, y - 1, x, y) - HeightNear(x - 1, y + 1, x, y)) / (2f * 1.4142f * MetersOfCell);
+            float shade = Mathf.Clamp(slope / SteepestShade, -1f, 1f) * ShadeMost;
+            return shade >= 0f ? Color.Lerp(tone, Color.Lerp(tone, Color.white, 0.45f), shade) : Color.Lerp(tone, Color.black, -shade);
+        }
+
+        /// <summary>The height of a cell beside another one, and that of the other one where the ground ends.</summary>
+        private float HeightNear(int x, int y, int ofX, int ofY) => IndexOf(x, y) is { } at ? _height[at] : HeightAt(ofX, ofY);
+
+        internal static Color ToneOf(TacSimFightGround ground) => ground switch
+        {
+            TacSimFightGround.Open => TacSim.UI.TacSimPalette.FightOpen,
+            TacSimFightGround.Road => TacSim.UI.TacSimPalette.FightRoad,
+            TacSimFightGround.Woods => TacSim.UI.TacSimPalette.FightWoods,
+            TacSimFightGround.WoodsDeep => TacSim.UI.TacSimPalette.FightWoodsDeep,
+            TacSimFightGround.Water => TacSim.UI.TacSimPalette.FightWater,
+            TacSimFightGround.WaterDeep => TacSim.UI.TacSimPalette.FightWaterDeep,
+            TacSimFightGround.Rough => TacSim.UI.TacSimPalette.FightRough,
+            TacSimFightGround.Wall => TacSim.UI.TacSimPalette.FightWall,
+            _ => TacSim.UI.TacSimPalette.GroundUntold,
+        };
 
         /// <summary>Whether both have the same ground, so that it need not be painted again.</summary>
         internal bool HasGroundOf(TacSimFightMapData other) => other != null && (Width, Height, X0, Y0) == (other.Width, other.Height, other.X0, other.Y0) && _ground.SequenceEqual(other._ground) && _height.SequenceEqual(other._height);

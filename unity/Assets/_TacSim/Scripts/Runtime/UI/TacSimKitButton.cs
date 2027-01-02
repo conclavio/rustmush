@@ -34,12 +34,18 @@ namespace TacSim.UI
 
         /// <summary>A slot: its air at the sides, and where its two rows stand.</summary>
         private const float SlotPad = 9f, SlotTop = 7f, SlotSecond = 31f, SlotSecondLine = 18f;
+        /// <summary>The same where eight stand in the width of six: less air at the sides and behind the key.</summary>
+        private const float TightPad = 7f, TightLeadGap = 4f;
+        /// <summary>How long the line of one is bright whose act has just been done.</summary>
+        internal const float FlashSeconds = 0.25f;
         private readonly bool _isSlot;
         private readonly Text _second;
 
         private readonly TacSimKitDesk _desk;
         private readonly float _height;
-        private readonly float _pad;
+        private readonly float _pad, _leadGap;
+        private float _waitsSince, _brightUntil = float.MinValue;
+        private bool _wasBright;
         private readonly TacSimChrome _chrome;
         private readonly Text _label;
         private readonly Text _price;
@@ -63,14 +69,16 @@ namespace TacSim.UI
         /// <param name="ownLine">The deed or the reason stands under the button. Without it the caller shows <see cref="Line"/> where it wants.</param>
         /// <param name="half">It shares its row with others of the same width: its words are smaller, stand nearer to its ends and in its middle.</param>
         /// <param name="isSlot">It has two rows: the key with the name, and <see cref="Second"/> under both. It takes its whole width, and nothing in it stands in the middle.</param>
+        /// <param name="isTight">A slot among eight: smaller letters and less air.</param>
         /// <param name="listens">It draws itself when the desk says that something changed. Without it the owner draws it with <see cref="Show(TacSimAct, float)"/>.</param>
-        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true, bool isSlot = false)
+        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true, bool isSlot = false, bool isTight = false)
         {
             _desk = desk;
             _isSlot = isSlot;
+            _leadGap = isTight ? TightLeadGap : LeadGap;
             _height = height;
             bool small = height <= InCard, smallest = height <= InTable;
-            _pad = isSlot ? SlotPad : half || smallest ? HalfPad : small ? 10f : 14f;
+            _pad = isSlot ? isTight ? TightPad : SlotPad : half || smallest ? HalfPad : small ? 10f : 14f;
             Fills = half || height == Wide || isSlot;
 
             Root = TacSimBarParts.Box(parent, $"{name}_Box");
@@ -90,11 +98,12 @@ namespace TacSim.UI
             Button.onClick.AddListener(Press);
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
-            _label = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : small || half || isSlot ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            _label = TacSimBarParts.Word(box, font, string.Empty, smallest || isTight ? 12 : small || half || isSlot ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
             if (isSlot)
             {
-                _second = TacSimBarParts.Word(box, font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
-                TacSimFonts.Wear(_second, TacSimFace.Number);
+                _second = TacSimBarParts.Word(box, font, string.Empty, isTight ? 11 : 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
+                // The letters for figures are wider than there is room among eight.
+                if (!isTight) TacSimFonts.Wear(_second, TacSimFace.Number);
             }
             _rule = TacSimBarParts.Box(box, "PriceRule").gameObject.AddComponent<Image>();
             _rule.raycastTarget = false;
@@ -159,7 +168,7 @@ namespace TacSim.UI
         /// <summary>Draws the button from the act, all at once, or takes it away when there is none for this player.</summary>
         public void Show(TacSimAct act)
         {
-            _act = act;
+            Keep(act);
             Draw();
         }
 
@@ -171,7 +180,20 @@ namespace TacSim.UI
         }
 
         /// <summary>The same act anew, for a button that stands there with these words already (<see cref="TacSimAct.ReadsAs"/>). It writes nothing.</summary>
-        internal void Take(TacSimAct act) => _act = act;
+        internal void Take(TacSimAct act) => Keep(act);
+
+        private void Keep(TacSimAct act) => (_act, _waitsSince) = (act, Time.unscaledTime);
+
+        /// <summary>What is left of the wait that the owner counts, between two draws too.</summary>
+        private float OwnWait => Mathf.Clamp01((_act.Waits ?? 0f) - (Time.unscaledTime - _waitsSince) / TacSimSecondPress.WindowSeconds);
+
+        /// <summary>Its act has just been done: its line is bright for a moment. The ground of the button never is, since a filled one waits for a press.</summary>
+        internal void Flash()
+        {
+            _brightUntil = Time.unscaledTime + FlashSeconds;
+            Paint();
+        }
+        internal bool IsBright => Time.unscaledTime < _brightUntil;
 
         /// <summary>
         /// The width that this act needs in all its states. A button that gets it stays as wide while it waits and after it has gone, so
@@ -245,7 +267,7 @@ namespace TacSim.UI
         {
             if (_posed != null) return;
             _desk.TickInFrame();
-            if (State == TacSimKitState.Armed) Paint();
+            if (State == TacSimKitState.Armed || _wasBright) Paint();
         }
 
         private void Changed()
@@ -262,10 +284,12 @@ namespace TacSim.UI
                 (_desk.IsOut(act) ? TacSimKitState.Sent
                 : act.IsUnknown ? TacSimKitState.Unknown
                 : !_desk.CanGo(act) ? TacSimKitState.Off
-                : _desk.IsArmed(act) ? TacSimKitState.Armed
+                : act.Waits != null || _desk.IsArmed(act) ? TacSimKitState.Armed
                 : TacSimKitState.Rest);
             return (state, state switch
             {
+                // Its owner says what the second press does, over all of the acts that give it.
+                TacSimKitState.Armed when act.Waits != null => string.Empty,
                 TacSimKitState.Armed => $"Press again{(act.Local == null ? " to send" : string.Empty)}: {act.Names}",
                 TacSimKitState.Off => (string.IsNullOrEmpty(act.Reason) ? _desk.WhyNot : act.Reason) ?? string.Empty,
                 TacSimKitState.Unknown => act.Reason ?? string.Empty,
@@ -292,7 +316,9 @@ namespace TacSim.UI
         {
             if (_act == null) return;
             var (skin, words, dashed) = TacSimKitLook.Of(_act.Kind, State, _over, _held, _onRaised);
-            float left = State != TacSimKitState.Armed ? 0f : _posed?.timeLeft ?? _desk.TimeLeft;
+            float left = State != TacSimKitState.Armed ? 0f : _posed?.timeLeft ?? (_act.Waits != null ? OwnWait : _desk.TimeLeft);
+            _wasBright = IsBright;
+            if (_wasBright) skin = new TacSimSkin(skin.Fill, TacSimPalette.Text, TacSimKitLook.LeadsLine);
             _chrome.Wear(skin, dashed, left, TacSimKitLook.Bar(skin), _focused);
             _label.color = words;
             if (_second != null) _second.color = State == TacSimKitState.Rest ? TacSimPalette.TextMuted : words;
@@ -305,28 +331,31 @@ namespace TacSim.UI
             _rule.color = TacSimKitLook.PriceRule(_act.Kind, State);
         }
 
-        private static bool IsFilled(TacSimKitKind kind) => kind == TacSimKitKind.Quest || kind == TacSimKitKind.Ready;
+        private static bool IsFilled(TacSimKitKind kind) => kind == TacSimKitKind.Quest || kind == TacSimKitKind.Bright || kind == TacSimKitKind.Ready;
+
+        /// <summary>While several acts give the same answer no key is that of this one.</summary>
+        private static string CapOf(TacSimAct act) => act.Waits != null ? null : act.Cap;
 
         /// <summary>What the key and the diamond of this act take before its name.</summary>
         private float LeadOf(TacSimAct act)
         {
             float lead = act.IsOfQuest && !_isSlot ? DiamondSize + LeadGap : 0f;
-            if (string.IsNullOrEmpty(act.Cap)) return lead;
+            if (string.IsNullOrEmpty(CapOf(act))) return lead;
             if (_cap == null) _cap = new TacSimKitCap(Button.transform, _label.font, act.Cap);
             else _cap.Say(act.Cap);
-            return lead + _cap.Width + LeadGap;
+            return lead + _cap.Width + _leadGap;
         }
 
         /// <summary>The key and then the diamond, from here on. They stand in the same place in every state.</summary>
         private void LayLead(float x)
         {
-            bool hasCap = !string.IsNullOrEmpty(_act.Cap), isOfQuest = _act.IsOfQuest;
+            bool hasCap = !string.IsNullOrEmpty(CapOf(_act)), isOfQuest = _act.IsOfQuest;
             if (_cap != null) TacSimKitWords.Switch(_cap.Root, hasCap);
             if (_diamond != null) TacSimKitWords.Switch(_diamond, isOfQuest);
             if (hasCap)
             {
                 TacSimKitWords.Stand(_cap.Root, x, _isSlot ? SlotTop : (_height - TacSimKitCap.Size) / 2f, _cap.Width, TacSimKitCap.Size);
-                x += _cap.Width + LeadGap;
+                x += _cap.Width + _leadGap;
             }
             if (!isOfQuest) return;
             if (_diamond == null)

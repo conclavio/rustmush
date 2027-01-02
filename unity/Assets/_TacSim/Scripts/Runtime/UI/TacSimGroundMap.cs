@@ -16,8 +16,15 @@ namespace TacSim.UI
         /// <summary>From the south-west corner of the site, east and north.</summary>
         internal Vector2 Meters;
         internal TacSimGroundMark Mark;
+        /// <summary>A contact has a mark of its own kind in place of <see cref="Mark"/>.</summary>
+        internal TacSimContactSign Contact;
+        /// <summary>A named place: its letter on a round plate, and no other mark. <see cref="IsLit"/> while something drives there.</summary>
+        internal string Pill;
+        internal bool IsLit;
         /// <summary>The name beside it, or nothing.</summary>
         internal string Name = string.Empty;
+        /// <summary>The name while it stands at the edge, such as with its distance, or null for the same one.</summary>
+        internal string NameAtEdge;
         /// <summary>The lower one gets its place first. One that keeps its name has it always, any other only where there is room.</summary>
         internal int Rank;
         internal bool Keeps;
@@ -29,6 +36,18 @@ namespace TacSim.UI
         internal float? Heading;
         /// <summary>Outside the picture it stands at the edge as an arrow with its name. Otherwise it is not there.</summary>
         internal bool StaysAtEdge = true;
+    }
+
+    /// <summary>What a fight has on its map beside things: a part of the ground that is shown, a square that is held, lines and rings. All in meters.</summary>
+    internal sealed class TacSimMapMore
+    {
+        /// <summary>The part that is shown, which can go beyond the ground. Null for all of it.</summary>
+        internal Rect? View;
+        /// <summary>A filled square with edges, or null.</summary>
+        internal Rect? Zone;
+        internal IReadOnlyList<(Vector2 From, Vector2 To, Color Ink)> Ways = Array.Empty<(Vector2, Vector2, Color)>();
+        /// <summary>A thin ring of its true size, with a figure on it.</summary>
+        internal (Vector2 At, float Radius, string Says)? Ring;
     }
 
     /// <summary>A part of the ground with a letter and thin edges. A claimed one has edges in dashes, and a word.</summary>
@@ -55,8 +74,9 @@ namespace TacSim.UI
         private const float Pad = 8f, EdgeInset = 9f, NameGap = 5f, BarInset = 8f, PressReach = 12f;
         /// <summary>The plate of a letter, how far it stands from the corner of its block, and the least that is seen of a block with one.</summary>
         private const float LetterLine = 15f, LetterInset = 3f, LeastOfBlock = 24f;
-        /// <summary>How many points of the picture a cell of the ground has to a side. The middle one is the dot of ground that nobody told.</summary>
-        private const int Fine = 3;
+        /// <summary>A round plate with the letter of a place.</summary>
+        private const float PillSize = 18f;
+        private const float ZoneFill = 0.16f;
         /// <summary>The own arrow is larger than that of the chart, so that it is seen over the mark of the pocket where the machine stands.</summary>
         private const float OwnSize = 1.25f;
 
@@ -78,7 +98,11 @@ namespace TacSim.UI
         private IReadOnlyList<TacSimMapBlock> _given = Array.Empty<TacSimMapBlock>();
         private readonly Dictionary<string, TacSimChartSide> _sides = new Dictionary<string, TacSimChartSide>();
         private Texture2D _texture;
-        private TacSimGroundMapData _drawn, _data;
+        private ITacSimMapGround _drawn, _data;
+        private TacSimMapMore _more = new TacSimMapMore();
+        private RawImage _sheet;
+        private readonly List<Plate> _pills = new List<Plate>();
+        private Plate _ringWords;
         private IReadOnlyList<TacSimMapThing> _things = Array.Empty<TacSimMapThing>();
         private List<TacSimChartMark> _marks = new List<TacSimChartMark>();
         private List<TacSimChartName> _names = new List<TacSimChartName>();
@@ -128,7 +152,10 @@ namespace TacSim.UI
         internal RectTransform Picture { get; }
         /// <summary>For the owner: a legend, or buttons, as high as it said in <see cref="LayOut"/>.</summary>
         internal RectTransform Foot { get; }
-        internal TacSimGroundMapData Data => _data;
+        internal TacSimGroundMapData Data => _data as TacSimGroundMapData;
+        internal ITacSimMapGround Ground => _data;
+        /// <summary>What the picture shows, in meters.</summary>
+        internal Rect View => _more.View ?? _data.Shown;
         internal IReadOnlyList<TacSimChartName> Names => _names;
         internal IReadOnlyList<TacSimChartMark> Marks => _marks;
         /// <summary>How many times the picture of the ground was made new.</summary>
@@ -140,6 +167,8 @@ namespace TacSim.UI
         internal event Action<(int X, int Y)?> OnOver;
         /// <summary>The pointer is over the mark or the name of this thing, or over none.</summary>
         internal event Action<string> OnThing;
+        /// <summary>A press on the mark or the name of a thing comes here first. True: it was for the thing and not for the ground under it.</summary>
+        internal Func<string, bool> PressThing;
 
         // ---- Drawing -----------------------------------------------------------------------------------------
 
@@ -158,18 +187,41 @@ namespace TacSim.UI
         /// <param name="barMeters">The length of the bar.</param>
         /// <param name="blocks">Parts of the ground with letters, or null. Each letter stands in the upper left corner of what is seen of its block, and no name lies on it.</param>
         /// <param name="pointed">The key of the thing that is lit, because the pointer is on it here or somewhere else, or null.</param>
-        internal void Show(TacSimGroundMapData data, IReadOnlyList<TacSimMapThing> things, float barMeters, string pointed = null, IReadOnlyList<TacSimMapBlock> blocks = null)
+        internal void Show(ITacSimMapGround data, IReadOnlyList<TacSimMapThing> things, float barMeters, string pointed = null, IReadOnlyList<TacSimMapBlock> blocks = null, TacSimMapMore more = null)
         {
-            (_data, _things, _barMeters, _pointed, _given) = (data, things, barMeters, pointed, blocks ?? Array.Empty<TacSimMapBlock>());
+            (_data, _things, _barMeters, _pointed, _given, _more) = (data, things, barMeters, pointed, blocks ?? Array.Empty<TacSimMapBlock>(), more ?? new TacSimMapMore());
             TacSimKitWords.Switch(Picture, data != null);
             if (data == null) return;
-            if (!data.HasGroundOf(_drawn)) Paint(data);
+            if (!data.SameGroundAs(_drawn)) Paint(data);
+            PutSheet();
             Draw();
         }
 
-        private void Paint(TacSimGroundMapData data)
+        /// <summary>
+        /// A map that shows all of its ground is the picture itself. One that shows a part has the whole ground on a sheet under the marks, which goes along
+        /// while the machine drives, and dark where the ground ends. So the ground is painted once, and not with each step.
+        /// </summary>
+        private void PutSheet()
         {
-            int wide = data.Width * Fine, high = data.Height * Fine;
+            bool isPart = _more.View != null;
+            if (_sheet == null && !isPart) return;
+            if (_sheet == null)
+            {
+                _sheet = TacSimKitChoices.Root(Picture, "GroundMapSheet").gameObject.AddComponent<RawImage>();
+                _sheet.raycastTarget = false;
+                _sheet.transform.SetAsFirstSibling();
+            }
+            TacSimKitWords.Switch(_sheet, isPart);
+            (_ground.texture, _ground.color) = isPart ? ((Texture)null, TacSimPalette.GroundShut) : (_texture, Color.white);
+            if (!isPart) return;
+            _sheet.texture = _texture;
+            Vector2 from = PlaceOf(new Vector2(_data.Shown.xMin, _data.Shown.yMax)), to = PlaceOf(new Vector2(_data.Shown.xMax, _data.Shown.yMin));
+            TacSimKitWords.Stand(_sheet.rectTransform, from.x, from.y, to.x - from.x, to.y - from.y);
+        }
+
+        private void Paint(ITacSimMapGround data)
+        {
+            int fine = data.Fine, wide = data.CellsWide * fine, high = data.CellsHigh * fine;
             if (_texture == null || _texture.width != wide || _texture.height != high)
             {
                 if (_texture != null)
@@ -184,12 +236,8 @@ namespace TacSim.UI
             var pixels = new Color32[wide * high];
             for (int y = 0; y < high; y++)
                 for (int x = 0; x < wide; x++)
-                {
-                    var ground = data.GroundAt(x / Fine, y / Fine);
-                    bool isDot = ground == TacSimGroundClass.Untold && x % Fine == 1 && y % Fine == 1;
                     // Both the rows of the server and a texture begin in the south.
-                    pixels[y * wide + x] = isDot ? TacSimPalette.GroundUntoldDot : ColorOf(ground);
-                }
+                    pixels[y * wide + x] = data.ColorOf(x / fine, y / fine, x % fine, y % fine);
             _texture.SetPixels32(pixels);
             _texture.Apply(false, false);
             _drawn = data;
@@ -211,24 +259,26 @@ namespace TacSim.UI
         /// <summary>From the upper left corner of the picture, to the right and down.</summary>
         internal Vector2 PlaceOf(Vector2 meters)
         {
-            var shown = _data.Shown;
+            var shown = View;
             return new Vector2((meters.x - shown.xMin) / shown.width * Size.x, (shown.yMax - meters.y) / shown.height * Size.y);
         }
 
         internal Vector2 MetersAt(Vector2 place)
         {
-            var shown = _data.Shown;
+            var shown = View;
             return new Vector2(shown.xMin + place.x / Size.x * shown.width, shown.yMax - place.y / Size.y * shown.height);
         }
 
         private void Draw()
         {
-            float perMeter = Size.x / _data.Shown.width;
+            float perMeter = Size.x / View.width;
             var inside = new Rect(Vector2.zero, Size);
             var squares = new List<TacSimChartLines.Line>();
             var lines = new List<TacSimChartLines.Line>();
             _marks = new List<TacSimChartMark>();
             PutBlocks(squares, inside);
+            PutMore(squares, perMeter);
+            var pills = new List<(Vector2 At, TacSimMapThing Of)>();
             TacSimMapThing own = null;
             // The bar keeps to the lower left, but for the time in which the player's own machine is there.
             _barIsRight = false;
@@ -238,8 +288,9 @@ namespace TacSim.UI
             {
                 var at = PlaceOf(thing.Meters);
                 bool isPointed = _pointed != null && thing.Key == _pointed, isIn = inside.Contains(at);
-                var ink = isPointed ? TacSimPalette.Cyan : TacSimGroundMarks.InkOf(thing.Mark, thing.IsOfQuest);
-                float reach = TacSimGroundMarks.Radius;
+                var ink = isPointed ? TacSimPalette.Cyan : thing.Contact != TacSimContactSign.None ? TacSimContactMarks.InkOf(thing.Contact) : TacSimGroundMarks.InkOf(thing.Mark, thing.IsOfQuest);
+                float reach = thing.Pill != null ? PillSize / 2f : TacSimGroundMarks.Radius;
+                bool atEdge = false;
                 if (thing.Square is { } meters)
                 {
                     float half = meters * perMeter / 2f;
@@ -254,6 +305,8 @@ namespace TacSim.UI
                     }
                 }
                 if (thing.Heading != null && isIn) own = thing;
+                else if (isIn && thing.Pill != null) pills.Add((at, thing));
+                else if (isIn && thing.Contact != TacSimContactSign.None) TacSimContactMarks.Draw(lines, at, thing.Contact, ink);
                 else if (isIn) TacSimGroundMarks.Draw(lines, at, thing.Mark, ink);
                 else if (!thing.StaysAtEdge) continue;
                 else
@@ -263,11 +316,12 @@ namespace TacSim.UI
                     float far = Mathf.Min((middle.x - EdgeInset) / Mathf.Max(0.001f, Mathf.Abs(way.x)), (middle.y - EdgeInset) / Mathf.Max(0.001f, Mathf.Abs(way.y)));
                     at = middle + way * far;
                     Arrow(lines, at, way.normalized, ink);
+                    (atEdge, reach) = (true, TacSimGroundMarks.Radius);
                 }
-                if (isPointed) lines.Add(TacSimChartLines.Line.Ring(at, TacSimGroundMarks.Radius + 4f, TacSimPalette.Cyan, 1.5f));
+                if (isPointed) lines.Add(TacSimChartLines.Line.Ring(at, reach + 4f, TacSimPalette.Cyan, 1.5f));
                 _marks.Add(new TacSimChartMark
                 {
-                    Key = thing.Key, At = at, Reach = thing.Mark.Sign == TacSimGroundSign.None && thing.Heading == null ? 0f : reach + 1f, Gap = reach + NameGap, Name = thing.Name,
+                    Key = thing.Key, At = at, Reach = thing.Mark.Sign == TacSimGroundSign.None && thing.Heading == null && thing.Contact == TacSimContactSign.None && thing.Pill == null ? 0f : reach + 1f, Gap = reach + NameGap, Name = atEdge ? thing.NameAtEdge ?? thing.Name : thing.Name,
                     Rank = isPointed ? -1 : thing.Rank, Keeps = thing.Keeps || isPointed, HasDiamond = thing.IsOfQuest && !string.IsNullOrEmpty(thing.Name),
                 });
             }
@@ -286,7 +340,57 @@ namespace TacSim.UI
             _lines.Show(lines);
             WriteNames();
             WriteLetters();
+            WritePills(pills);
             PutBar(perMeter);
+        }
+
+        /// <summary>What lies under the marks of a fight: the square that is held, the ways, and the ring of the sight with its figure.</summary>
+        private void PutMore(List<TacSimChartLines.Line> into, float perMeter)
+        {
+            if (_more.Zone is { } zone)
+            {
+                Vector2 from = PlaceOf(new Vector2(zone.xMin, zone.yMax)), to = PlaceOf(new Vector2(zone.xMax, zone.yMin));
+                float middle = (from.y + to.y) / 2f;
+                var fill = new Color(TacSimPalette.Text.r, TacSimPalette.Text.g, TacSimPalette.Text.b, ZoneFill);
+                into.Add(new TacSimChartLines.Line(new[] { new Vector2(from.x, middle), new Vector2(to.x, middle) }, fill, to.y - from.y));
+                into.Add(new TacSimChartLines.Line(new[] { from, new Vector2(to.x, from.y), to, new Vector2(from.x, to.y), from }, TacSimPalette.Text, 1.5f));
+            }
+            foreach (var (from, to, ink) in _more.Ways) into.Add(new TacSimChartLines.Line(new[] { PlaceOf(from), PlaceOf(to) }, ink, 1.5f, 6f, 4f));
+            var ring = _more.Ring;
+            if (_ringWords != null) TacSimKitWords.Switch(_ringWords.Root, ring != null);
+            if (!(ring is { } sight)) return;
+            Vector2 at = PlaceOf(sight.At);
+            float radius = sight.Radius * perMeter;
+            into.Add(TacSimChartLines.Line.Ring(at, radius, TacSimPalette.TextMuted, 1f));
+            _ringWords ??= Put("GroundMapRing", TacSimPalette.TextMuted);
+            _ringWords.Name.text = sight.Says;
+            float wide = Mathf.Ceil(_ringWords.Name.preferredWidth) + 2f * TacSimChartNames.PlatePad;
+            // On the ring where that is in the picture: in the north, and else where it is nearest to it.
+            var spot = new Vector2(Mathf.Clamp(at.x - wide / 2f, 2f, Size.x - wide - 2f), Mathf.Clamp(at.y - radius - LetterLine / 2f, 2f, Size.y - LetterLine - 2f));
+            bool isSeen = Mathf.Abs(Vector2.Distance(new Vector2(spot.x + wide / 2f, spot.y + LetterLine / 2f), at) - radius) <= LetterLine;
+            TacSimKitWords.Switch(_ringWords.Root, isSeen);
+            TacSimKitWords.Stand(_ringWords.Root, spot.x, spot.y, wide, LetterLine);
+            TacSimKitWords.Stand(_ringWords.Name.rectTransform, TacSimChartNames.PlatePad, 0f, wide - 2f * TacSimChartNames.PlatePad, LetterLine);
+        }
+
+        private void WritePills(List<(Vector2 At, TacSimMapThing Of)> pills)
+        {
+            while (_pills.Count < pills.Count)
+            {
+                var root = TacSimLogPanel.Framed(_namesLayer, "GroundMapPill", PillSize / 2f, TacSimPalette.PanelSolid, TacSimPalette.ControlBorder);
+                root.GetComponent<Image>().raycastTarget = false;
+                _pills.Add(new Plate { Root = root, Name = TacSimBarParts.Word(root, _font, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleCenter, TacSimPalette.Text) });
+            }
+            for (int i = 0; i < _pills.Count; i++)
+            {
+                TacSimKitWords.Switch(_pills[i].Root, i < pills.Count);
+                if (i >= pills.Count) continue;
+                var (at, thing) = pills[i];
+                TacSimKitWords.Stand(_pills[i].Root, at.x - PillSize / 2f, at.y - PillSize / 2f, PillSize, PillSize);
+                _pills[i].Root.GetComponent<TacSimChrome>().Wear(new TacSimSkin(thing.IsLit ? TacSimPalette.Text : TacSimPalette.PanelSolid, thing.IsLit ? TacSimPalette.Text : TacSimPalette.ControlBorder));
+                (_pills[i].Name.text, _pills[i].Name.color) = (thing.Pill, thing.IsLit ? TacSimPalette.OnLight : TacSimPalette.Text);
+                TacSimKitWords.Stand(_pills[i].Name.rectTransform, 0f, 0f, PillSize, PillSize);
+            }
         }
 
         /// <summary>The edges between the blocks, each drawn once, and where the letters stand. A claimed block has dashes inside its edges.</summary>
@@ -425,7 +529,7 @@ namespace TacSim.UI
 
         internal float BarLength { get; private set; }
         /// <summary>The bar with its words, in the picture.</summary>
-        internal Rect Bar => BarBox(Size.x / _data.Shown.width);
+        internal Rect Bar => BarBox(Size.x / View.width);
 
         // ---- The mouse ---------------------------------------------------------------------------------------
 
@@ -433,7 +537,8 @@ namespace TacSim.UI
         internal void Press(Vector2 at)
         {
             if (_data == null) return;
-            var (x, y) = _data.SiteCellAt(MetersAt(at));
+            if (PressThing != null && KeyAt(at) is { } key && PressThing(key)) return;
+            var (x, y) = _data.CellAt(MetersAt(at));
             OnCell?.Invoke(x, y);
         }
 
@@ -442,7 +547,7 @@ namespace TacSim.UI
         {
             if (_data == null || at == null && !_isOver) return;
             _isOver = at != null;
-            OnOver?.Invoke(at is { } place ? _data.SiteCellAt(MetersAt(place)) : ((int, int)?)null);
+            OnOver?.Invoke(at is { } place ? _data.CellAt(MetersAt(place)) : ((int, int)?)null);
             OnThing?.Invoke(at is { } over ? KeyAt(over) : null);
         }
 

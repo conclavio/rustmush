@@ -18,6 +18,9 @@ namespace TacSim.UI
         internal float? Done01;
         /// <summary>Trouble: red, with a sign.</summary>
         internal bool IsRed;
+        /// <summary>How much more there is that has no row now, as `2 more`, or null. Under the pointer <see cref="MoreSays"/> tells it.</summary>
+        internal string More;
+        internal string MoreSays = string.Empty;
         /// <summary>One button at the right, or null.</summary>
         internal TacSimAct Act;
         /// <summary>Nobody tells of it now, such as without a connection: it is dim, and stands still.</summary>
@@ -38,7 +41,7 @@ namespace TacSim.UI
         {
             internal RectTransform Root, Sign;
             internal TacSimChrome Chrome;
-            internal Text Words, Time, Sentence;
+            internal Text Words, Time, Sentence, More;
             internal Image Track, Bar;
             internal TacSimKitButton Button;
             internal TacSimGoesOnRow Row;
@@ -58,6 +61,9 @@ namespace TacSim.UI
 
         internal RectTransform Root { get; }
         internal float Height { get; private set; }
+        private float _width = Width;
+        /// <summary>The pointer is on the `2 more` of a row: what there is, or null when it has left.</summary>
+        internal event System.Action<string> OnMore;
 
         private View Make()
         {
@@ -72,6 +78,9 @@ namespace TacSim.UI
                 Button = new TacSimKitButton(root, $"GoesOnAct_{_views.Count}", _font, _desk, TacSimKitButton.InRow, ownLine: false, listens: false),
             };
             TacSimFonts.Wear(view.Time, TacSimFace.Number);
+            view.More = TacSimBarParts.Word(root, _font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
+            view.More.raycastTarget = true;
+            view.More.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => OnMore?.Invoke(over ? view.Row?.MoreSays : null);
             view.Fade = view.Bar.gameObject.AddComponent<CanvasGroup>();
             view.Sentence.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(view.Sentence);
@@ -87,9 +96,11 @@ namespace TacSim.UI
         }
 
         /// <summary>Draws all of them at once, the first one lowest. The root is as high as all of them, and its lower edge is for the owner to put over the slots.</summary>
+        /// <param name="width">How wide they are. What has to give way is the end of the words.</param>
         /// <returns>The height, and 0 without a row.</returns>
-        internal float Show(IReadOnlyList<TacSimGoesOnRow> rows)
+        internal float Show(IReadOnlyList<TacSimGoesOnRow> rows, float width = Width)
         {
+            _width = width;
             while (_views.Count < rows.Count) _views.Add(Make());
             var highs = new List<float>();
             for (int i = 0; i < _views.Count; i++)
@@ -103,10 +114,10 @@ namespace TacSim.UI
             for (int i = 0; i < highs.Count; i++)
             {
                 y -= highs[i];
-                TacSimKitWords.Stand(_views[i].Root, 0f, y, Width, highs[i]);
+                TacSimKitWords.Stand(_views[i].Root, 0f, y, _width, highs[i]);
                 y -= Between;
             }
-            Root.sizeDelta = new Vector2(Width, Height);
+            Root.sizeDelta = new Vector2(_width, Height);
             TacSimKitWords.Switch(Root, Height > 0f);
             return Height;
         }
@@ -114,12 +125,20 @@ namespace TacSim.UI
         private float Draw(View view, TacSimGoesOnRow row)
         {
             bool hasSentence = !string.IsNullOrEmpty(row.Sentence);
-            float right = Width - Side;
+            float right = _width - Side;
             view.Button.Show(row.Act, row.Act == null ? 0f : view.Button.WidthFor(row.Act));
             if (row.Act != null)
             {
                 right -= view.Button.Root.sizeDelta.x;
                 view.Button.Root.anchoredPosition = new Vector2(right, -(Least - TacSimKitButton.InRow) / 2f);
+                right -= Side;
+            }
+            TacSimKitWords.Switch(view.More, !string.IsNullOrEmpty(row.More));
+            if (!string.IsNullOrEmpty(row.More))
+            {
+                view.More.text = row.More;
+                float more = Mathf.Ceil(view.More.preferredWidth);
+                TacSimKitWords.Stand(view.More.rectTransform, right -= more, (Least - TextLine) / 2f, more, TextLine);
                 right -= Side;
             }
             view.Chrome.Wear(new TacSimSkin(row.IsRed ? TacSimPalette.HostileFill : TacSimPalette.PanelFill, row.IsRed ? TacSimPalette.Red : TacSimPalette.Hairline));
@@ -154,14 +173,14 @@ namespace TacSim.UI
             bool hasBar = row.Done01 != null;
             TacSimKitWords.Switch(view.Track, hasBar);
             view.BarTop = height - BarFoot - BarHeight;
-            TacSimKitWords.Stand(view.Track.rectTransform, Side, view.BarTop, Width - 2f * Side, BarHeight);
+            TacSimKitWords.Stand(view.Track.rectTransform, Side, view.BarTop, _width - 2f * Side, BarHeight);
             DrawBar(view, row.Done01);
             return height;
         }
 
-        private static void DrawBar(View view, float? done01)
+        private void DrawBar(View view, float? done01)
         {
-            float done = Mathf.Round((Width - 2f * Side) * Mathf.Clamp01(done01 ?? 0f));
+            float done = Mathf.Round((_width - 2f * Side) * Mathf.Clamp01(done01 ?? 0f));
             TacSimKitWords.Switch(view.Bar, done > 0f);
             if (view.Bar.rectTransform.sizeDelta.x != done || done01 == null) TacSimKitWords.Stand(view.Bar.rectTransform, Side, view.BarTop, done, BarHeight);
         }
@@ -173,7 +192,7 @@ namespace TacSim.UI
         }
 
         internal string Words => string.Join("\n", _views.Where(view => view.Row != null).Select(view =>
-            string.Join(" | ", new[] { (view.Row.IsRed ? "! " : string.Empty) + view.Row.Words, view.Row.Time, view.Row.Sentence, view.Row.Act?.Label }.Where(words => !string.IsNullOrEmpty(words)))));
+            string.Join(" | ", new[] { (view.Row.IsRed ? "! " : string.Empty) + view.Row.Words, view.Row.Time, view.Row.Sentence, view.Row.More, view.Row.Act?.Label }.Where(words => !string.IsNullOrEmpty(words)))));
     }
 
     /// <summary>The sign for trouble: a small red box with a mark of exclamation. It stands beside words that say what the trouble is.</summary>
