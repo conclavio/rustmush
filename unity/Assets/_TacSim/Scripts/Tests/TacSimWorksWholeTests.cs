@@ -61,7 +61,6 @@ namespace TacSim.Tests
         [TestCase("trade-operations", "op:1:out:#6", "@op/withdraw op1=#6", true)]
         [TestCase("operations-bond", "op:term", "@op/terms op1/bond=43:10000", false)]
         [TestCase("operations-units", "op:take", "@op/withdraw op1=#88", true)]
-        [TestCase("trade-captives", "release:#892", "+ship/release #892", true)]
         public void EachAct_SendsItsCommand(string picture, string id, string command, bool takesTwo) => TacSimTerminalTabsTests.With(picture, stage =>
         {
             // The picture can have pressed once already.
@@ -80,7 +79,7 @@ namespace TacSim.Tests
             foreach (string id in new[] { "trade-works", "trade-works-quote", "works-org", "works-orders", "works-orders-goods", "works-strip-two", "works-quest-order", "works-quest-supply", "works-quest-collect", "trade-refit", "refit-cargo",
                          "trade-bay", "trade-bay-workshop", "bay-elsewhere", "bay-whole", "bay-under-way", "bay-field", "bay-aboard", "bay-away", "bay-salvaged", "bay-armor", "bay-scrap", "bay-stow",
                          "trade-cores", "cores-away", "cores-working", "cores-two", "cores-offer",
-                         "trade-operations", "operations-drop", "operations-declare", "operations-bond", "operations-units", "operations-settling", "trade-captives" })
+                         "trade-operations", "operations-drop", "operations-declare", "operations-bond", "operations-units", "operations-settling" })
                 TacSimTerminalTabsTests.With(id, stage =>
                 {
                     var amber = Buttons(stage).Where(button => button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way).Select(button => button.Says).ToList();

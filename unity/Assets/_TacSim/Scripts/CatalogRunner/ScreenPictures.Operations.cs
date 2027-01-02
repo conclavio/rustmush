@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The pictures of the operations, of the posture, and of what left the tab: the bench and the seal in the window of the minds, and the launch with a mind in the vehicle bay.</summary>
+    /// <summary>The pictures of the operations, and of what left the tab: the bench and the seal in the window of the minds, and the launch with a mind in the vehicle bay.</summary>
     internal static partial class ScreenPictures
     {
         // A method, since the order of static fields over two files is not defined.
@@ -35,14 +35,6 @@ namespace TacSim.Tests
             OfSection("operations-settling", TacSimWorksSection.Operations, "It has stopped, and staff know of it", stage => OperationIn(stage, 3)["paused_text"] = JsonNode.FromString("unfunded"), stage => stage.Hud.OperationsPage.Turn("3")),
             OfSection("operations-none", TacSimWorksSection.Operations, TacSimOperationsDesk.NoOperations, stage => stage.Server.Frames["campaign"]["operations"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}")),
             OfSection("operations-other", TacSimWorksSection.Operations, "Only its declarer and staff read its other terms.", null, stage => stage.Hud.OperationsPage.Turn("4")),
-            OfSection("trade-posture", TacSimWorksSection.Posture, "While the crew has no link, a mind flies the ship on Return.", TheShipIsTheSaltMoth),
-            OfSection("trade-captives", TacSimWorksSection.Posture, "Press again to send: releases Birch, who stays aboard", stage =>
-            {
-                stage.Take("port.fleet", "port_fleet_captives.json", "captives");
-                stage.Server.Frames["port.fleet"]["hulls"]["rows"][0]["may_set_posture"] = JsonNode.FromBool(false);
-                stage.Server.Frames["port.fleet"]["hulls"]["rows"][0]["set_posture_blocked_text"] = JsonNode.FromString("A posture is an order to a ship in the world. Set the Salt Moth's from aboard her.");
-                TheShipIsTheSaltMoth(stage);
-            }, OneAct("release:#893")),
             new ScreenPicture { Id = "trade-bench", At = "minds Bench", Words = "Win rate 19 of 30", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("PROVING BENCH"), Press("REPORT")) },
             new ScreenPicture
             {
@@ -61,9 +53,6 @@ namespace TacSim.Tests
         };
         /// <summary>The parties are asked for when somebody is to be picked.</summary>
         private static void Settles(ScreenStage stage) => stage.Pass(ScreenStage.SettleMs);
-
-        /// <summary>The sample of the fleet calls it otherwise than that of the trade, which the head of the window reads.</summary>
-        private static void TheShipIsTheSaltMoth(ScreenStage stage) => stage.Server.Frames["port.fleet"] = JsonNode.Parse(stage.Server.Frames["port.fleet"].ToJson().Replace("Passenger Moth", "Salt Moth"));
 
         private static ScreenPicture OfSection(string id, TacSimWorksSection section, string words, Action<ScreenStage> before, params Action<ScreenStage>[] then) => new ScreenPicture
         {

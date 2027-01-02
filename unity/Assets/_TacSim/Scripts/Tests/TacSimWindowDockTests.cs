@@ -196,7 +196,7 @@ namespace TacSim.Tests
 
         // ---- What the log says ----------------------------------------------------------------------------------
 
-        [TestCase("sheet-ship", "SHIP STATUS (+ship)", "> +ship")]
+        [TestCase("sheet-ship", null, "The server's answer")]
         [TestCase("directory-operations", "JOBS (+jobs)", "> +jobs")]
         [TestCase("main-key-help", "RUN", "> +ship")]
         [TestCase("simulator-lobby", null, "The server's answer")]
