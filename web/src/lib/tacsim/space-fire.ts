@@ -136,6 +136,51 @@ export interface SpacePicketState {
   pending: "submit" | "run" | null;
 }
 
+/**
+ * The seconds in the frame that are left after `afterMs` without a new one, or null where the frame has no number.
+ * A key that is missing is an older server.
+ */
+function secondsLeft(told: unknown, afterMs: number): number | null {
+  if (typeof told !== "number" || !Number.isFinite(told)) return null;
+  return Math.max(0, told - Math.floor(Math.max(0, afterMs) / 1000));
+}
+
+/** Whether an approach flies the ship now. An order of thrust ends that (`+helm/thrust 0` too). */
+export function approachFlies(cockpit: unknown): boolean {
+  return asObj(asObj(cockpit)?.["hold"])?.["flies"] === true;
+}
+
+/**
+ * What keeps the ship beside a disabled one, in a sentence, or null: the wait after an encounter, an approach or a
+ * collar. `afterMs` is the age of the frame, so the seconds count on between two frames. It says nothing of a voyage
+ * that does not wait, since the frame does not say why. The terminal and Unity hold the same rule, and all three read
+ * `fixtures/space/voyage_waits.json` in their tests.
+ */
+export function voyageWaitWords(cockpit: unknown, afterMs: number): string | null {
+  const frame = asObj(cockpit);
+  const goesOn = secondsLeft(frame?.["goes_on_in_s"], afterMs);
+  if (goesOn !== null) return goesOn > 0 ? `The voyage goes on in ${goesOn} s.` : "The voyage goes on in a moment.";
+  const hold = asObj(frame?.["hold"]);
+  if (!hold) return null;
+  const left = secondsLeft(hold["left_s"], afterMs);
+  const flies = approachFlies(frame);
+  const words = flies ? ["The ship approaches."] : [];
+  if (left) {
+    const inCollar = !flies && asObj(frame?.["clamp"]) !== null && asObj(frame?.["tow"]) === null;
+    words.push(inCollar ? `No tow line yet: the collar lets go in ${left} s.` : `Approach holds the ship here for ${left} s more.`);
+  }
+  return words.join(" ") || null;
+}
+
+/** The id of the ship that hails this one, customs or an interdictor. Null when none does or the sensors do not hold it. */
+export function hailingShip(cockpit: unknown): string | null {
+  const frame = asObj(cockpit);
+  const picket = asObj(frame?.["picket"]);
+  const interdictor = asObj(frame?.["interdictor"]);
+  const id = picket?.["hailed"] === true ? picket["by"] : interdictor?.["state"] === "hails" ? interdictor["id"] : null;
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
 /** One damaged subsystem as the crew sees it: open, under repair with the seconds left, or patched. */
 export interface SpaceSubsystemDamageItem {
   slug: string;
@@ -3180,6 +3225,8 @@ export interface SpaceHotkeyAim {
   lockIsDerelict?: boolean;
   /** Whether the pilot has the throttle: she does not fly by herself. */
   flownByHand?: boolean;
+  /** The ship that hails (`hailingShip`). `H` takes it as the lock when there is no other. */
+  hailedBy?: string | null;
 }
 
 /** The rock that `H` and `Y` act on: the one of an approach or of the collar panel, or the nearest. */
@@ -3204,7 +3251,7 @@ export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
 export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
-  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false, flownByHand = false }: SpaceHotkeyAim = {},
+  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false, flownByHand = false, hailedBy = null }: SpaceHotkeyAim = {},
 ): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const only = (line: string | null) => (line ? [line] : []);
@@ -3242,7 +3289,7 @@ export function resolveSpaceBridgeHotkey(
     case "j":
       return only(slew);
     case "h":
-      if (inEncounter) return ["+helm/guidance match"];
+      if (inEncounter) return [...(hailedBy && !lockId ? [`+tac/lock ${hailedBy}`] : []), "+helm/guidance match"];
       return rock && !rockIsMatched(snap, rock) ? [`+helm/match ${rock}`] : [];
     case "y":
       if (lockId && lockIsDerelict) return [`+helm/approach ${lockId}`];

@@ -39,6 +39,18 @@ namespace TacSim.Tests
             return made;
         }
 
+        /// <summary>Puts one into each of these sections of a tab, so that it stands.</summary>
+        internal static Dictionary<string, DeskStandIn> Fill(TacSimDeskTab tab, IEnumerable<string> sections)
+        {
+            var made = new Dictionary<string, DeskStandIn>();
+            foreach (string section in sections)
+            {
+                made.Add(section, new DeskStandIn(tab.Host) { Title = section });
+                tab.Put(section, made[section]);
+            }
+            return made;
+        }
+
         string ITacSimDeskPage.Title => Title;
         string ITacSimDeskPage.Line => Line;
 

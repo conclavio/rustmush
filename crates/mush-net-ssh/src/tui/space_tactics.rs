@@ -239,6 +239,11 @@ pub struct SpaceBridge {
     /// The derelict on the tow line, and the one in the collar, as `#42`.
     pub tow: Option<String>,
     pub clamp: Option<String>,
+    /// Whether an approach flies the ship now.
+    pub approach_flies: bool,
+    /// The ship that hails, customs or an interdictor, by its id among the contacts. `None` when none does, and
+    /// when the sensors do not hold it.
+    pub hailed_by: Option<String>,
 }
 
 impl SpaceBridge {
@@ -256,6 +261,14 @@ impl SpaceBridge {
             autopilot: word("/bridge/autopilot"),
             tow: word("/tow/hull_id"),
             clamp: word("/clamp/hull_id"),
+            approach_flies: space["hold"]["flies"] == true,
+            hailed_by: if space["picket"]["hailed"] == true {
+                word("/picket/by")
+            } else if space["interdictor"]["state"] == "hails" {
+                word("/interdictor/id")
+            } else {
+                None
+            },
         }
     }
 
@@ -279,6 +292,7 @@ impl SpaceBridge {
         matches!(self.mode.as_str(), "bubble" | "free_flight")
             && self.autopilot.is_none()
             && !self.lock_guided()
+            && !self.approach_flies
     }
 
     /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.
@@ -308,6 +322,37 @@ impl SpaceBridge {
         }
         Some(text)
     }
+}
+
+/// What keeps the ship beside a disabled one, in a sentence, or `None`: the wait after an encounter,
+/// an approach or a collar. `age_s` is the age of the frame, so the seconds count on between two
+/// frames. It says nothing of a voyage that does not wait, since the frame does not say why, and
+/// nothing when an older server has no such keys. The web and Unity hold the same rule, and all
+/// three read `web/src/lib/fixtures/space/voyage_waits.json` in their tests.
+#[must_use]
+pub fn voyage_wait_words(space: &Value, age_s: u64) -> Option<String> {
+    let age = i64::try_from(age_s).unwrap_or(i64::MAX);
+    let left = |told: &Value| told.as_i64().map(|s| s.saturating_sub(age).max(0));
+    match left(&space["goes_on_in_s"]) {
+        Some(0) => return Some("The voyage goes on in a moment.".to_owned()),
+        Some(s) => return Some(format!("The voyage goes on in {s} s.")),
+        None => {}
+    }
+    let hold = space.get("hold").filter(|hold| hold.is_object())?;
+    let flies = hold["flies"] == true;
+    let time = left(&hold["left_s"]).filter(|s| *s > 0).map(|s| {
+        if !flies && space["clamp"].is_object() && !space["tow"].is_object() {
+            format!("No tow line yet: the collar lets go in {s} s.")
+        } else {
+            format!("Approach holds the ship here for {s} s more.")
+        }
+    });
+    let words: Vec<String> = flies
+        .then(|| "The ship approaches.".to_owned())
+        .into_iter()
+        .chain(time)
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1606,6 +1651,17 @@ mod tests {
              [ALT] Contact: the ship is in an encounter.\n\
              [PDC] Point defense is automatic.\n"
         );
+    }
+
+    /// One table holds what the three clients say while something keeps the ship.
+    #[test]
+    fn what_keeps_the_ship_is_said_as_on_the_other_clients() {
+        let table = super::super::space_orders::testing::space_sample("voyage_waits.json");
+        for case in table["cases"].as_array().expect("cases") {
+            let age_s = case["after_s"].as_f64().expect("seconds") as u64;
+            let words = voyage_wait_words(&case["frame"], age_s);
+            assert_eq!(words.as_deref(), case["says"].as_str(), "{case}");
+        }
     }
 
     /// One table holds what the log says of a change in the frame, for the three clients.

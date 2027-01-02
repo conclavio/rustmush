@@ -182,8 +182,11 @@ namespace TacSim.UI
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
-            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
+            bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Prices;
+            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices ? ActiveTradeTab : (TradeTerminalTab?)null);
             Works?.FollowFeeds(isWorks, feeds);
+            Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
+            Prices?.FollowFeeds(isPrices, feeds);
             CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
@@ -226,6 +229,8 @@ namespace TacSim.UI
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
             Works?.Read();
+            Money?.Read();
+            Prices?.Read();
             GroundChart?.ReadFeeds();
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
@@ -401,6 +406,7 @@ namespace TacSim.UI
         private void HandleWsRoomReceived(MushRoomView rv)
         {
             if (rv == null) return;
+            _roomHere = rv;
             if (rv.TacSim != null)
             {
                 string candidateHull = !string.IsNullOrEmpty(rv.TacSim.HullId) ? rv.TacSim.HullId : rv.TacSim.OwnHull;
@@ -488,6 +494,7 @@ namespace TacSim.UI
             Talks?.Forget();
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
             ResetPeople();
+            _roomHere = null;
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
             if (_bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
 
@@ -506,6 +513,8 @@ namespace TacSim.UI
 
             Sailing?.Reset();
             Works?.Reset();
+            Money?.Reset();
+            Prices?.Reset();
             _tradeHelp?.Forget();
             Exchange?.Reset();
 
@@ -1292,9 +1301,13 @@ namespace TacSim.UI
         /// <summary>At the helm F1 fires, so that the keys are on `?` alone. It still closes them.</summary>
         public bool F1ShowsTheKeys => Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible || IsModalOpen;
 
-        private void Update()
+        private void Update() => StepFrame(Time.unscaledTime);
+
+        /// <summary>One picture of the screen at <paramref name="now"/>, real seconds.</summary>
+        internal void StepFrame(float now)
         {
-            if (_composingActive && Time.unscaledTime >= _composingIdleAt)
+            if (Overlays != null) Overlays.CountGoOn(now);
+            if (_composingActive && now >= _composingIdleAt)
             {
                 SetComposingState(false);
             }

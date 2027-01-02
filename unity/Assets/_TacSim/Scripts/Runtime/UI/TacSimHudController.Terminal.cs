@@ -27,10 +27,11 @@ namespace TacSim.UI
         private readonly Dictionary<TradeTerminalTab, List<string>> _tabEchoLines = new Dictionary<TradeTerminalTab, List<string>>
         {
             { TradeTerminalTab.Exchange, new List<string>() },
-            { TradeTerminalTab.History, new List<string>() },
+            { TradeTerminalTab.Prices, new List<string>() },
             { TradeTerminalTab.Jobs, new List<string>() },
             { TradeTerminalTab.Industry, new List<string>() },
             { TradeTerminalTab.Sailing, new List<string>() },
+            { TradeTerminalTab.Money, new List<string>() },
         };
         public string TradeTitleSnapshot => _tradeHeaderText != null ? _tradeHeaderText.text : string.Empty;
         /// <summary>The second press of every button here that spends or ends something. Closing the trade window drops it.</summary>
@@ -45,7 +46,7 @@ namespace TacSim.UI
             Exchange.LeavesList();
             EconomyPanels?.DisarmConfirm();
             Sailing?.Leaves();
-            Works?.Leaves();
+            LeaveDeskTabs();
             _twice.Disarm();
             _tradeHelp?.Close();
             EconomyPanels?.BatchQueue.Stop("The window closed.");
@@ -56,9 +57,30 @@ namespace TacSim.UI
         /// <summary>Esc: what lies in the window goes first, and then the window. A field with the keys has let go of them before (<see cref="HandleEscape"/>).</summary>
         internal void LeaveTradeTerminal()
         {
-            if (_tradeHelp.IsOpen ? Exchange.LeavesList() : ActiveTradeTab == TradeTerminalTab.Sailing ? Sailing.Leaves() : ActiveTradeTab == TradeTerminalTab.Industry ? Works.Leaves() : Exchange.LeavesList()) return;
+            if (LeavesWhatIsOpen()) return;
             if (_tradeHelp.IsOpen) _tradeHelp.Close();
             else CloseTradeTerminal();
+        }
+
+        /// <summary>Closes the list that lies open in the tab that is on the screen.</summary>
+        private bool LeavesWhatIsOpen()
+        {
+            if (_tradeHelp.IsOpen) return Exchange.LeavesList();
+            switch (ActiveTradeTab)
+            {
+                case TradeTerminalTab.Sailing: return Sailing.Leaves();
+                case TradeTerminalTab.Industry: return Works.Leaves();
+                case TradeTerminalTab.Money: return Money.Leaves();
+                case TradeTerminalTab.Prices: return Prices.Leaves();
+                default: return Exchange.LeavesList();
+            }
+        }
+
+        private void LeaveDeskTabs()
+        {
+            Works?.Leaves();
+            Money?.Leaves();
+            Prices?.Leaves();
         }
 
         /// <summary>She has left, and the sailing desk would stand before the view of it.</summary>
@@ -84,7 +106,7 @@ namespace TacSim.UI
                 Exchange.LeavesField();
                 Exchange.LeavesList();
                 Sailing?.Leaves();
-                Works?.Leaves();
+                LeaveDeskTabs();
                 EconomyPanels?.DisarmConfirm();
                 TacSimSecondPress.DropWaiting();
             }
@@ -102,9 +124,10 @@ namespace TacSim.UI
                 if (body != null && body.activeSelf != on) body.SetActive(on);
             }
             Show(_exchangeTabBody, TradeTerminalTab.Exchange);
-            Show(EconomyPanels?.HistoryTabBody, TradeTerminalTab.History);
+            Show(Prices?.Body.gameObject, TradeTerminalTab.Prices);
             Show(EconomyPanels?.JobsTabBody, TradeTerminalTab.Jobs);
             Show(Works?.Body.gameObject, TradeTerminalTab.Industry);
+            Show(Money?.Body.gameObject, TradeTerminalTab.Money);
             Show(_sailingTabBody, TradeTerminalTab.Sailing);
         }
 
@@ -171,13 +194,6 @@ namespace TacSim.UI
         private void RefreshEconomyPanelsQuestGuidance()
         {
             if (EconomyPanels == null || QuestJournal == null) return;
-            string tradeSlug = string.Empty;
-            string tradeTitle = string.Empty;
-            if (QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _))
-            {
-                tradeSlug = need.CommoditySlug;
-                tradeTitle = need.QuestTitle;
-            }
             var active = QuestJournal.GetTrackedActiveQuest();
             bool isRefit = active != null && QuestJournal.TryGetSuggestedCommand(active, out _, out string suggested) && suggested.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
             bool hasMining = QuestJournal.TryGetActiveSurfaceMiningStatus(out var miningStatus);
@@ -228,8 +244,6 @@ namespace TacSim.UI
             }
             bool tourMastered = QuestJournal.TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone;
             EconomyPanels.ApplyQuestGuidance(
-                tradeSlug,
-                tradeTitle,
                 questDestPortLabel: destPortLabel,
                 hasSurfaceMiningQuest: hasMining,
                 questStepTag: ResolveActiveQuestStepTag(),
@@ -247,7 +261,7 @@ namespace TacSim.UI
             if (tab != ActiveTradeTab)
             {
                 Sailing?.Leaves();
-                Works?.Leaves();
+                LeaveDeskTabs();
             }
             ActiveTradeTab = tab;
             _tradeHelp?.Close();
@@ -257,30 +271,21 @@ namespace TacSim.UI
             RefreshEconomyPanelsQuestGuidance();
             ShowTradeBody();
 
-            if (autoQuery)
-            {
-                if (tab == TradeTerminalTab.History)
-                    EconomyPanels?.SelectQuestHistoryCommodityIfAvailable();
-            }
-
-            if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs)
+            if (tab == TradeTerminalTab.Jobs)
             {
                 EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab], opens: true);
-                if (tab == TradeTerminalTab.History)
-                    EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
-                else
-                    EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
+                EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             }
             // It draws the open tab, once.
             RefreshTradeTerminal();
         }
 
-        public void JumpFromHistoryToExchange(string goodCode, bool preferSellBids = false)
+        public void JumpFromHistoryToExchange(string goodCode)
         {
             if (Exchange == null) return;
             ShowShop(null);
             SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
-            Exchange.Pick(preferSellBids ? TacSimTradeView.Wanted : TacSimTradeView.ForSale);
+            Exchange.Pick(TacSimTradeView.ForSale);
             Exchange.Find((goodCode ?? string.Empty).Trim());
         }
 
@@ -293,9 +298,7 @@ namespace TacSim.UI
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
             // The strips of a tab are drawn while it is the open one. Another tab draws its own when it opens (`SwitchTradeTerminalTab`).
-            if (ActiveTradeTab == TradeTerminalTab.History) EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             if (ActiveTradeTab == TradeTerminalTab.Jobs) EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
-            if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
                 _lastQuickActionSeated.HasValue)
@@ -346,13 +349,15 @@ namespace TacSim.UI
             if (ActiveTradeTab == TradeTerminalTab.Exchange) Exchange.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Sailing) DrawSailing();
             else if (ActiveTradeTab == TradeTerminalTab.Industry) Works.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.Money) Money.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.Prices) Prices.Draw();
         }
 
         private void DrawTerminalHead()
         {
             if (Terminal == null) return;
             Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, NeedOfTheShip, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen,
-                canRefresh: ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
+                canRefresh: ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry || ActiveTradeTab == TradeTerminalTab.Money || ActiveTradeTab == TradeTerminalTab.Prices);
         }
 
         /// <summary>How much of the good of the quest is aboard (<see cref="TradeStowageQuestSummarySnapshot"/>).</summary>
@@ -379,6 +384,9 @@ namespace TacSim.UI
             BuildExchange();
             BuildSailingTab();
             BuildWorksTab();
+            BuildPricesTab();
+            BuildMoneyTab();
+            Terminal.OnCredits = () => OpenMoney();
 
             EconomyPanels = new TacSimEconomyPanels(
                 _uiFont,
@@ -402,14 +410,6 @@ namespace TacSim.UI
                 CloseTradeTerminal();
                 QuestJournal?.TriggerTrackerWayfinder();
             };
-            EconomyPanels.OnJumpToExchangeRequested += (goodCode, preferSellBids) =>
-            {
-                // The player reads the search, and it holds for all views, so it has the name as the board or the hold has it.
-                string code = TacSimTradeAndShipState.CanonicalCargoGoodSlug(goodCode);
-                string label = _boundTradeState?.Listings.Find(row => TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.GoodCode) == code)?.ItemName ??
-                    _boundTradeState?.CargoLots.FirstOrDefault(lot => TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == code)?.Label;
-                JumpFromHistoryToExchange(TacSimTradeWords.NameOf(_boundTradeState, goodCode, label, isAsset: false), preferSellBids);
-            };
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
             EconomyPanels.OnConditionRequested += () =>
             {
@@ -417,8 +417,7 @@ namespace TacSim.UI
                 CharacterSheet.SelectTab(CharacterSheetTab.Pilot);
             };
 
-            foreach (var body in new[] { EconomyPanels.HistoryTabBody, EconomyPanels.JobsTabBody })
-                Terminal.Seat(body.GetComponent<RectTransform>());
+            Terminal.Seat(EconomyPanels.JobsTabBody.GetComponent<RectTransform>());
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();
             Terminal.OnSized += LayOutTerminalTabs;

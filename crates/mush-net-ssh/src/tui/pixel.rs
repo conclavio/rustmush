@@ -928,6 +928,22 @@ impl PixelView {
         }
     }
 
+    /// `h` in an encounter: match speed with the lock. Without one she takes the ship that hails as her
+    /// lock first. The server judges the guidance then, since this frame has no lock to judge it by.
+    fn match_speed(&mut self) {
+        let bridge = &self.space_snap.bridge;
+        let hails = bridge.hailed_by.as_ref();
+        if let Some(id) = hails.filter(|_| self.space_snap.lock_id.is_none()) {
+            let lock = format!("+tac/lock {id}");
+            if self.may_order(&lock) && self.may_order("+helm/thrust") {
+                self.orders.push(lock);
+                self.orders.push("+helm/guidance match".to_owned());
+            }
+        } else {
+            self.order("+helm/guidance match");
+        }
+    }
+
     /// Give `verb` for the cluster rock, if there is one. She pays for a burn to the rock she is
     /// matched to already, and an approach drops the match (B-321), so then it only says so. Too near
     /// that rock for a drone launch, the approach is what the server asks for, so it goes out.
@@ -2185,7 +2201,7 @@ impl PixelView {
                 // locked derelict. At a cluster both act on a rock (B-09, B-30).
                 Key::Char('h' | 'H') => {
                     if self.space_snap.bridge.in_encounter() {
-                        self.order("+helm/guidance match");
+                        self.match_speed();
                     } else {
                         let rock = self.target_rock(&self.space_contacts, &self.space_snap);
                         self.order_rock("match", rock.map(str::to_owned));

@@ -326,6 +326,11 @@ fn bubble_orders(bridge: &Bridge<'_>, frame: &CockpitFrame, list: &mut OrderList
         });
         list.row("+helm/dock derelict", answer);
     }
+    if super::wreck_wait::stays(w, hull) {
+        let answer = bridge.may(&["movement"]);
+        let answer = answer.and_then(|()| super::wreck_wait::resume_gate(w, hull));
+        list.row("+helm/resume", answer);
+    }
     if frame.picket["hailed"] == true {
         for (order, gate) in [
             ("+helm/submit", cmd::submit_gate as fn(&World, ObjId) -> _),

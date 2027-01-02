@@ -21,7 +21,7 @@ namespace TacSim.UI
         internal TacSimKitSideRow(string id, string words, int? count = null, bool isOfQuest = false, bool isLink = false) => (Id, Words, Count, IsOfQuest, IsLink) = (id, words, count, isOfQuest, isLink);
     }
 
-    /// <summary>Some rows under a label.</summary>
+    /// <summary>Some rows under a label, or without one where the sidebar is short.</summary>
     internal sealed class TacSimKitSideGroup
     {
         internal readonly string Label;
@@ -81,6 +81,7 @@ namespace TacSim.UI
             for (int i = 0; i < groups.Count; i++)
             {
                 if (i > 0) y += OverLabel;
+                bool isNamed = !string.IsNullOrEmpty(groups[i].Label);
                 if (i == _labels.Count)
                 {
                     var made = TacSimBarParts.Word(Root, _font, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperLeft, TacSimPalette.TextMuted);
@@ -88,11 +89,14 @@ namespace TacSim.UI
                     _labels.Add(made);
                 }
                 var label = _labels[i];
-                TacSimKitWords.Switch(label, true);
-                label.text = groups[i].Label.ToUpperInvariant();
-                TacSimPanelColumn.Stand(label.rectTransform, Pad, y, Width - 2f * Pad, LabelHigh);
-                _says.Add(groups[i].Label);
-                y += LabelHigh + UnderLabel;
+                TacSimKitWords.Switch(label, isNamed);
+                if (isNamed)
+                {
+                    label.text = groups[i].Label.ToUpperInvariant();
+                    TacSimPanelColumn.Stand(label.rectTransform, Pad, y, Width - 2f * Pad, LabelHigh);
+                    _says.Add(groups[i].Label);
+                    y += LabelHigh + UnderLabel;
+                }
                 foreach (var shows in groups[i].Rows)
                 {
                     if (!_rows.TryGetValue(shows.Id, out var row)) _rows.Add(shows.Id, row = Make(shows.Id));

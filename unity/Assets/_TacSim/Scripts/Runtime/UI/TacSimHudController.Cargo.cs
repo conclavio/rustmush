@@ -14,8 +14,8 @@ namespace TacSim.UI
         /// <summary>The size of the canvas of the HUD.</summary>
         internal Vector2 ScreenSize => ((RectTransform)_hudRoot.transform).rect.size;
 
-        /// <summary>The money and the debts. Nothing is paid by this.</summary>
-        internal void OpenRent() => OpenTerminal(TradeTerminalTab.History);
+        /// <summary>The debts under Money, from `Pay the rent` and from the credits in the head. Nothing is paid by this.</summary>
+        internal void OpenRent() => OpenMoney(TacSimMoneySection.Debts);
 
         /// <summary>The job board, or the jobs that the player has taken. Both stand in one tab, whose list has both.</summary>
         internal void OpenJobsFromCargo(bool inHand) => OpenTerminal(TradeTerminalTab.Jobs);

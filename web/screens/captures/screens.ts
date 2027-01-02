@@ -106,6 +106,13 @@ export const SCREENS: Capture[] = [
   { id: "space-bridge", room: "underWay", before: () => {
     for (const name of ["cockpit", "holotank"]) window.screens.frames[`space.${name}`] = window.screens.fixture(`space/space_${name}.json`);
   }, go: helm },
+  { id: "space-waiting", room: "underWay", before: () => {
+    const holotank = window.screens.fixture("space/space_holotank.json") as { contacts: Record<string, unknown>[]; torpedoes: unknown[] };
+    holotank.torpedoes = [];
+    Object.assign(holotank.contacts.find((contact) => !contact["you"])!, { id: "raider.14.1", kind: "derelict", label: "Belt Raider", locked: false });
+    window.screens.frames["space.cockpit"] = window.screens.fixture("space/space_cockpit_waiting.json");
+    window.screens.frames["space.holotank"] = holotank;
+  }, go: helm },
   { id: "space-docking", room: "bridge", before: () => {
     for (const name of ["cockpit", "holotank", "docking"]) window.screens.frames[`space.${name}`] = window.screens.fixture(`space/space_${name}.json`);
   }, go: async (hand) => {

@@ -1,0 +1,214 @@
+{
+  "active_decoy_ms": 0,
+  "bodies": [
+    {
+      "bearing_deg": 12,
+      "distance_km": 4500,
+      "id": "ceres",
+      "kind": "ceres",
+      "label": "CERES",
+      "name": "CERES",
+      "pitch_deg": -4,
+      "radius_km": 473,
+      "radius_px": 28
+    },
+    {
+      "bearing_deg": 72,
+      "distance_km": 360000000,
+      "id": "jupiter",
+      "kind": "jupiter",
+      "label": "JUPITER",
+      "name": "JUPITER",
+      "pitch_deg": 3,
+      "radius_km": 69911,
+      "radius_px": 14
+    },
+    {
+      "bearing_deg": 180,
+      "distance_km": 414000000,
+      "id": "sun",
+      "kind": "sun",
+      "label": "SOL",
+      "name": "SOL",
+      "pitch_deg": 2,
+      "radius_km": 696340,
+      "radius_px": 12
+    }
+  ],
+  "bridge": {
+    "assigned": false,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": "manual",
+    "intercept_blocked_text": "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`).",
+    "match_blocked_text": "Guidance needs a locked contact that your sensors hold (`+tac/lock <contact>`).",
+    "seat": "command"
+  },
+  "bubble_active": true,
+  "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [],
+  "contacts": [
+    {
+      "bearing_deg": 176.19225269517185,
+      "burning": false,
+      "id": "customs.14.1",
+      "kind": "ship",
+      "label": "Republic Customs Corvette",
+      "locked": false,
+      "pitch_deg": 0.0,
+      "pixel_model": "corvette",
+      "relation": "neutral"
+    }
+  ],
+  "crits": [],
+  "damaged_subsystems": [],
+  "decoys_remaining": 4,
+  "delta_v_mps": 3034788,
+  "disabled": false,
+  "emcon": "STD",
+  "fire": {
+    "lock": null,
+    "lock_id": null,
+    "mounts": [
+      {
+        "family": "laser",
+        "id": "laser_dorsal",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "family": "laser",
+        "id": "laser_ventral",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_dorsal",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_ventral",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      }
+    ]
+  },
+  "goes_on_in_s": null,
+  "heat_permille": 0,
+  "hold": null,
+  "hull_pct": 100,
+  "hull_status": "operational",
+  "interdictor": null,
+  "mode": "bubble",
+  "order_refusals": [
+    "No damaged subsystems require damage-control repair.",
+    "Thermal load is already 0‰; coolant blowdown not needed.",
+    "Specify a target contact or acquire a +tac/lock first."
+  ],
+  "orders": [
+    {
+      "can_give": true,
+      "order": "+helm/station"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/heading"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/roll"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/thrust"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/thrust 0"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/submit"
+    },
+    {
+      "can_give": true,
+      "order": "+helm/run"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/repair",
+      "refusal": 0
+    },
+    {
+      "can_give": false,
+      "order": "+helm/coolant",
+      "refusal": 1
+    },
+    {
+      "can_give": true,
+      "order": "+tac/scan"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": false,
+      "order": "+tac/beam",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+tac/torp",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+tac/railgun",
+      "refusal": 2
+    },
+    {
+      "can_give": true,
+      "order": "+tac/pdc"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/decoy"
+    }
+  ],
+  "patches": [],
+  "pdc_mode": "AUTO",
+  "picket": {
+    "by": "customs.14.1",
+    "hailed": true,
+    "pending": null,
+    "run_past_m": 35000,
+    "under_mps": 10
+  },
+  "pitch_deg": 0,
+  "prograde_bearing_deg": 0.0,
+  "prograde_pitch_deg": 0.0,
+  "propellant_kg": 28982,
+  "roll_deg": 0,
+  "speed_mps": 6,
+  "thrust_permille": 0,
+  "tow": null,
+  "yaw_deg": 0
+}

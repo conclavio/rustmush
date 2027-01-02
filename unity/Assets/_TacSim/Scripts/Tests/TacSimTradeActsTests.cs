@@ -215,7 +215,7 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.Exchange);
             _coord.Hud.SendTrade(BuyLine(65, 1, 4000));
             Assert.IsTrue(Trade.AreSuppliesOut(BuyLine(65, 1, 4000)));
-            Assert.IsFalse(Trade.AreSuppliesOut(BuyLine(65, 9, 36000)), "the cargo window buys them in a queue");
+            Assert.IsFalse(Trade.AreSuppliesOut(BuyLine(65, 9, 36000)), "more of it is another purchase");
         }
 
         [Test]
@@ -257,7 +257,7 @@ namespace TacSim.Tests
             }
             Refuses("That offer is no longer open.");
             Assert.IsNull(refusals.Last);
-            // The cargo window sells as well.
+            // Other places trade as well.
             _server.Pass(AnsweredMs);
             _server.Client.SendLine("+market/sell 15=1");
             Trade.NoteTradeSent("+market/sell 15=1");

@@ -219,16 +219,6 @@ namespace TacSim.Tests
                 foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
             }),
             Trade("trade-exchange-full-hold", "Exchange", "Show what is aboard", null, FullHold),
-            Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "TradeTab_History", "Post Ask"),
-            Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "TradeTab_History", "WITHDRAW"),
-            new ScreenPicture
-            {
-                Id = "trade-listings-refused", At = "trade History", Words = "Too many requests.",
-                Go = Ways(Press(Board), stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.PressNamed("TradeTab_History"); }),
-            },
-            Trade("trade-history", "History", "24-WEEK HOUSE SERIES", null, null, "TradeTab_History"),
-            Trade("trade-depth", "History", "[PUBLIC DEPTH", "[PUBLIC DEPTH", null, "TradeTab_History"),
-            Trade("trade-debts", "History", "Debt #52", "Debt #52", null, "TradeTab_History"),
             Trade("trade-help", "Exchange", "The trade run in one paragraph", null, null, TacSimTerminal.HelpName),
             Trade("trade-jobs", "Jobs", "Haul 19", null, null, "TradeTab_Jobs"),
             Jobs("trade-jobs-work", "Haul 18"),
@@ -241,10 +231,6 @@ namespace TacSim.Tests
             }),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
             new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
-            Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "TradeTab_History", "Treasury"),
-            Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "TradeTab_History", "Assets", "Vaults"),
-            Trade("coop-assets", "History", "sextant (#835)", null, Take("port.finance", "port_finance_assets.json", "assets"), "TradeTab_History", "Assets"),
-            Trade("coop-loans", "History", "UNIT GRANTS", "UNIT GRANTS", Take("port.fleet", "port_fleet_grants.json", "unit_grants"), "TradeTab_History", "Assets"),
         };
 
         private static JsonNode NoRows() => JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
@@ -325,7 +311,7 @@ namespace TacSim.Tests
             Studio("studio-workspace", ContentStudioTab.Workspace, "Workspace", "Source Tree Workspace & Audit"),
         };
 
-        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(Desks).Concat(StudioWindow)
+        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(MoneyPictures()).Concat(PricesPictures()).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures()).Concat(CargoPictures())

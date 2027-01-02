@@ -131,23 +131,5 @@ namespace TacSim.Tests
                 Assert.IsEmpty(TacSimTradeAndShipState.VenueNamed(part, out _), part);
         }
 
-        [Test]
-        public void AHistoryIsWeighedAgainstThePricesHereOnlyWhenItIsOfThisPort()
-        {
-            var trade = At("ceres", listings: Ask(9, "metals", 50, 15000L) + "," + Ask(10, "volatiles", 50, 5000L));
-            var hud = Hud(new List<string>(), trade);
-            var panels = hud.EconomyPanels;
-            panels.SelectHistoryGoodForTests("metals");
-            var metals = BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 15000, null, (20000, 18000), (20000, 18000)));
-            BookFeed.Give(panels, TradeTerminalTab.History, ("market_history", metals));
-            StringAssert.Contains("-25% vs 24w", panels.HistoryLiveSummarySnapshot);
-            StringAssert.Contains("metal concentrate at Ceres Freeport", panels.HistorySparkSummarySnapshot);
-
-            // Another good's average is not this one's.
-            panels.SelectHistoryGoodForTests("volatiles");
-            StringAssert.Contains("Ask <b>50.00cr</b>", panels.HistoryLiveSummarySnapshot);
-            StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
-        }
-
     }
 }

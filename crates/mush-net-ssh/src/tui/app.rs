@@ -835,6 +835,8 @@ pub struct TuiApp {
     /// The clock of the game, and the second in which the bars of the rigs were last drawn anew.
     game_clock: GameClock,
     rigs_drawn: i64,
+    /// When the last frame of `space.cockpit` came: the seconds of a wait count on from there.
+    space_told_at: Instant,
     /// Active `^G` pixel picture temporarily suspended while a modal overlay
     /// (Quests, Palette, Help, Workshop, Market, Requests, etc.) is on screen,
     /// restored seamlessly once the modal closes.
@@ -1259,6 +1261,7 @@ impl TuiApp {
             last_stance_notice: None,
             game_clock: GameClock::default(),
             rigs_drawn: 0,
+            space_told_at: Instant::now(),
             pixel_suspended_kind: None,
             offers: Offers::default(),
             mouse_enabled: false,
@@ -2775,10 +2778,20 @@ impl TuiApp {
         self.active == COCKPIT_SCREEN && shown != left(&self.panels)
     }
 
-    /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
+    /// The bars of the rigs run on by themselves, and so do the seconds that a voyage waits: each second while
+    /// there is one, they are drawn anew.
     fn follow_rigs(&mut self, now: i64) -> bool {
-        (!self.quests_snap.ship.at_work().is_empty() || self.works_run_on())
+        (!self.quests_snap.ship.at_work().is_empty()
+            || self.works_run_on()
+            || self.pixel.is_active() && self.voyage_waits())
             && std::mem::replace(&mut self.rigs_drawn, now) != now
+    }
+
+    /// Whether something keeps the ship beside a disabled one.
+    fn voyage_waits(&self) -> bool {
+        self.panels
+            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
+            .is_some_and(|space| super::space_tactics::voyage_wait_words(space, 0).is_some())
     }
 
     /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
@@ -3295,6 +3308,7 @@ impl TuiApp {
                 }
                 if feed.as_str() == mush_pixel::space_cockpit::SPACE_COCKPIT_FEED {
                     self.space_log.observe_frame(data);
+                    self.space_told_at = Instant::now();
                     // The keys ask its rows, so they must not wait for the next picture.
                     let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
                     self.pixel.observe_space(Some(data), holo);
@@ -7839,7 +7853,12 @@ impl TuiApp {
                 format!("[Space] EMCON -> {next_emcon}"),
                 one(&format!("+helm/emcon {next_emcon}")),
             );
-            if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
+            entry(
+                "go on with the voyage resume wait approach",
+                "[Space] Go On With the Voyage".to_string(),
+                one("+helm/resume"),
+            );
+            if snap.thrust_permille > 0 || snap.bridge.lock_guided() || snap.bridge.approach_flies {
                 let label = "[Space] Cut Torch Thrust".to_string();
                 entry("cut torch thrust 0", label, one("+helm/thrust 0"));
             }
@@ -9684,6 +9703,7 @@ impl TuiApp {
                 panel_area,
                 self.pixel.kind(),
                 space.as_ref(),
+                self.space_told_at.elapsed().as_secs(),
                 holo.as_ref(),
                 self.pixel.docking_session(),
                 dock.as_ref(),
@@ -17347,6 +17367,59 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data,
         }
+    }
+
+    /// The seconds that a voyage waits run on between two frames, and the palette has the order that ends them.
+    #[test]
+    fn a_waiting_voyage_counts_on_and_the_palette_ends_the_wait() {
+        let mut app = app();
+        aboard(&mut app);
+        let waiting =
+            super::super::space_orders::testing::space_sample("space_cockpit_waiting.json");
+        app.apply_event(&cockpit_frame(waiting.clone()));
+        assert!(!app.follow_rigs(7), "no picture shows it");
+        let now = Instant::now();
+        app.pixel.probe_sent(now);
+        app.pixel.graphics_reply(true);
+        app.active = CHART_SCREEN;
+        assert!(app.pixel.toggle_for(PictureKind::SpaceCockpit, now));
+        assert_eq!(
+            [7, 7, 8].map(|utc| app.follow_rigs(utc)),
+            [true, false, true]
+        );
+        let drawn = |app: &mut TuiApp| {
+            let backend = ratatui::backend::TestBackend::new(120, 36);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| app.draw(f)).expect("draw");
+            format!("{}", term.backend())
+        };
+        let text = drawn(&mut app);
+        assert!(text.contains("The voyage goes on in 24 s."), "{text}");
+        let Some(then) = app
+            .space_told_at
+            .checked_sub(std::time::Duration::from_secs(12))
+        else {
+            return;
+        };
+        app.space_told_at = then;
+        assert!(drawn(&mut app).contains("The voyage goes on in 12 s."));
+        // The next frame has the word again.
+        app.apply_event(&cockpit_frame(waiting.clone()));
+        assert!(drawn(&mut app).contains("The voyage goes on in 24 s."));
+
+        app.pixel.toggle(now);
+        app.active = ScreenId(1);
+        app.feed_input(b"\x0bgo on with the voyage\r");
+        assert_eq!(app.line.text(), "+helm/resume");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["+helm/resume"], "one press");
+        app.apply_event(&cockpit_frame(without_orders(waiting, &["+helm/resume"])));
+        app.feed_input(b"\x0bgo on with the voyage");
+        assert!(app.palette.as_ref().is_none_or(|open| {
+            open.entries
+                .iter()
+                .all(|entry| entry.insert != "+helm/resume")
+        }));
     }
 
     /// B-138: an entry that promises several orders shows them all in the line, and one Enter

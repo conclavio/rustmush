@@ -910,5 +910,8 @@ mod tests {
         active.cleared = true;
         open(w, &active);
         assert_eq!(encounter_of_a_player(w), None, "it is over");
+        active.begin_approach(hull, "a wreck".to_owned(), 60);
+        open(w, &active);
+        assert_eq!(encounter_of_a_player(w), Some(hull), "she is held there");
     }
 }

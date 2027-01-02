@@ -69,6 +69,9 @@ namespace TacSim.UI
         /// <summary>What can be read on it now.</summary>
         internal string Shown => $"{(_diamond.gameObject.activeSelf ? "◆ " : string.Empty)}{_words.text}{(_aside.gameObject.activeSelf ? $" | {_aside.text}" : string.Empty)}";
 
+        /// <summary>Its last layout had room for all of its words and for the quiet ones behind them.</summary>
+        internal bool SaysAll { get; private set; }
+
         /// <summary>Writes it. <see cref="LayOut"/> puts it in its place.</summary>
         internal void Show(TacSimKitBoxLook look)
         {
@@ -115,6 +118,7 @@ namespace TacSim.UI
             TacSimKitWords.Switch(_aside, has);
             if (has) TacSimPanelColumn.Stand(_aside.rectTransform, left + room - quiet, 0f, quiet, Height);
             _words.text = TacSimKitWords.Cut(says, room, WidthOf);
+            SaysAll = words <= room && (has || string.IsNullOrEmpty(aside));
             TacSimPanelColumn.Stand(_words.rectTransform, left, 0f, room, Height);
         }
     }

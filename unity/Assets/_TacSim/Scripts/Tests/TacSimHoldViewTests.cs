@@ -539,16 +539,15 @@ namespace TacSim.Tests
             Assert.AreEqual(("4", ""), (Shown(stage), stage.Hud.Exchange.Search));
         });
 
-        /// <summary>The search is one for all views, so what the history puts there has to find the good in each of them.</summary>
+        /// <summary>The search is one for all views, so what another tab puts there has to find the good in each of them.</summary>
         [TestCase("metal_ore")]
         [TestCase("industrial_parts")]
         [TestCase("volatiles")]
-        public void TheGoodOfTheHistoryIsFoundInEveryView_ByItsName(string good) => With("trade-hold-crowded", null, stage =>
+        public void TheGoodOfAnotherTabIsFoundInEveryView_ByItsName(string good) => With("trade-hold-crowded", null, stage =>
         {
             string name = stage.Hud.HoldView.Rows.Single(row => row.Good == good).Name;
-            typeof(TacSimEconomyPanels).GetField("_historyLiveGoodSlug", Hidden).SetValue(stage.Hud.EconomyPanels, good);
-            Assert.IsTrue(stage.Hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
-            Assert.AreEqual((TacSimTradeView.Wanted, name), (stage.Hud.Exchange.View, stage.Hud.Exchange.Search));
+            stage.Hud.FindOnExchange(good, null);
+            Assert.AreEqual((TacSimTradeView.ForSale, name), (stage.Hud.Exchange.View, stage.Hud.Exchange.Search));
             stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
             Assert.AreEqual("1", Shown(stage));
             // Who types the code finds it as well, as on the board.

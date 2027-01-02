@@ -8,16 +8,6 @@ using Ref = TacSim.World.TacSimReference;
 
 namespace TacSim.UI
 {
-    public sealed class ParsedDebtCard
-    {
-        public string Id = string.Empty;
-        public string AmountText = string.Empty;
-        public string Creditor = string.Empty;
-        public bool IsDelinquent;
-        public PortGateButton Pay;
-        public string PayCommand = string.Empty;
-    }
-
     /// <summary>The charter as the sales from its hold reckon with it: `TacSimTreasury.StatementOf` reads it from `port.finance`.</summary>
     public sealed class ParsedCoopStatement
     {
@@ -29,55 +19,6 @@ namespace TacSim.UI
         public long ShortfallMinor;
     }
 
-    public sealed class ParsedPersonalListingCard
-    {
-        public string ListingId = string.Empty;
-        public bool IsBid;
-        /// <summary>One that has run out or is sold stays until its goods are out of it.</summary>
-        public bool IsOpen;
-        /// <summary>How long it stands, or why it does not.</summary>
-        public string Standing = string.Empty;
-        public string GoodCode = string.Empty;
-        public string ItemName = string.Empty;
-        public long? Quantity;
-        public long? UnitPriceMinor;
-        public string UnitPriceText = string.Empty;
-        public string Venue = string.Empty;
-        public string PortName = string.Empty;
-        public PortGateButton Withdraw;
-        public string WithdrawCommand = string.Empty;
-        public string InspectCommand = string.Empty;
-        public bool IsPrivate;
-        public string OrgLabel = string.Empty;
-    }
-
-    public sealed class ParsedOpenQuoteCard
-    {
-        public string QuoteId = string.Empty;
-        public string Summary = string.Empty;
-        public string StateText = string.Empty;
-        public bool IsOpen;
-        public int Quantity;
-        /// <summary>Null when the server did not say how much.</summary>
-        public long? TotalMinor;
-        public string AcceptCommand = string.Empty;
-    }
-
-    /// <summary>A sale of the player's into a bid, whose goods are still to be handed over.</summary>
-    public sealed class ParsedSaleCard
-    {
-        public string SaleId = string.Empty;
-        public string Summary = string.Empty;
-        public PortGateButton AskAgain;
-        public string AskAgainCommand = string.Empty;
-    }
-
-    public sealed class ParsedPersonalMarketDesk
-    {
-        public List<ParsedPersonalListingCard> Listings = new List<ParsedPersonalListingCard>();
-        public List<ParsedOpenQuoteCard> Quotes = new List<ParsedOpenQuoteCard>();
-        public List<ParsedSaleCard> Sales = new List<ParsedSaleCard>();
-    }
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works` and `+yard`
     /// server replies into structured interactive cards with direct 1-click actions.
@@ -123,9 +64,6 @@ namespace TacSim.UI
             OptionWord(value) == null ? $"{label} takes one word: {whatToType}." : string.Empty;
 
         public const string OrgWordHint = "the organization's alias or its #id";
-        public const string PlayerWordHint = "the player's name or their #id";
-        public const string VenueWordHint = "the port's id, such as stickney";
-
         /// <summary>
         /// The price of one unit in whole minor units, as the command sends it. Every total is made of this, for the server
         /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
@@ -182,7 +120,7 @@ namespace TacSim.UI
         {
             string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
-            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
+            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_.]+$")) return string.Empty;
             long minor = UnitPriceMinor(priceCredits);
             if (TotalMinor(quantity, priceCredits) <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
@@ -224,13 +162,6 @@ namespace TacSim.UI
             return g > 0
                 ? $"@inv/crystallize {vaultId}/{cleanGood}={quantity}/{g}"
                 : $"@inv/crystallize {vaultId}/{cleanGood}={quantity}";
-        }
-
-        public static string FormatMarketQuoteCommand(ulong listingId, int quantity = 0, bool remote = false)
-        {
-            if (listingId == 0UL) return string.Empty;
-            string head = quantity > 0 ? $"+market/quote {listingId}={quantity}" : $"+market/quote {listingId}";
-            return remote ? head + " remote" : head;
         }
 
         public static readonly int MinDepartThrottlePermille = Ref.Constant("min_throttle_permille");
@@ -628,36 +559,6 @@ namespace TacSim.UI
     }
 
     // ── Wave NL: Public Market Depth Order-Book Ladder (`order_depth` of `port.finance`) ────
-
-    public sealed class ParsedMarketDepthLevel
-    {
-        public string PriceText;
-        public long PriceMinor;
-        /// <summary>Null when the server did not say.</summary>
-        public int? Quantity;
-        public int CumulativeQty;
-        public int SharePct;
-    }
-
-    public sealed class ParsedMarketDepthBook
-    {
-        public bool HasData;
-        public string GoodCode = string.Empty;
-        public string Venue = string.Empty;
-        public string LastTradeText = "—";
-        public string BandLoText = "—";
-        public string BandHiText = "—";
-        public int WindowDays = 7;
-        public string VolumeText = "—";
-        /// <summary>Offers that are sold only whole. They are in no level.</summary>
-        public int WholeLots;
-        /// <summary>What can be bought in any amount, and 0 while some of it is unknown.</summary>
-        public int TotalDepthQty;
-        public long WeightedAvgMinor;
-        public readonly List<ParsedMarketDepthLevel> Levels = new List<ParsedMarketDepthLevel>();
-        /// <summary>What buyers take and can pay for now.</summary>
-        public readonly List<ParsedMarketDepthLevel> Bids = new List<ParsedMarketDepthLevel>();
-    }
 
     public static partial class TacSimEconomyParsers
     {

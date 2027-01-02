@@ -360,19 +360,27 @@ fn lockers_wanted(ctx: &Ctx<'_>) -> BTreeMap<String, Want> {
     out
 }
 
-/// Parse a berth obligation namespace `tacsim.berth.<port>.<hull>` into `(port, hull)`.
-fn parse_berth_namespace(ns: &str) -> Option<(&str, ObjId)> {
-    let (entry, hull) = ns.strip_prefix(BERTH_NS_PREFIX)?.rsplit_once('.')?;
-    let hull = ObjId(hull.parse::<u32>().ok()?);
-    (!entry.is_empty() && hull.0 > 0).then_some((entry, hull))
+/// The port or the venue and the object in `<prefix><place>.<object>`, as [`berth_namespace`] and
+/// [`locker_namespace`] write them.
+fn parse_namespace<'a>(ns: &'a str, prefix: &str) -> Option<(&'a str, ObjId)> {
+    let (place, id) = ns.strip_prefix(prefix)?.rsplit_once('.')?;
+    let id = ObjId(id.parse::<u32>().ok()?);
+    (!place.is_empty() && id.0 > 0).then_some((place, id))
 }
 
 /// The port and the hull whose berth `o` is for, by its namespace. None for anything else.
 pub(crate) fn berth_billed(o: &Obligation) -> Option<(&str, ObjId)> {
+    billed(o, BERTH_NS_PREFIX)
+}
+
+/// The venue and the player whose locker `o` is for, by its namespace. None for anything else.
+pub(crate) fn locker_billed(o: &Obligation) -> Option<(&str, ObjId)> {
+    billed(o, LOCKER_NS_PREFIX)
+}
+
+fn billed<'a>(o: &'a Obligation, prefix: &str) -> Option<(&'a str, ObjId)> {
     match &o.cause {
-        mush_economy::ObligationCause::Ruleset { namespace } => {
-            parse_berth_namespace(namespace.as_str())
-        }
+        mush_economy::ObligationCause::Ruleset { namespace } => parse_namespace(namespace, prefix),
         _ => None,
     }
 }
@@ -491,15 +499,21 @@ mod tests {
     #[test]
     fn m6_parse_berth_namespace_and_cross_port_lien_sweep() {
         assert_eq!(
-            parse_berth_namespace("tacsim.berth.ceres_port.12"),
+            parse_namespace("tacsim.berth.ceres_port.12", BERTH_NS_PREFIX),
             Some(("ceres_port", ObjId(12)))
         );
         assert_eq!(
-            parse_berth_namespace("tacsim.berth.stickney_port.12"),
+            parse_namespace("tacsim.berth.stickney_port.12", BERTH_NS_PREFIX),
             Some(("stickney_port", ObjId(12)))
         );
-        assert_eq!(parse_berth_namespace("tacsim.locker.ceres.12"), None);
-        assert_eq!(parse_berth_namespace("tacsim.berth.ceres_port.0"), None);
-        assert_eq!(parse_berth_namespace("tacsim.berth..12"), None);
+        assert_eq!(
+            parse_namespace("tacsim.locker.ceres.12", BERTH_NS_PREFIX),
+            None
+        );
+        assert_eq!(
+            parse_namespace("tacsim.berth.ceres_port.0", BERTH_NS_PREFIX),
+            None
+        );
+        assert_eq!(parse_namespace("tacsim.berth..12", BERTH_NS_PREFIX), None);
     }
 }

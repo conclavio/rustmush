@@ -429,6 +429,7 @@ namespace TacSim.UI
         private Button _spaceLockHulkBtn;
         private Image _spaceLockHulkBg;
         private Button _spaceApproachBtn;
+        private Button _spaceGoOnBtn;
         private Button _spaceMatchBtn;
         private Button _spaceDockBtn;
         private Image _spaceDockBg;
@@ -766,6 +767,8 @@ namespace TacSim.UI
 
             string target = SpaceManeuverTarget;
             Show(_spaceApproachBtn, $"+helm/approach {target}", target.Length > 0);
+            Show(_spaceGoOnBtn, "+helm/resume");
+            CountGoOn(Time.unscaledTime);
             Show(_spaceMatchBtn, "+helm/match", IsClusterAsteroidPocketId(_space.SelectedRockId));
             Show(_spaceDockBtn, $"+helm/dock {target}", target.Length > 0);
             Show(_spaceTowBtn, "+helm/tow");
@@ -845,6 +848,15 @@ namespace TacSim.UI
         public string SpaceNextHostileLabelSnapshot => _spaceNextHostileLabel != null ? _spaceNextHostileLabel.text : string.Empty;
         public bool IsSpaceLockFoeInteractable => _spaceLockFoeBtn != null && _spaceLockFoeBtn.interactable;
         public bool IsSpaceLockHulkInteractable => _spaceLockHulkBtn != null && _spaceLockHulkBtn.interactable;
+        /// <summary>The seconds of a wait count on between two frames. An approach or a collar has none on this button.</summary>
+        internal void CountGoOn(float now)
+        {
+            if (_space == null || _spaceGoOnBtn == null || !_spaceGoOnBtn.gameObject.activeSelf) return;
+            string label = _space.GoesOnInS(now) is int left && left > 0 ? $"GO ON\n({left} s)" : "GO ON";
+            var text = _spaceGoOnBtn.GetComponentInChildren<Text>();
+            if (text.text != label) text.text = label;
+        }
+
         public bool IsSpaceApproachInteractable => _spaceApproachBtn != null && _spaceApproachBtn.interactable;
         public bool IsSpaceMatchInteractable => _spaceMatchBtn != null && _spaceMatchBtn.interactable;
         public bool IsSpaceDockInteractable => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceDockBtn != null && _spaceDockBtn.interactable;
@@ -950,10 +962,21 @@ namespace TacSim.UI
             _space.TellRefusal($"Already matched to rock {rockId}.");
             return false;
         }
-        /// <summary>H: in an encounter she matches her lock (Q-53-15), and in a cluster the rock.</summary>
-        public bool GiveMatchByKey() => _space != null && (_space.IsInActiveSpaceBubble()
-            ? GiveSpaceOrder(TacSimSpaceCombatTactics.MatchCommand)
-            : ClickSpaceMatchLockForTests());
+        /// <summary>An order that this frame cannot judge by its own row, since it follows another. What it takes is checked here.</summary>
+        internal event Action<string> OnJudgedCommandRequested;
+        /// <summary>H: in an encounter the ship matches the lock (Q-53-15), and in a cluster the rock. Without a lock it takes
+        /// the ship that hails as the lock first. The server judges the guidance then, since this frame has no lock to judge it by.</summary>
+        public bool GiveMatchByKey()
+        {
+            if (_space == null) return false;
+            if (!_space.IsInActiveSpaceBubble()) return ClickSpaceMatchLockForTests();
+            if (SpaceLockId.Length > 0 || !MushProtocol.TryValidateSafeCommandToken(_space.HailedBy, out string hails))
+                return GiveSpaceOrder(TacSimSpaceCombatTactics.MatchCommand);
+            if (!_space.MayOrder($"+tac/lock {hails}") || !_space.MayOrder("+helm/thrust")) return false;
+            OnJudgedCommandRequested?.Invoke($"+tac/lock {hails}");
+            OnJudgedCommandRequested?.Invoke(TacSimSpaceCombatTactics.MatchCommand);
+            return true;
+        }
 
         /// <summary>Y: she approaches the derelict on her lock or the rock, and intercepts any other lock.</summary>
         public bool GiveApproachByKey()
@@ -2790,6 +2813,8 @@ namespace TacSim.UI
             _spaceLockHulkBtn = AddSpaceManeuverBtn("LOCK HULK", new Color(0.14f, 0.42f, 0.36f), () => ClickLockNearestDerelictForTests());
             _spaceLockHulkBg = _spaceLockHulkBtn.GetComponent<Image>();
             _spaceApproachBtn = AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
+            _spaceGoOnBtn = AddSpaceManeuverBtn("GO ON", new Color(0.18f, 0.36f, 0.48f), () => GiveSpaceOrder("+helm/resume"));
+            _spaceGoOnBtn.name = "SpaceGoOn";
             _spaceMatchBtn = AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             _spaceDockBtn = AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
             _spaceDockBg = _spaceDockBtn.GetComponent<Image>();

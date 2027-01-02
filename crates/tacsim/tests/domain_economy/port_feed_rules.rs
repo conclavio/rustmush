@@ -1509,6 +1509,65 @@ fn a_debt_for_her_berth_is_told_to_her_owner() {
     assert_eq!(charged, []);
 }
 
+/// **A debt for the rent of a locker is told to its owner**, when it is made and when it is paid, since
+/// the row of the locker says what is owed. Somebody else in the room is told nothing, and that the debt
+/// grows by one more day is not told. Who pays from another port reads no locker of this one there, so it
+/// is no news to them.
+#[test]
+fn a_debt_for_a_locker_is_told_to_its_owner() {
+    use crate::ex4_charges::day;
+
+    let of_walker = || vec![("port.trade/locker", vec!["walker"])];
+    for (pays_abroad, heard) in [(false, of_walker()), (true, Vec::new())] {
+        let mut rig = stocked();
+        let walker = crate::ex1b_venue::with_account(&mut rig, "Walker", 41);
+        let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+        teleport(&mut rig.tw, walker, exchange);
+        let _ = run(&mut rig.tw, walker, "+locker/open");
+        let vault = crate::ex1b_venue::locker_vault(&rig, walker).expect("the locker");
+        let lot = mush_inventory::LotId(0x10c4);
+        seed_pool(&mut rig, vault, "metals", 3, lot);
+        crate::driving_rig::set_rate(&mut rig.tw, 24);
+        sweep(&mut rig.tw, 60);
+        let other = beside(&mut rig, "Other", walker);
+        let people = [("walker", walker), ("other", other)];
+        let lockers = ["port.trade/locker"];
+        let owed = |rig: &mut Rig| {
+            let frame = pull(rig, walker, "port.trade", json!({ "sections": ["locker"] }));
+            frame["locker"]["arrears_minor"].as_i64().expect("a figure")
+        };
+
+        let mut days = 0;
+        let made = told(&mut rig, &people, &lockers, |rig| {
+            while owed(rig) == 0 && days < 5 {
+                day(rig);
+                days += 1;
+            }
+        });
+        assert_eq!(made, of_walker(), "{days} days");
+        let first = owed(&mut rig);
+        assert_eq!(told(&mut rig, &people, &lockers, day), []);
+        assert!(owed(&mut rig) > first, "one more day is owed");
+
+        hull_resale_ex2::mint(&mut rig, walker, 100_000);
+        if pays_abroad {
+            let abroad = station_room(&rig.tw, "stickney_port", "room.p08_exchange");
+            teleport(&mut rig.tw, walker, abroad);
+        }
+        let ns = tacsim::port::berth::locker_namespace("ceres", walker);
+        let who = PrincipalId::Object(walker);
+        let debts = mush_economy::debts_of(rig.tw.world(), &who, &[&ns]);
+        let debt = debts.first().expect("the debt").id.0;
+        let paid = told(&mut rig, &people, &lockers, |rig| {
+            let said = run(&mut rig.tw, walker, &format!("+debts/pay {debt}"));
+            assert!(said.contains("paid: "), "{said}");
+        });
+        assert_eq!(paid, heard);
+        teleport(&mut rig.tw, walker, exchange);
+        assert_eq!(owed(&mut rig), 0);
+    }
+}
+
 /// **The header of an answer carries the numbers of the next `panel.changed` frame** for the sections
 /// in it, with the second at which their count began. So does `port.trade` for one that has the list,
 /// and the balance, which its header holds, is always among them.

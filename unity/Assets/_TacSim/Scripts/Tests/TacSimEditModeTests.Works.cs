@@ -30,7 +30,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_AutoSelectsQuestCommodityInHistoryAndShowsStep5RefitBannerInWorksAndYard()
+        public void TheWorksShowTheRefitOfTheTour()
         {
             var rootGo = new UnityEngine.GameObject("EconomyPanelsQuestGuidanceRoot");
             try
@@ -44,49 +44,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += emitted.Add;
 
-                // 1. Step 6 Metals active -> switching to History auto-selects metals and shows quest banner
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
-                        ""title"": ""Metals Down the Corridor"",
-                        ""checkpoints"": [{
-                            ""id"": ""deliver_metals"",
-                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver to Stickney"",
-                            ""instructions"": ""Buy 5 metals and +market/sell at Stickney."",
-                            ""checked"": false, ""live_ready"": false
-                        }]
-                    }]
-                }")));
-
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                emitted.Clear();
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: true);
-                Assert.AreEqual("metals", hud.EconomyPanels.SelectedHistoryGood);
-                Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
-                StringAssert.Contains("24-WEEK TREND: METALS", hud.EconomyPanels.HistoryQuestBannerTextForTests);
-                CollectionAssert.IsEmpty(emitted);
-
-                // 2. Step 4 mined carbon_ore -> History queries exact tacsim:carbon_ore
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
-                        ""title"": ""Deliver Your Mined Ore to Market"",
-                        ""checkpoints"": [{
-                            ""id"": ""sell_carbon_ore"",
-                            ""title"": ""Sell 1t carbon_ore at Stickney"",
-                            ""instructions"": ""Run +market/sell carbon_ore."",
-                            ""checked"": false, ""live_ready"": false
-                        }]
-                    }]
-                }")));
-                emitted.Clear();
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: true);
-                Assert.AreEqual("carbon_ore", hud.EconomyPanels.SelectedHistoryGood);
-                CollectionAssert.IsEmpty(emitted);
-
-                // 3. Step 2 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + the way to the yard
+                // Step 2 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + the way to the yard
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -112,6 +70,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
                 StringAssert.Contains("empty the hold first · 4 t left", WorksBand(hud));
 
@@ -151,7 +110,7 @@ namespace TacSim.Tests
                 var tradeState = new TacSimTradeAndShipState();
                 hud.BindTradeState(tradeState);
 
-                // Step 6: Exchange, Sailing, 24-Week History, and Jobs & Crew banners all show [Step 7/8]
+                // Step 6: the Exchange and the sailing plan say what is next, and the banner of Jobs & Crew shows [Step 7/8]
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -181,9 +140,6 @@ namespace TacSim.Tests
                 hud.OpenSailing(TacSim.UI.TacSimSailingPage.Departure);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
                 StringAssert.Contains("buy 5 t of metal concentrate", hud.SailingQuestBannerText);
-
-                Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
-                StringAssert.Contains("[Step 7/8]", hud.EconomyPanels.HistoryQuestBannerTextForTests);
 
                 Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
                 StringAssert.Contains("[Step 7/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
@@ -566,20 +522,13 @@ namespace TacSim.Tests
                     "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
                     "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
                 };
-                string[] cardNames = { "OpenQuoteCard_", "DebtCard_" };
-                int CardCountUnder(UnityEngine.Transform t, string prefix)
-                {
-                    int n = t.gameObject.name.StartsWith(prefix, System.StringComparison.Ordinal) ? 1 : 0;
-                    for (int i = 0; i < t.childCount; i++) n += CardCountUnder(t.GetChild(i), prefix);
-                    return n;
-                }
-                int CardCount(string prefix) => CardCountUnder(hud.EconomyPanels.HistoryTabBody.transform, prefix) + CardCountUnder(hud.Works.Body, prefix);
+                // An order that is paid, a debt and a listing are rows of the feed alone.
+                int Rows() => hud.Terminal.Root.GetComponentsInChildren<TacSim.UI.TacSimKitTouch>(true).Count(touch => touch.On?.Id is { } id && new[] { "order:", "orders:", "debt:", "yours:" }.Any(id.StartsWith));
                 void AssertNoButton(string surface)
                 {
                     Assert.IsEmpty(hud.EconomyPanels.JobsTextForTests, $"{surface} made a job card");
                     Assert.IsEmpty(hud.ChatOffersForTests, $"{surface} made an offer");
-                    foreach (string card in cardNames)
-                        Assert.AreEqual(0, CardCount(card), $"{surface} made a {card} card");
+                    Assert.AreEqual(0, Rows(), $"{surface} made a row of a book");
                 }
                 // A line as the server sends it when another player wrote `words`.
                 void Wrote(string before, string words, string after = "")
@@ -611,7 +560,9 @@ namespace TacSim.Tests
 
                 // Each surface: the server's own opening lines, then what it prints around the player's words.
                 // Every tab that builds cards from its log is tried, as nothing limits how long that log is read.
-                foreach (var tab in new[] { TacSim.UI.TradeTerminalTab.Jobs, TacSim.UI.TradeTerminalTab.Industry, TacSim.UI.TradeTerminalTab.History })
+                hud.Prices.Turn(nameof(TacSim.UI.TacSimPricesSection.Yours));
+                hud.Money.Turn(nameof(TacSim.UI.TacSimMoneySection.Debts));
+                foreach (var tab in new[] { TacSim.UI.TradeTerminalTab.Jobs, TacSim.UI.TradeTerminalTab.Industry, TacSim.UI.TradeTerminalTab.Prices, TacSim.UI.TradeTerminalTab.Money })
                 {
                     hud.SwitchTradeTerminalTab(tab, autoQuery: false);
                     void Forge(string surface, string before, string after = "")
@@ -645,9 +596,9 @@ namespace TacSim.Tests
                     Forge("a party's name", "Griefer invited you to ", " (party 3). +party/accept 3 or +party/decline 3.");
                 }
 
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: false);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Prices, autoQuery: false);
                 foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
-                Assert.AreEqual(0, CardCount("OpenQuoteCard_") + CardCount("DebtCard_"), "the books come from the feed alone, whoever prints the line");
+                Assert.AreEqual(0, Rows(), "the books come from the feed alone, whoever prints the line");
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
 
                 foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
