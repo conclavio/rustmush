@@ -12,7 +12,7 @@ namespace TacSim.UI
         /// <summary>Nobody has asked, or the answer is on its way.</summary>
         Loading,
         Told,
-        /// <summary>The server has none to give, and says so (<see cref="TacSimDossierState.SheetRefusal"/>).</summary>
+        /// <summary>The server gave none and said why (<see cref="TacSimDossierState.SheetRefusal"/>). One that came before stays (<see cref="TacSimDossierState.Sheet"/>).</summary>
         Refused,
         /// <summary>It said nothing.</summary>
         Nothing
@@ -190,7 +190,11 @@ namespace TacSim.UI
             (Sheet, SheetRefusal, _sheetIsOut, _sheetCame) = (sheet, null, false, isNone);
         }
 
-        internal void RefuseSheet(string words) => (Sheet, SheetRefusal, _sheetIsOut) = (null, words, false);
+        /// <summary>
+        /// The server answered with a line in place of a sheet: there is none, or the client asked too often. Which of the two it is only its words say, so a
+        /// sheet that came before stays as the last one that is known.
+        /// </summary>
+        internal void RefuseSheet(string words) => (SheetRefusal, _sheetIsOut) = (words, false);
 
         /// <summary>Another character plays.</summary>
         internal void Reset()

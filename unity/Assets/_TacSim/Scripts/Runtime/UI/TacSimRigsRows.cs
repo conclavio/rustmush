@@ -161,17 +161,9 @@ namespace TacSim.UI
             {
                 bool isKnown = row["lease_ended"].Kind == JsonKind.Bool && row["past_term"].Kind == JsonKind.Bool && row["remaining_term_ic_secs"].IsNumber;
                 long left = isKnown ? Math.Max(0L, row.Long("remaining_term_ic_secs") - (TacSimIcRate.IsStopped ? 0L : (long)(passed * TacSimIcRate.Now))) : 0L;
-                var (words, quiet) = !isKnown ? (TacSimFeedWords.Unknown, null) : left == 0L ? ("at any moment now", null) : SpanOf(left);
+                var (words, quiet) = !isKnown ? (TacSimFeedWords.Unknown, null) : left == 0L ? ("at any moment now", null) : TacSimPortActs.SpanOf(left);
                 card.Rows.Add(("Runs out in", words, quiet));
             }
-        }
-
-        /// <summary>`6 d 23 h` and `(167 game days)`.</summary>
-        private static (string, string) SpanOf(long gameSeconds)
-        {
-            string both = TacSimPortActs.Left(gameSeconds);
-            int at = both.IndexOf(" left (", StringComparison.Ordinal);
-            return (both.Substring(0, at), both.Substring(at + 6));
         }
 
         /// <summary>Whether it was the term of this rig: of several, the others still run.</summary>

@@ -10,7 +10,7 @@ namespace TacSim.UI
         private const float UnderLine = 6f, SignGap = 9f;
 
         private readonly TacSimKitBlock _block;
-        private readonly TacSimKitSign _sign;
+        private readonly RectTransform _sign;
         private readonly CanvasGroup _fade;
         private readonly Func<PortSectionView> _view;
         private readonly Func<string, string> _refusalOf;
@@ -22,7 +22,7 @@ namespace TacSim.UI
             (_view, _refusalOf, _ask, _openDebts) = (() => window.State.Crew, window.Refusals.Of, ask, openDebts);
             _block = new TacSimKitBlock(into, "ConditionCard", font, window.Acts);
             _block.Foot.SaysWhyNot = false;
-            _sign = new TacSimKitSign(_block.Root, font);
+            _sign = TacSimKitAlert.Put(_block.Root, font);
             _fade = _block.Root.gameObject.AddComponent<CanvasGroup>();
         }
 
@@ -38,8 +38,9 @@ namespace TacSim.UI
             _block.Root.GetComponent<TacSimChrome>().Wear(new TacSimSkin(TacSimPalette.Raised(0.07f), IsTrouble ? TacSimPalette.Red : TacSimPalette.Hairline));
             _fade.alpha = view.Trouble != null ? TacSimKitRows.OldAlpha : 1f;
             _block.Begin(width);
-            _sign.Show(IsTrouble, TacSimKitBlock.Pad, TacSimKitBlock.Pad - 1f);
-            _block.Pen.Label("Condition", TacSimKitBlock.Pad + (IsTrouble ? TacSimKitSign.Size + SignGap : 0f), _block.Y);
+            TacSimKitWords.Switch(_sign, IsTrouble);
+            if (IsTrouble) TacSimPanelColumn.Stand(_sign, TacSimKitBlock.Pad, TacSimKitBlock.Pad - 1f, TacSimKitAlert.Size, TacSimKitAlert.Size);
+            _block.Pen.Label("Condition", TacSimKitBlock.Pad + (IsTrouble ? TacSimKitAlert.Size + SignGap : 0f), _block.Y);
             _block.Y += 22f;
             if (view.Notice is { } notice) _block.Y += _block.Pen.Line(notice, TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room) + UnderLine;
             for (int i = 0; i < rows.Lines.Count; i++)

@@ -465,20 +465,22 @@ player holds, with no more than the row of the server has.
 - **It opens on the page that was open last**, and in a fight and on the ground on `Rigs`.
 
 **`Pilot and look`** has the look, what others read, the license and the condition. The look is a model of the client and not of the window (`TacSimLookDraft`), since the login picks one too. It is called saved only after the
-server has sent it back. A look that is not saved goes when the window closes, and words that were typed stay. Who is hurt, held or stranded reads that over the license, with who is on the way and what the treatment does
+server has sent it back. A look that is not saved goes when the window closes, and words that were typed stay. When the
+server tells another look than the one that was sent, the picked one stays as not saved, and with the window closed the log says that it was not kept. Who is hurt, held or stranded reads that over the license, with who is on the way and what the treatment does
 (`TacSimConditionRows`). `Request extraction` is there only when it is about the player.
 
 **`Ship`** has one ship of the player, picked by name when there are several: its charter, its sailing plan, its berth, and at the foot the way to hand it back. What a charter act gives up and costs stands in its sentence, and
 without one of the figures the act is off. At the right stand the posture and the people held aboard, on all ships together. What a berth costs comes from the debt, which names neither port nor ship: the rate stands only
-where it can be about this ship alone.
+where it can be about this ship alone. A charter that runs and is not in force stands with its figures under the ship at the top, since the list of the ships has none for it.
 
 **`Space fit`** is about the ship that the player commands, and says from where it knows that. In an encounter and aboard it is the frame of the cockpit, and in every other case the record of the ship bay. It has no lock, no damage and
-no mode of a gun.
+no mode of a gun. Damage control makes one patch at a time, so each of the others says which one it follows and how long both take together.
 
 **`Rigs`** has all rigs of the player by ship and by place, each with its charge, its hopper, its posture and its lease. The acts of a rig are at the vehicle bay, and `Go to vehicle bay` walks there from aboard. In a match or a field
 the machine stands on top with its rounds and its heat.
 
-**`Sheet`** reads the schema of the server, with dots and a figure for each rating. It is asked for when its page opens, and not at the login. Without one the page has the words of the server and how to get a sheet with `+chargen`. Fields of the staff are
+**`Sheet`** reads the schema of the server, with dots and a figure for each rating. It is asked for when its page opens, and not at the login. When that is refused, the sheet that came last stays, paler,
+under the words of the server. Without one the page has those words and how to get a sheet with `+chargen`. Fields of the staff are
 never shown.
 
 The client no longer subscribes to `tactics.unit` and `tactics.vitals`: the sections of a unit stand in the ship bay and in the fight, and this game has no vitals of a character.

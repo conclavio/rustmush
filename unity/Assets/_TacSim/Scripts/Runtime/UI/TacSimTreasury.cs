@@ -170,7 +170,7 @@ namespace TacSim.UI
             string status = row.Str("status");
             return Ends(status == "in_force" || status == "grace" ? "EXTEND LICENSE" : "BUY LICENSE",
                 PortGateButton.From(row, "can_buy"), BuyLicense,
-                $"pays {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])} of the prospecting license",
+                $"pays {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])} of the prospecting license.",
                 IsText(row, "fee_text") && row["term_ic_days"].IsNumber);
         }
 

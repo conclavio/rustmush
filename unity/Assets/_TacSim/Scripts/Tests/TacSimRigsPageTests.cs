@@ -396,6 +396,7 @@ namespace TacSim.Tests
         [TestCase("rigs-none")]
         [TestCase("rigs-no-bay")]
         [TestCase("sheet-page")]
+        [TestCase("sheet-refused")]
         [TestCase("sheet-missing")]
         public void TheWordsKeepTheRulesOfTheOwner(string id) => With(id, stage =>
         {

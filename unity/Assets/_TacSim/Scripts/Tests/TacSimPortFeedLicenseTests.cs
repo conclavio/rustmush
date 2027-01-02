@@ -42,7 +42,7 @@ namespace TacSim.Tests
             StringAssert.Contains("IN FORCE", Pilot.Words);
             PressPilot(TacSimPortActs.LicenseId);
             CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains($"Press again to send: pays {TacSimKitWords.Credits(license.Long("fee_minor"))} for 7 days (168 game days) of the prospecting license", Pilot.Words);
+            StringAssert.Contains($"Press again to send: pays {TacSimKitWords.Credits(license.Long("fee_minor"))} for 7 days (168 game days) of the prospecting license.", Pilot.Words);
             PressPilot(TacSimPortActs.LicenseId);
             PressPilot(TacSimPortActs.LicenseId);
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);

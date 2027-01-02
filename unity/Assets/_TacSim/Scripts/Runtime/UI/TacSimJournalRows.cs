@@ -224,11 +224,14 @@ namespace TacSim.UI
         };
 
         /// <summary>`6 d 14 h left`, in whole units rounded down, so that nobody counts on more than there is.</summary>
-        internal static string Left(long secs)
+        internal static string Left(long secs) => $"{Span(secs)} left";
+
+        /// <summary>The same without its last word.</summary>
+        internal static string Span(long secs)
         {
-            if (secs >= Day) return $"{secs / Day} d {secs % Day / Hour} h left";
-            if (secs >= Hour) return $"{secs / Hour} h {secs % Hour / Minute:00} min left";
-            return secs >= Minute ? $"{secs / Minute} min left" : "under 1 min left";
+            if (secs >= Day) return $"{secs / Day} d {secs % Day / Hour} h";
+            if (secs >= Hour) return $"{secs / Hour} h {secs % Hour / Minute:00} min";
+            return secs >= Minute ? $"{secs / Minute} min" : "under 1 min";
         }
 
         // ---- The other tabs -----------------------------------------------------------------------------------

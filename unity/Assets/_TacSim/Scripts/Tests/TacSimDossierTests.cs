@@ -455,6 +455,17 @@ namespace TacSim.Tests
             Wait(TacSimKitDesk.SentSeconds + 1f);
             Window(stage).Follow();
             Assert.AreEqual(TacSimLookStand.Changed, look.Stand);
+                    // The wait goes on behind the closed window, and what was not kept is not worn.
+            string kept = look.Kept.ToWireSpec();
+            Wait(1f);
+            Save();
+            stage.Hud.CloseDossier();
+            Window(stage).Follow();
+            Assert.AreEqual(TacSimLookStand.Sent, look.Stand);
+            Wait(TacSimKitDesk.SentSeconds + 1f);
+            Window(stage).Follow();
+            Assert.AreEqual((kept, false), (look.Draft.ToWireSpec(), look.IsSent));
+            StringAssert.Contains("The game did not confirm your new look", stage.Hud.ChatLogSnapshot);
         });
 
         [Test]
@@ -472,6 +483,18 @@ namespace TacSim.Tests
         });
 
         // ---- Two small things that the pages need ------------------------------------------------------------------------------------------------
+
+        [Test]
+        public void ThePaletteNamesThePagesOfTheDossier_AndNoCargo() => With(stage =>
+        {
+            var palette = stage.Hud.CommandPalette;
+            palette.SetOpen(true);
+            palette.SetQuery("Open Dossier [C]");
+            Assert.AreEqual("Open Dossier [C]", palette.GetFilteredTitlesSnapshot()[0]);
+            string says = palette.GetFilteredSubtitlesSnapshot()[0].ToLowerInvariant();
+            foreach (string page in new[] { "look", "license", "condition", "charter", "space fit", "rigs", "sheet" }) StringAssert.Contains(page, says);
+            StringAssert.DoesNotContain("cargo", says);
+        });
 
         [Test]
         public void TheModeOfThePointDefenseIsOnlyWhatTheLastFrameSaid()

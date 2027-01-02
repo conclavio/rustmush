@@ -20,9 +20,11 @@ namespace TacSim.UI
 
         private readonly TacSimHudController _hud;
         private readonly Font _font;
-        private readonly RectTransform _root, _view, _content;
+        private readonly RectTransform _root, _paper, _view, _content;
+        /// <summary>Over all that is of the sheet itself, which is paler while the last question for it was refused.</summary>
+        private readonly CanvasGroup _fade;
         private readonly ScrollRect _scroll;
-        private readonly TacSimPagePen _pen;
+        private readonly TacSimPagePen _pen, _head;
         private readonly TacSimKitTag _tag;
         private readonly TacSimKitButton _again;
         private readonly List<TacSimSheetCard> _cards = new List<TacSimSheetCard>();
@@ -32,9 +34,12 @@ namespace TacSim.UI
             (_hud, _font) = (hud, font);
             _root = TacSimKitChoices.Root(hud.Dossier.Into, PageName);
             _pen = new TacSimPagePen(_root, font);
-            _tag = new TacSimKitTag(_root, font);
+            _paper = TacSimKitChoices.Root(_root, "SheetPaper");
+            _fade = _paper.gameObject.AddComponent<CanvasGroup>();
+            _head = new TacSimPagePen(_paper, font);
+            _tag = new TacSimKitTag(_paper, font);
             _again = new TacSimKitButton(_root, "Sheet", font, hud.Dossier.Acts, TacSimKitButton.InCard, ownLine: false, listens: false);
-            _view = TacSimBarParts.Box(_root, "SheetView");
+            _view = TacSimBarParts.Box(_paper, "SheetView");
             _view.gameObject.AddComponent<Image>().color = TacSimBarParts.Clear;
             _view.gameObject.AddComponent<RectMask2D>();
             _content = TacSimKitChoices.Root(_view, "SheetContent");
@@ -86,16 +91,26 @@ namespace TacSim.UI
         {
             TacSimKitChoices.Place(_root, 0f, 0f, size.x, size.y);
             var state = _hud.Dossier.State;
-            var sheet = state.SheetStand == TacSimSheetStand.Told ? state.Sheet : null;
+            bool isOld = state.SheetStand == TacSimSheetStand.Refused;
+            var sheet = isOld || state.SheetStand == TacSimSheetStand.Told ? state.Sheet : null;
             _pen.Begin();
-            float y = sheet != null ? DrawHead(sheet, size.x) : 0f;
+            float top = 0f;
             if (sheet == null) DrawNone(state, Mathf.Min(MostWide, size.x));
-            else _again.Show(null);
-            if (sheet == null) _tag.Show(null, TacSimKitTone.Plain);
+            else
+            {
+                _again.Show(null);
+                if (isOld) top = _pen.Line($"This may be out of date. {state.SheetRefusal}", TacSimKitLine.Tone.Reason, 0f, 0f, size.x) + Gap;
+            }
             _pen.End();
+            _fade.alpha = isOld ? TacSimKitRows.OldAlpha : 1f;
+            TacSimKitChoices.Place(_paper, 0f, top, size.x, size.y - top);
+            _head.Begin();
+            float y = sheet != null ? DrawHead(sheet, size.x) : 0f;
+            if (sheet == null) _tag.Show(null, TacSimKitTone.Plain);
+            _head.End();
 
             var sections = sheet == null ? new List<LiveSheetSectionModel>() : sheet.Sections.Where(section => FieldsOf(section).Count > 0).ToList();
-            float wide = Mathf.Floor((size.x - TacSimRigsPage.Gap) / 2f), at = 0f, room = Mathf.Max(0f, size.y - y);
+            float wide = Mathf.Floor((size.x - TacSimRigsPage.Gap) / 2f), at = 0f, room = Mathf.Max(0f, size.y - top - y);
             for (int i = 0; i < sections.Count; i += 2)
             {
                 float high = CardAt(i).Draw(sections[i], 0f, at, wide);
@@ -118,10 +133,12 @@ namespace TacSim.UI
             string name = sheet.Sections.SelectMany(section => section.Fields).FirstOrDefault(field => field.Id == NameField && !field.StaffOnly)?.Says;
             if (string.IsNullOrEmpty(name)) name = "No name yet";
             var (words, tone) = ApprovalOf(sheet);
-            float tag = _tag.Show(words, tone), room = width - tag - TagGap, its = Mathf.Min(room, _pen.WidthOf(name, 20, TacSimFace.Title)), high = _pen.Text(name, 0f, (HeadHigh - TitleLine) / 2f, its + 1f, 20, TacSimFace.Title, line: TitleLine);
+            float tag = _tag.Show(words, tone), room = width - tag - TagGap, its = Mathf.Min(room, _head.WidthOf(name, 20, TacSimFace.Title)), high = _head.Text(name, 0f, (HeadHigh - TitleLine) / 2f, its + 1f, 20, TacSimFace.Title, line: TitleLine);
             _tag.Stand(its + TagGap, (HeadHigh - TacSimKitTag.Height) / 2f);
             return Mathf.Max(HeadHigh, high + HeadHigh - TitleLine) + UnderHead;
         }
+
+        private TacSimAct AskAgain() => new TacSimAct { Id = AgainId, Label = "Try again", Reason = _hud.WhyNothingGoes, Local = _hud.WhyNothingGoes == null ? _hud.Dossier.Ask : (Action)null };
 
         private void DrawNone(TacSimDossierState state, float width)
         {
@@ -133,10 +150,13 @@ namespace TacSim.UI
                     y += _pen.Text(state.SheetRefusal, 0f, y, width, face: TacSimFace.Strong) + Gap;
                     y += _pen.Text(HowToGetOne, 0f, y, width, ink: TacSimPalette.TextSecondary) + Gap;
                     _pen.Link(WriteIt, _pen.WidthOf(WriteIt, face: TacSimFace.Strong), y, () => _hud.PrefillChatInput(ChargenLine));
+                    y += TacSimPagePen.Body + Gap;
+                    // The line can also be about too many questions, and the client does not read it for that.
+                    again = AskAgain();
                     break;
                 case TacSimSheetStand.Nothing:
                     y += _pen.Text(NoneCame, 0f, y, width) + Gap;
-                    again = new TacSimAct { Id = AgainId, Label = "Try again", Reason = _hud.WhyNothingGoes, Local = _hud.WhyNothingGoes == null ? _hud.Dossier.Ask : (Action)null };
+                    again = AskAgain();
                     break;
                 default:
                     _pen.Text("Loading...", 0f, y, width, ink: TacSimPalette.TextMuted);

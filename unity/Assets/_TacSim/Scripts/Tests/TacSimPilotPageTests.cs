@@ -264,6 +264,30 @@ namespace TacSim.Tests
             StringAssert.EndsWith("On· 2 of 2", page.Choices.Bangs.Says);
         });
 
+        /// <summary>The page says `as the outfit` of both colors, and so does the figure beside it that stands where the bought models are missing.</summary>
+        [Test]
+        public void TheVisorOfThePlainFigureIsOfTheOutfit_AsThePageSays()
+        {
+            var figure = new GameObject("Figure");
+            try
+            {
+                var spawner = figure.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                Color Visor(int outfit, string hex)
+                {
+                    var look = TacSimAvatarProfile.CreateDefault();
+                    (look.Outfit, look.AccentHex) = (outfit, hex);
+                    spawner.BuildAvatarVisual(null, look);
+                    return figure.GetComponentsInChildren<MeshRenderer>(true).Last(one => one.name == "Visor").sharedMaterial.GetColor("_BaseColor");
+                }
+                Assert.AreEqual(Visor(1, "33ddff"), Visor(1, "ffbb38"), "the saved color is not worn");
+                Assert.AreNotEqual(Visor(TacSimAvatarProfile.MaxOutfitIndex, "33ddff"), Visor(TacSimAvatarProfile.MaxOutfitIndex, "ffbb38"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(figure);
+            }
+        }
+
         [Test]
         public void AColorTurnsTheOutfit_AndSaysSo() => With((stage, page) =>
         {
@@ -392,7 +416,7 @@ namespace TacSim.Tests
             Assert.AreEqual(tag, TacSimLicenseCard.TagOf(view.Data).Words);
             var act = TacSimLicenseCard.ActOf(view);
             Assert.AreEqual((label, "2,500 cr", isOff ? null : "+license/buy go", isOff ? "Ask staff." : null), (act.Label, act.Price, act.Command, act.Reason));
-            if (!isOff) Assert.AreEqual("pays 2,500 cr for 7 days (168 game days) of the prospecting license", act.Names);
+            if (!isOff) Assert.AreEqual("pays 2,500 cr for 7 days (168 game days) of the prospecting license.", act.Names);
         }
 
         [Test]
@@ -414,8 +438,10 @@ namespace TacSim.Tests
         [Test]
         public void TheTimesOfTheLicenseComeFromTheServer_AndGoOn()
         {
-            Assert.AreEqual(("6 d 23 h", "(167 game days)"), TacSimLicenseCard.SpanOf(14_510_462L));
-            Assert.AreEqual(("1 d 4 h", "(28 game days)"), TacSimLicenseCard.SpanOf(28L * 86_400L));
+            Assert.AreEqual(("6 d 23 h", "(167 game days)"), TacSimPortActs.SpanOf(14_510_462L));
+            Assert.AreEqual(("1 d 4 h", "(28 game days)"), TacSimPortActs.SpanOf(28L * 86_400L));
+            Assert.AreEqual(("under 1 min", "(0 game hours)"), TacSimPortActs.SpanOf(600L));
+            Assert.AreEqual("1 d 4 h left (28 game days)", TacSimPortActs.Left(28L * 86_400L));
             var row = JsonNode.Parse(@"{""remaining_ic_secs"":86400}");
             Assert.AreEqual(43_200L, TacSimLicenseCard.LeftOf(row, 1_800d));
             Assert.AreEqual(0L, TacSimLicenseCard.LeftOf(row, 9_999d));
@@ -427,7 +453,7 @@ namespace TacSim.Tests
         {
             Has(page, "IN FORCE", "Runs out in", "Grace after it", "(28 game days)", "for 7 days more (168 game days)");
             Press(stage, TacSimPortActs.LicenseId);
-            Has(page, "Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license");
+            Has(page, "Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license.");
             CollectionAssert.IsEmpty(Sent);
             Press(stage, TacSimPortActs.LicenseId);
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, Sent);

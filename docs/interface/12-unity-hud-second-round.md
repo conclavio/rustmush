@@ -858,9 +858,9 @@ What it does is in [07](07-unity-client.md#the-dossier). The pictures to put bes
 |---|---|
 | 12-1 | `sheet-pilot`, `look-none`, `look-celeste`, `look-remove`, `license-grace`, `license-none`, `license-other` |
 | 12-2 | `avatar-hair`, `avatar-gear`, `avatar-colors`, `self-held`, `self-stranded`, `self-treated` |
-| 12-3 | `coop-charter`, `charter-desk`, `charter-enough`, `charter-walk`, `charter-ended`, `sheet-ship`, `trade-posture`, `trade-captives`, `ship-none`, `ship-stopped`, `ship-berth-owed` |
+| 12-3 | `coop-charter`, `charter-desk`, `charter-enough`, `charter-walk`, `charter-ended`, `charter-not-in-force`, `sheet-ship`, `trade-posture`, `trade-captives`, `ship-none`, `ship-stopped`, `ship-berth-owed` |
 | 12-4 | `sheet-space-fit`, `space-fit-port`, `space-fit-work`, `space-fit-untold` |
-| 12-5 | `sheet-ground`, `rigs-two`, `rigs-past-term`, `rigs-none`, `rigs-no-bay`, `sheet-page`, `sheet-missing` |
+| 12-5 | `sheet-ground`, `rigs-two`, `rigs-past-term`, `rigs-none`, `rigs-no-bay`, `sheet-page`, `sheet-refused`, `sheet-missing` |
 | The parts alone | `kit-dossier` |
 
 ### What differs from the boards
@@ -877,15 +877,17 @@ The owner can overrule each.
 | 12-2 | The game's line for the look on the screen | Left out, and the line says that it is about the saved look | The board calls it proposed |
 | 12-3 | Both acts of the charter and the posture on together | Never together | A ship is handed back at the desk, and the posture is set aboard |
 | 12-3 | No way to the desk | `Walk to the Registry & Co-op Desk`, ashore at its port with the ship there | It is the one thing that the player can do about the reason |
+| 12-3 | One ship with its charter | A charter that is not in force stands under the rows of the ship at the top, with its figures and the reasons of the server | The server lists no ship without a charter in force |
 | 12-3 | The rate of a berth always | Only where one debt and one berth are all there are | The debt names neither port nor ship |
 | 12-3 | `Confirm` for a release | Red, `Confirm release` | It cannot be undone, as in the works before |
-| 12-4 | `Sensors intact` | The damaged systems alone, and else `No system is damaged.` | The server sends faults and no list of what there is |
+| 12-4 | `Sensors intact` | The damaged systems alone, and else `No system is damaged.`, or `Its systems are not told to you.` | The server sends faults and no list of what there is |
+| 12-4 | One patch | Damage control works on one, and each of the others says what it follows and how long both take | Its own time stands still until its turn |
 | 12-4 | One state | `As the helm has it now.` or `As the ship bay has it.` | The cockpit knows the guns only in an encounter |
 | 12-4 | Scan and emissions | Left out | They are at the helm |
 | 12-5 | `Vehicle bay` ashore | Aboard alone, and it walks. Elsewhere a line says where the acts are | The server refuses them ashore |
 | 12-5 | Two pages on one board | Each over the whole width, in two columns | |
 | 12-5 | Chassis and vitals | Left out, and Unity no longer asks for them | This game has no vitals, and the sections stand in the ship bay and in the fight |
-| 12-5 | A sheet | Where there is none, the words of the server and `+chargen` | A character has none until the player makes one |
+| 12-5 | A sheet | Where there never was one, the words of the server, `+chargen` and `Try again`. One that came before stays, paler, under the line of the server | A character has none until the player makes one |
 
 ### What the player had and finds elsewhere
 

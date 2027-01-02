@@ -242,10 +242,11 @@ namespace TacSim.UI
 
         internal void Follow()
         {
+            // What went out can stay without an answer after the window closed.
+            _hud.Look.Tick(Time.unscaledTime);
             if (!IsOpen) return;
             Frame.LayOut(_hud.ScreenSize);
             Acts.TickInFrame();
-            _hud.Look.Tick(Time.unscaledTime);
             Here?.Follow();
             // The times that are left go on by themselves.
             if (Time.unscaledTime >= _drawAt) Draw();

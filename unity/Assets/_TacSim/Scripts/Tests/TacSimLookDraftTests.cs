@@ -102,8 +102,9 @@ namespace TacSim.Tests
             var look = Held(Astra());
             look.PickHairColor(4);
             look.Went();
-            look.Adopt(Astra(7));
-            Assert.AreEqual(Astra(7).ToWireSpec(), look.Draft.ToWireSpec());
+            Assert.IsFalse(look.Adopt(Astra(7)));
+            Assert.AreEqual(Astra(4).ToWireSpec(), look.Draft.ToWireSpec(), "the picked look stays");
+            Assert.AreEqual(TacSimLookStand.Changed, look.Stand);
             look.Adopt(Astra(4));
             Assert.AreEqual(Astra(4).ToWireSpec(), look.Draft.ToWireSpec());
             Assert.AreEqual(TacSimLookStand.Saved, look.Stand);
@@ -137,6 +138,51 @@ namespace TacSim.Tests
             look.Went();
             look.Adopt(Astra(4));
             Assert.AreEqual(TacSimLookStand.Saved, look.Stand);
+        }
+
+        /// <summary>After a lost connection the frame of the login tells of the old look, and that before the time for an answer is over.</summary>
+        [Test]
+        public void ALookThatDidNotArriveIsNotLostWithoutAWord()
+        {
+            var look = Held(Astra());
+            int missed = 0;
+            look.OnMissed += () => missed++;
+            look.PickHairColor(4);
+            look.Went();
+            Assert.IsFalse(look.Adopt(Astra()));
+            Assert.AreEqual((Astra(4).ToWireSpec(), Astra().ToWireSpec(), TacSimLookStand.Changed), (look.Draft.ToWireSpec(), look.Kept.ToWireSpec(), look.Stand));
+            Assert.AreEqual(0, missed, "the window says it");
+            look.Went();
+            look.SetOpen(false);
+            Assert.IsTrue(look.Adopt(Astra()));
+            Assert.AreEqual((Astra().ToWireSpec(), TacSimLookStand.Saved, 1), (look.Draft.ToWireSpec(), look.Stand, missed));
+            // What the login sent by itself was pressed by nobody.
+            look.WentByItself();
+            look.Adopt(Astra(7));
+            Assert.AreEqual(1, missed);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WhatIsNotSavedAfterTheWindowClosedIsNotWorn(bool isRefused)
+        {
+            var look = Held(Astra());
+            var shown = new List<string>();
+            int missed = 0;
+            look.OnPreview += one => shown.Add(one.ToWireSpec());
+            look.OnMissed += () => missed++;
+            look.PickHairColor(4);
+            look.Went();
+            look.SetOpen(false);
+            if (isRefused) look.Refused();
+            else
+            {
+                look.Tick(10f);
+                look.Tick(10f + TacSimKitDesk.SentSeconds + 1f);
+            }
+            Assert.AreEqual((Astra().ToWireSpec(), TacSimLookStand.Saved), (look.Draft.ToWireSpec(), look.Stand));
+            CollectionAssert.AreEqual(new[] { Astra(4).ToWireSpec(), Astra().ToWireSpec() }, shown);
+            Assert.AreEqual(isRefused ? 0 : 1, missed, "a refusal has the line of the server");
         }
 
         [Test]
@@ -325,6 +371,21 @@ namespace TacSim.Tests
             Tell(@"""self_avatar"":null");
             CollectionAssert.IsEmpty(_sent);
             Assert.AreEqual(TacSimLookStand.None, look.Stand);
+        }
+
+        [Test]
+        public void WithTheWindowClosed_TheLogSaysThatTheLookWasNotKept()
+        {
+            var look = Client();
+            Tell($@"""self_avatar"":""{Astra().ToWireSpec()}""");
+            look.SetOpen(true);
+            look.PickHairColor(4);
+            look.Went();
+            look.SetOpen(false);
+            Assert.AreEqual(Astra(4).ToWireSpec(), Shown);
+            Tell($@"""self_avatar"":""{Astra().ToWireSpec()}""");
+            Assert.AreEqual(Astra().ToWireSpec(), Shown);
+            StringAssert.Contains("The game did not confirm your new look, so it was not kept.", _coord.Hud.ChatLogSnapshot);
         }
 
         [Test]

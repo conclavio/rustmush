@@ -13,7 +13,7 @@ namespace TacSim.UI
 
         private readonly TacSimKitBlock _block;
         private readonly TacSimKitTag _tag;
-        private readonly TacSimKitSign _sign;
+        private readonly RectTransform _sign;
         private readonly CanvasGroup _fade;
         private readonly Func<PortSectionView> _view;
         private readonly Func<PortSectionView, double> _passed;
@@ -28,7 +28,7 @@ namespace TacSim.UI
             _block = new TacSimKitBlock(into, "LicenseCard", font, window.Acts);
             _block.Foot.SaysWhyNot = false;
             _tag = new TacSimKitTag(_block.Root, font);
-            _sign = new TacSimKitSign(_block.Root, font);
+            _sign = TacSimKitAlert.Put(_block.Root, font);
             _fade = _block.Root.gameObject.AddComponent<CanvasGroup>();
         }
 
@@ -62,14 +62,6 @@ namespace TacSim.UI
             return act;
         }
 
-        /// <summary>`6 d 23 h` and `(167 game days)`, for so many seconds of the game.</summary>
-        internal static (string Real, string Game) SpanOf(long gameSeconds)
-        {
-            string both = TacSimPortActs.Left(gameSeconds);
-            int at = both.IndexOf(" left (", StringComparison.Ordinal);
-            return (both.Substring(0, at), both.Substring(at + 6));
-        }
-
         /// <summary>The seconds of the game that are left, counted on since the answer came, or null while nobody knows.</summary>
         internal static long? LeftOf(JsonNode row, double passed) =>
             row["remaining_ic_secs"].IsNumber ? Math.Max(0L, row.Long("remaining_ic_secs") - (TacSimIcRate.IsStopped ? 0L : (long)(passed * TacSimIcRate.Now))) : (long?)null;
@@ -92,7 +84,8 @@ namespace TacSim.UI
             }
             _tag.Stand(at, top);
             string status = row == null || TacSimBayDesk.Is(row, "record_unreadable", true) ? null : row.Str("status");
-            _sign.Show(status == "grace", at - TagGap - TacSimKitSign.Size, TacSimKitBlock.Pad - 1f);
+            TacSimKitWords.Switch(_sign, status == "grace");
+            if (status == "grace") TacSimPanelColumn.Stand(_sign, at - TagGap - TacSimKitAlert.Size, TacSimKitBlock.Pad - 1f, TacSimKitAlert.Size, TacSimKitAlert.Size);
             if (view.Notice is { } notice) _block.Y += _block.Pen.Line(notice, TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room) + 6f;
             if (Runs(status)) DrawTimes(row, status, _passed(view));
             if (row != null)
@@ -101,7 +94,7 @@ namespace TacSim.UI
                 (act.Reads, act.After) = (_view, _ask);
                 _block.Foot.Button(act, height: TacSimKitButton.Wide, least: _block.Room);
                 if (row["term_ic_days"].IsNumber && status != null)
-                    _block.Foot.Why($"for {TacSimPortActs.OwnDays(row.Long("term_ic_days"))}{(Runs(status) ? " more" : string.Empty)} {SpanOf(row.Long("term_ic_days") * 86_400L).Game}", TacSimKitLine.Tone.Quiet);
+                    _block.Foot.Why($"for {TacSimPortActs.OwnDays(row.Long("term_ic_days"))}{(Runs(status) ? " more" : string.Empty)} {TacSimPortActs.SpanOf(row.Long("term_ic_days") * 86_400L).Game}", TacSimKitLine.Tone.Quiet);
                 _block.Foot.Why(_refusalOf(TacSimPortActs.LicenseId), TacSimKitLine.Tone.Refused);
             }
             float high = _block.High();
@@ -113,8 +106,8 @@ namespace TacSim.UI
         private void DrawTimes(JsonNode row, string status, double passed)
         {
             var left = LeftOf(row, passed);
-            Row(status == "grace" ? "Grace runs out in" : "Runs out in", left is { } secs ? SpanOf(secs) : (TacSimFeedWords.Unknown, null));
-            if (status == "in_force") Row("Grace after it", row["grace_ic_days"].IsNumber ? SpanOf(row.Long("grace_ic_days") * 86_400L) : (TacSimFeedWords.Unknown, null));
+            Row(status == "grace" ? "Grace runs out in" : "Runs out in", left is { } secs ? TacSimPortActs.SpanOf(secs) : (TacSimFeedWords.Unknown, null));
+            if (status == "in_force") Row("Grace after it", row["grace_ic_days"].IsNumber ? TacSimPortActs.SpanOf(row.Long("grace_ic_days") * 86_400L) : (TacSimFeedWords.Unknown, null));
             // No hint tells that a term has ended. The clock of the client can be a little ahead, so it asks again after a while.
             if (left != 0L || Time.unscaledTime < _askAt) return;
             _askAt = Time.unscaledTime + TacSimKitDesk.SentSeconds;

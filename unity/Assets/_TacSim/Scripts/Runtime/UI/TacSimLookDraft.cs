@@ -33,7 +33,7 @@ namespace TacSim.UI
         private TacSimAvatarProfile _draft = TacSimAvatarProfile.CreateDefault(), _kept = TacSimAvatarProfile.CreateDefault(), _keptBefore;
         /// <summary>What the server holds or was sent, as far as this client knows, and empty while <see cref="_kept"/> was only picked here.</summary>
         private string _wire = string.Empty, _wireBefore;
-        private bool _isOpen, _isRemoval;
+        private bool _isOpen, _isRemoval, _isPressed;
         private float? _sentAt;
 
         /// <summary>The look that is picked, which is shown on the player. Nobody else writes in it; clone it to keep it.</summary>
@@ -105,6 +105,8 @@ namespace TacSim.UI
         internal event Action<TacSimAvatarProfile> OnWent;
         /// <summary>The removal of the saved look went out.</summary>
         internal event Action OnRemoved;
+        /// <summary>The server did not take the look that the player saved, and no window is open that could show it.</summary>
+        internal event Action OnMissed;
 
         private static bool IsSame(TacSimAvatarProfile one, TacSimAvatarProfile other) => string.Equals(one.ToWireSpec(), other.ToWireSpec(), StringComparison.Ordinal);
 
@@ -236,7 +238,7 @@ namespace TacSim.UI
         internal void Went()
         {
             Keep(_draft.ToWireSpec());
-            _isRemoval = false;
+            (_isRemoval, _isPressed) = (false, true);
             _draft.SaveLocal();
             OnChanged?.Invoke();
             OnWent?.Invoke(_draft.Clone());
@@ -246,7 +248,7 @@ namespace TacSim.UI
         internal void WentByItself()
         {
             (_keptBefore, _wireBefore) = (_kept, _wire);
-            (IsSent, IsRefused, _isRemoval, _sentAt) = (true, false, false, null);
+            (IsSent, IsRefused, _isRemoval, _isPressed, _sentAt) = (true, false, false, false, null);
             OnChanged?.Invoke();
         }
 
@@ -255,19 +257,22 @@ namespace TacSim.UI
         {
             _draft = TacSimAvatarProfile.CreateDefault(_draft.Archetype);
             Keep(string.Empty);
-            _isRemoval = true;
+            (_isRemoval, _isPressed) = (true, false);
             OnChanged?.Invoke();
             OnPreview?.Invoke(_draft.Clone());
             OnRemoved?.Invoke();
         }
 
-        /// <summary>The server refused what went out last. The picked look stays, and after a removal the saved one comes back.</summary>
+        /// <summary>
+        /// The server refused what went out last. The picked look stays while the window is open, and goes with it as all that is not saved. After a removal the
+        /// saved one comes back.
+        /// </summary>
         internal void Refused() => ComesBack(isRefused: true);
 
         /// <summary>Nothing came for what went out last, so nobody knows whether it is done. It can go out again. When the server did do it, it tells of that later.</summary>
         internal void NoAnswer() => ComesBack(isRefused: false);
 
-        /// <summary>In each frame while the window is open. What went out is waited for as long as every act of the kit.</summary>
+        /// <summary>In each frame, also while the window is closed. What went out is waited for as long as every act of the kit.</summary>
         internal void Tick(float now)
         {
             if (!IsSent) _sentAt = null;
@@ -279,11 +284,15 @@ namespace TacSim.UI
         {
             if (!IsSent) return;
             (_kept, _wire) = (_keptBefore, _wireBefore);
-            (IsSent, IsRefused) = (false, isRefused);
-            if (_isRemoval) _draft = _kept.Clone();
+            (IsSent, IsRefused) = (false, isRefused && _isOpen);
+            // No window is there to show that the picked look is not saved, so it is not worn either.
+            bool goesBack = _isRemoval || !_isOpen && IsChanged, isMissed = !_isOpen && _isPressed && !isRefused;
+            if (goesBack) _draft = _kept.Clone();
             OnChanged?.Invoke();
-            if (_isRemoval) OnPreview?.Invoke(_draft.Clone());
+            if (goesBack) OnPreview?.Invoke(_draft.Clone());
             _isRemoval = false;
+            // A refusal has a line of its own.
+            if (isMissed) OnMissed?.Invoke();
         }
 
         /// <summary>The look with which a character comes into the game, before the server has said anything.</summary>
@@ -315,13 +324,16 @@ namespace TacSim.UI
         /// <param name="wire">What the server holds as far as this client knows.</param>
         private bool Take(TacSimAvatarProfile look, string wire)
         {
+            // It tells of another look than the one that the player sent: after a lost connection, or because another device saved. Ours is not saved then, and
+            // stays picked while the window is open.
+            bool isMissed = IsSent && _isPressed && wire != _wire, stays = IsInHand || isMissed && _isOpen;
             _wire = wire;
             (IsSent, IsRefused, _isRemoval) = (false, false, false);
-            bool stays = IsInHand;
             _kept = look.Clone();
             _kept.ClampForArchetype();
             if (!stays) _draft = _kept.Clone();
             OnChanged?.Invoke();
+            if (isMissed && !_isOpen) OnMissed?.Invoke();
             return !stays;
         }
 

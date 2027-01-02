@@ -291,7 +291,7 @@ namespace TacSim.Character
 
             GameObject prefab = catalog != null ? catalog.GetModularPlayerPrefab(resolved.Archetype) : null;
             Color suitColor = resolved.GetSuitColor();
-            Color visorColor = resolved.GetAccentColor() * 1.8f;
+            Color visorColor = resolved.GetTrimColor() * 1.8f;
             AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suitColor, visorColor, resolved, catalog);
         }
 
@@ -1460,7 +1460,8 @@ namespace TacSim.Character
         {
             if (root == null || profile == null) return;
             Color suit = profile.GetSuitColor();
-            Color accent = profile.GetAccentColor();
+            // As on the suits of the packs: the player's own second color shows with the last outfit alone.
+            Color accent = profile.GetTrimColor();
             Color hairCol = profile.GetHairRootColor();
             bool headgearOn = profile.HasGear(AvatarGearFlags.Headgear);
             bool visorOn = headgearOn && profile.HasGear(AvatarGearFlags.Visor);

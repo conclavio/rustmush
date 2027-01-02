@@ -32,7 +32,7 @@ namespace TacSim.UI
     internal static class TacSimSpaceFitRows
     {
         internal const string FromHelm = "As the helm has it now.", FromBay = "As the ship bay has it.", NotTold = "Nobody has told how the ship is.";
-        internal const string NoFault = "No system is damaged.", NoGuns = "The ship has no guns.", GunsNotTold = "Its guns are not told to you.";
+        internal const string NoFault = "No system is damaged.", FaultsNotTold = "Its systems are not told to you.", NoGuns = "The ship has no guns.", GunsNotTold = "Its guns are not told to you.";
         private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly TacSimKitColumn[] Columns = { new TacSimKitColumn { Grows = true }, new TacSimKitColumn { Least = 120f, IsRight = true }, new TacSimKitColumn { Least = 90f, IsRight = true }, new TacSimKitColumn { Air = 0f } };
@@ -58,11 +58,11 @@ namespace TacSim.UI
             if (space.HasDecoysRemaining) sheet.Figures.Add(("Decoys", TacSimTradeWords.Count(space.DecoysRemaining), true));
 
             sheet.Left.Add(Head("fit:systems", "Systems"));
-            if (space.DamagedSubsystems.Count == 0) sheet.Left.Add(Says("fit:no-fault", NoFault));
+            if (space.DamagedSubsystems.Count == 0) sheet.Left.Add(Says("fit:no-fault", space.HasFaults ? NoFault : FaultsNotTold));
             sheet.Left.AddRange(space.DamagedSubsystems.Select(slug => new TacSimKitTableRow
             {
                 Key = $"fit:system:{slug}",
-                Cells = new[] { new TacSimKitCell { Words = SystemOf(slug), Second = PatchOf(space.SubsystemPatchRemainingMs(slug)) }, null, new TacSimKitCell { Words = "damaged", Ink = TacSimKitInk.Loss } },
+                Cells = new[] { new TacSimKitCell { Words = SystemOf(slug), Second = PatchOf(space, slug) }, null, new TacSimKitCell { Words = "damaged", Ink = TacSimKitInk.Loss } },
             }));
 
             sheet.Right.Add(Head("fit:guns", "Guns"));
@@ -79,7 +79,18 @@ namespace TacSim.UI
             _ => TacSimPartLabels.Name(slug),
         };
 
-        private static string PatchOf(int ms) => ms < 0 ? null : ms == 0 ? "a patch holds" : $"a patch is being made, {Seconds(ms)}";
+        /// <summary>Damage control makes one patch after the other, and the time of the others stands still until their turn. So they have the whole wait.</summary>
+        private static string PatchOf(SpaceFlightController space, string slug)
+        {
+            int ms = space.SubsystemPatchRemainingMs(slug);
+            if (ms <= 0) return ms < 0 ? null : "a patch holds";
+            var turn = space.PatchesInTurn.ToList();
+            int at = turn.IndexOf(slug);
+            if (at <= 0) return $"a patch is being made, {Seconds(ms)}";
+            string before = SystemOf(turn[at - 1]);
+            return $"a patch follows the one on the {char.ToLowerInvariant(before[0])}{before.Substring(1)}, {Seconds(turn.Take(at + 1).Sum(space.SubsystemPatchRemainingMs))} in all";
+        }
+
         private static string Seconds(int ms) => $"{(ms + 999) / 1000} s";
 
         private static TacSimKitTableRow GunOf(SpaceMountTelemetry gun)

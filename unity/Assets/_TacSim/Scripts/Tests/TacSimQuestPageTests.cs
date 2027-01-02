@@ -725,7 +725,7 @@ namespace TacSim.Tests
             StringAssert.Contains("Your balance 25,000 cr", page.Words);
             int Bought() => stage.Server.Commands.Count(command => command == "+license/buy go");
             Assert.IsTrue(page.Press("Buy license"));
-            StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license", page.Words);
+            StringAssert.Contains("Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license.", page.Words);
             stage.Pass(10);
             Assert.AreEqual(0, Bought());
             stage.Server.Silent = true;

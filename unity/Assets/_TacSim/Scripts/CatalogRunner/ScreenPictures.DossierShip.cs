@@ -12,6 +12,8 @@ namespace TacSim.Tests
         private const string OwnHull = "#200", CoopDesk = "room.c05_registry";
         // Sentences of the server for frames that are made: of `posture/order.rs`, and `RELEASE_WHERE`, `BUYOUT_WHERE` and `BUYOUT_FUNDS` in `port/recall.rs` and `port/buyout.rs`.
         private const string ReleaseWhere = "A charter is handed back at the Registry & Co-op Desk in Ceres Freeport.", BuyoutWhere = "The buyout is signed at the Registry & Co-op Desk in Ceres Freeport.", BuyoutFunds = "The buyout is 90000.00cr; you have 23493.00cr available.";
+        // `CHARTER_NOT_IN_FORCE` of `port/coop.rs`.
+        private const string CharterNotInForce = "Your charter of the Salt Moth (FPC-D-0403) is not in force.";
         private const string FromAboard = "A posture is an order to a ship in the world. Set the Salt Moth's from aboard her.";
 
         // A method, since the order of static fields over two files is not defined.
@@ -32,6 +34,14 @@ namespace TacSim.Tests
                 LeftTheShip(stage);
                 Ship(stage, "Long Haul", "#500", "FPC-D-0777");
                 Puts(stage.Server.Frames["port.finance"]["coop"], @"{""status"":""revoked"",""in_force"":false,""release_forfeits"":null,""can_buy_out"":false,""can_release"":false}");
+            }),
+            // A buyout that was paid back, while the charter is made anew: no list has the ship then.
+            OnPage("charter-not-in-force", TacSimDossierPage.Ship, "NOT IN FORCE", stage =>
+            {
+                LeftTheShip(stage);
+                Ship(stage, "Long Haul", "#500", "FPC-D-0777");
+                string why = JsonNode.FromString(CharterNotInForce).ToJson();
+                Puts(stage.Server.Frames["port.finance"]["coop"], $@"{{""in_force"":false,""buyout_gap_minor"":null,""release_forfeits"":null,""can_buy_out"":false,""buy_out_blocked_text"":{why},""can_release"":false,""release_blocked_text"":{why}}}");
             }),
             OnPage("sheet-ship", TacSimDossierPage.Ship, "YOUR SHIPS, BY NAME", SeveralShips, then: Named(TacSimShipPage.ChooserName)),
             OnPage("trade-posture", TacSimDossierPage.Ship, "a mind flies the ship on Guard.", stage =>
@@ -192,14 +202,14 @@ namespace TacSim.Tests
             stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
         }
 
-        /// <summary>The recorded encounter with a customs picket, which is locked. A patch on one of the two faults is made.</summary>
+        /// <summary>The recorded encounter with a customs picket, which is locked. Damage control works on one of the two faults, and the other one waits for its turn.</summary>
         private static void InAnEncounter(ScreenStage stage)
         {
             Coasting(stage);
             OneShip(stage);
             HullsOf(stage)["berth_state"] = JsonNode.FromString("under_way");
             var cockpit = ScreenStage.Fixture("space/space_cockpit.json");
-            cockpit["patches"] = JsonNode.Parse(@"[{""subsystem"":""drive"",""remaining_ms"":40000}]");
+            cockpit["patches"] = JsonNode.Parse(@"[{""subsystem"":""drive"",""remaining_ms"":18000},{""subsystem"":""radiator"",""remaining_ms"":30000}]");
             stage.Server.Frames["space.cockpit"] = cockpit;
         }
     }

@@ -1073,6 +1073,7 @@ namespace TacSim.Core
                 _ownAvatarSent = _ws != null && _ws.IsConnected;
                 if (_ownAvatarSent) _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
             };
+            Hud.Look.OnMissed += () => Hud.AppendLogLine(TacSimLogLine.Note("Avatar", "The game did not confirm your new look, so it was not kept. You can pick it again in the dossier [C]."));
             Hud.Look.OnRemoved += () =>
             {
                 TacSimAvatarProfile.ClearLocal(ActiveAvatarCharacterKey);

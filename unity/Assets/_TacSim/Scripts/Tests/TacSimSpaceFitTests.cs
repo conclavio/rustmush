@@ -47,7 +47,7 @@ namespace TacSim.Tests
         [Test]
         public void InAnEncounterTheHelmTells_AndNothingOfTheOneThatIsLocked() => With("sheet-space-fit", rig =>
         {
-            foreach (string line in new[] { TacSimSpaceFitRows.FromHelm, "91%", "Combat", "by hand", "Radiator", "Drive", "a patch is being made, 40 s", "Upper laser", "Lower point-defense guns", "2,000" }) StringAssert.Contains(line, rig.Words);
+            foreach (string line in new[] { TacSimSpaceFitRows.FromHelm, "91%", "Combat", "by hand", "Radiator", "Drive", "a patch is being made, 18 s", "a patch follows the one on the drive, 48 s in all", "Upper laser", "Lower point-defense guns", "2,000" }) StringAssert.Contains(line, rig.Words);
             string page = Regex.Replace(rig.Words, @"\s+", " ");
             Assert.IsFalse(Regex.IsMatch(page, @"picket|interdictor|lock|\bkm\b|17,?273|\b20\b|damage\b|pulse|offen|range|intact|whole", RegexOptions.IgnoreCase), page);
             StringAssert.DoesNotContain(TacSimSpaceFitRows.FromBay, rig.Words);
@@ -57,9 +57,11 @@ namespace TacSim.Tests
         [Test]
         public void EachFigureStandsOnlyWhenTheHelmHasIt()
         {
-            Assert.AreEqual("Systems\nNo system is damaged.\nGuns\nIts guns are not told to you.", Live(@"{""mode"":""bubble""}"));
+            Assert.AreEqual("Systems\nIts systems are not told to you.\nGuns\nIts guns are not told to you.", Live(@"{""mode"":""bubble""}"));
+            StringAssert.Contains(TacSimSpaceFitRows.FaultsNotTold, Live(@"{""mode"":""bubble"",""damaged_subsystems"":null,""crits"":[]}"));
+            StringAssert.Contains(TacSimSpaceFitRows.NoFault, Live(@"{""mode"":""bubble"",""crits"":[]}"));
             Assert.AreEqual("Hull: 40%\nEmissions: Standard\nPoint defense: auto\nDecoys: 0\nSystems\nNo system is damaged.\nGuns\nThe ship has no guns.",
-                Live(@"{""mode"":""bubble"",""hull_pct"":40,""emcon"":""STD"",""pdc_mode"":""AUTO"",""decoys_remaining"":0,""fire"":{""mounts"":[]}}"));
+                Live(@"{""mode"":""bubble"",""hull_pct"":40,""emcon"":""STD"",""pdc_mode"":""AUTO"",""decoys_remaining"":0,""damaged_subsystems"":[],""fire"":{""mounts"":[]}}"));
         }
 
         [Test]
@@ -69,6 +71,13 @@ namespace TacSim.Tests
                 {""id"":""laser_dorsal"",""family"":""laser"",""state"":""past_reach"",""damage"":20},{""id"":""laser_ventral"",""family"":""laser"",""state"":""too_hot""},
                 {""id"":""pdc_dorsal"",""family"":""point_defence"",""state"":""empty"",""rounds"":0},{""id"":""torp_bow"",""family"":""tubes"",""state"":""cycling"",""ready_in_ms"":2400,""rounds"":4,""rounds_max"":6},
                 {""id"":""rail_spinal"",""family"":""spinal"",""state"":""down"",""rounds"":12,""flight_ms"":900},{""id"":""pdc_port"",""family"":""point_defence"",""state"":""ready"",""rounds"":5}]}}"));
+
+        /// <summary>`SpaceShipState::step_patches` takes time off the first one alone, in the order of `patches` and not of the faults.</summary>
+        [Test]
+        public void DamageControlMakesOnePatchAfterTheOther_AndTheOthersHaveTheWholeWait() => Assert.AreEqual(
+            "Systems\nRadiator a patch follows the one on the point defense, 75 s in all | damaged\nDrive a patch holds | damaged\nPoint defense a patch follows the one on the sensors, 45 s in all | damaged\nSensors a patch is being made, 15 s | damaged",
+            Live(@"{""mode"":""bubble"",""damaged_subsystems"":[""radiator"",""drive"",""pdc"",""sensor""],""patches"":[{""subsystem"":""drive"",""remaining_ms"":0},{""subsystem"":""sensor"",""remaining_ms"":14600},
+                {""subsystem"":""pdc"",""remaining_ms"":30000},{""subsystem"":""radiator"",""remaining_ms"":30000}]}").Split(new[] { "\nGuns" }, StringSplitOptions.None)[0]);
 
         /// <summary>The server sends the cockpit by itself, and the window draws once a second.</summary>
         [Test]

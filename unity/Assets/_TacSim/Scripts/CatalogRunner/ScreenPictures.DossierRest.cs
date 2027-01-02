@@ -11,6 +11,8 @@ namespace TacSim.Tests
     {
         // As `NO_BAY` in `port/tv.rs` and the handler of the question for a sheet write them.
         internal const string RestNoBay = "The Salt Moth has no vehicle bay; +coop/refit prospector at the Registry & Co-op Desk in Ceres Freeport fits one.", RestNoSheet = "That character has no sheet.";
+        /// <summary>`bridge_common.rs` of the gateway.</summary>
+        internal const string AskedTooFast = "You're doing that too fast.";
 
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] DossierRestPictures() => new[]
@@ -37,10 +39,11 @@ namespace TacSim.Tests
                 (rigs["bay"], rigs["bay_blocked_text"]) = (JsonNode.Null, JsonNode.FromString(RestNoBay));
             })),
             RestPage("sheet-page", TacSimDossierPage.Sheet, "A hauler who counts every gram", stage => RigsOfOneShip(stage, OneRigOut)),
+            TooOften(RestPage("sheet-refused", TacSimDossierPage.Sheet, $"This may be out of date. {AskedTooFast}", stage => RigsOfOneShip(stage, OneRigOut))),
             RestPage("sheet-missing", TacSimDossierPage.Sheet, TacSimSheetPage.HowToGetOne, stage =>
             {
                 RigsOfOneShip(stage, OneRigOut);
-                AnswersTheSheetWith(stage, $@"{{""t"":""sys"",""d"":[{{""text"":""{RestNoSheet}"",""tag"":""error""}}]}}");
+                AnswersTheSheetWith(stage, Refuses(RestNoSheet));
             }),
         };
 
@@ -51,6 +54,19 @@ namespace TacSim.Tests
             // In a fight the window opens on the rigs by itself.
             Go = new[] { first, Named("Nav_Sheet"), first == null ? Named(TacSimWindowFrame.TabName + page) : null }.Where(go => go != null).ToArray(),
         };
+
+        /// <summary>The player presses `Refresh`, and the gateway answers that question as it does over the limit.</summary>
+        private static ScreenPicture TooOften(ScreenPicture picture)
+        {
+            picture.Go = picture.Go.Append(stage =>
+            {
+                AnswersTheSheetWith(stage, Refuses(AskedTooFast));
+                stage.PressNamed(TacSimWindowFrame.RightName + TacSimDossier.RefreshName);
+            }).ToArray();
+            return picture;
+        }
+
+        internal static string Refuses(string words) => $@"{{""t"":""sys"",""d"":[{{""text"":""{words}"",""tag"":""error""}}]}}";
 
         /// <summary>The server answers the question for the sheet with this event, or with nothing.</summary>
         internal static void AnswersTheSheetWith(ScreenStage stage, string reply)

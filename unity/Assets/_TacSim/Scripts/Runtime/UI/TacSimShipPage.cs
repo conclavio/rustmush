@@ -172,11 +172,13 @@ namespace TacSim.UI
             if (its != null) Wire(its, charter);
 
             float foot = height;
-            bool givesUp = isHere && its.IsOpen, isElsewhere = its != null && !isKnown && hulls.Data != null;
+            // The list has no ship without a charter in force. While the charter still runs, its figures and the reasons of the server stand here all the same.
+            bool isElsewhere = its != null && !isKnown && hulls.Data != null, isWhole = its != null && its.IsOpen && (isHere || isElsewhere);
+            string of = isElsewhere && charter.Data.Str("hull_name", null) is { Length: > 0 } name ? name : null;
             _foot.Begin();
-            if (givesUp) foot = DrawFoot(its, walksToGiveUp ? walk : null, wide, height);
+            if (isWhole) foot = DrawFoot(its, of == null ? GiveUp : $"Give the {of} up", walksToGiveUp ? walk : null, wide, height);
             else _foot.High(0f);
-            if (isElsewhere) foot = DrawElsewhere(its, charter, wide, height);
+            if (isElsewhere && !isWhole) foot = DrawElsewhere(its, charter, of, wide, height);
             else _elsewhere.Hide();
 
             // What is between the name and the foot scrolls.
@@ -184,11 +186,17 @@ namespace TacSim.UI
             float at = 0f, room = Mathf.Max(0f, foot - y);
             bool isOnItsWay = charter.Data == null && charter.State != PortSectionState.NotHere && row != null;
             if (isHere || isOnItsWay) at = _charter.Draw(isHere ? its : null, charter, null, walksToBuy ? walk : null, _hud.Dossier.Refusals.Of(TacSimShipRows.BuyId), 0f, 0f, wide) + UnderCard;
-            else _charter.Hide();
+            else if (!isWhole) _charter.Hide();
             if (row != null)
             {
                 at = DrawRow(TacSimShipRows.PlanOf(row, hulls.Frame?.Long("now_utc", 0) ?? 0), () => _hud.OpenSailing(TacSimSailingPage.Plan), at, wide);
                 at = DrawRow(TacSimShipRows.BerthOf(row, hulls.Data, State.Owed.Data), () => _hud.OpenMoney(TacSimMoneySection.Debts), at, wide);
+            }
+            if (isWhole && !isHere)
+            {
+                // It is not about the ship at the top, so it stands under the rows of that one.
+                if (row != null) at += UnderCard;
+                at += _charter.Draw(its, charter, of, null, _hud.Dossier.Refusals.Of(TacSimShipRows.BuyId), 0f, at, wide) + UnderCard;
             }
             _rows.End();
             TacSimPanelColumn.Stand(_view, 0f, y, wide + BarRoom, room);
@@ -262,7 +270,7 @@ namespace TacSim.UI
 
         /// <summary>The way to hand the ship back, at the lower edge and far from all else. It keeps the room for its sentence, so its button does not move at the first press.</summary>
         /// <returns>Where it begins.</returns>
-        private float DrawFoot(TacSimCharterSheet its, TacSimAct walk, float wide, float height)
+        private float DrawFoot(TacSimCharterSheet its, string label, TacSimAct walk, float wide, float height)
         {
             _foot.Button(its.Release, height: TacSimKitButton.InCard);
             _foot.Button(walk, height: TacSimKitButton.InCard);
@@ -279,17 +287,16 @@ namespace TacSim.UI
             }
             float top = height - high - FootLabel - OverFoot;
             _pen.Hairline(0f, top, wide);
-            _pen.Label(GiveUp, 0f, top + OverFoot);
+            _pen.Label(label, 0f, top + OverFoot);
             _foot.Lay(0f, height - high);
             if (fits) _pen.Text(its.Leaves, beside, -last.Root.anchoredPosition.y + (TacSimKitButton.InCard - TacSimPagePen.Body) / 2f, wide - beside, ink: TacSimPalette.TextSecondary);
             return top - room - OverFoot;
         }
 
-        /// <summary>A charter whose ship is in no list of the player, such as one that ended.</summary>
-        private float DrawElsewhere(TacSimCharterSheet its, PortSectionView charter, float wide, float height)
+        /// <summary>A charter that is over or cannot be read, and whose ship is in no list of the player.</summary>
+        /// <param name="of">The name of its ship, or null when the server did not say it. What became of that ship nobody knows then.</param>
+        private float DrawElsewhere(TacSimCharterSheet its, PortSectionView charter, string of, float wide, float height)
         {
-            string of = charter.Data.Str("hull_name", null) is { Length: > 0 } name ? name : "ship that is gone";
-            its.IsOpen = false;
             float high = _elsewhere.Draw(its, charter, of, null, null, 0f, 0f, wide);
             _elsewhere.Draw(its, charter, of, null, null, 0f, height - high, wide);
             return height - high - OverFoot;

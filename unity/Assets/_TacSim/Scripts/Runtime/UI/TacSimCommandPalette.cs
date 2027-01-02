@@ -1400,7 +1400,7 @@ namespace TacSim.UI
             }
 
             // 1. UI Windows & Quick Controls
-            _allEntries.Add(new PaletteEntry("UI", "Open Pilot & Vessel Dossier [C]", "Avatar swap, cargo, space fit & ground rigs", () => OnUiActionRequested?.Invoke("ui:sheet")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Dossier [C]", "Look, license and condition, ship and charter, space fit, rigs, sheet", () => OnUiActionRequested?.Invoke("ui:sheet"), "avatar pilot character posture captives crew berth"));
             _allEntries.Add(new PaletteEntry("UI", "Open Solar Chart [M]", "The sky, the ports and sites by flight time, and the belts", () => OnUiActionRequested?.Invoke("ui:solar_map"), "orrery map system navigation"));
             _allEntries.Add(new PaletteEntry("UI", "Open Planetary Ground Survey Chart [G]", "Live body.ground mineral wash & landing sites", () => OnUiActionRequested?.Invoke("ui:ground_chart")));
             _allEntries.Add(new PaletteEntry("UI", "Open Nav Directory & Room Roster [N]", "3D wayfinder directory, cast & active ops", () => OnUiActionRequested?.Invoke("ui:ops_dir")));

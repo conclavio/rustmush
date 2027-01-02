@@ -233,6 +233,8 @@ namespace TacSim.Space
         internal bool HasHeat { get; private set; }
         internal bool HasHullPct { get; private set; }
         internal bool HasPdcMode { get; private set; }
+        /// <summary>A list of the faults came, also an empty one. Without it nobody knows whether the ship has any.</summary>
+        internal bool HasFaults { get; private set; }
         public int HullIntegrityPct { get; private set; } = 100;
         public int HeatPermille { get; private set; }
         public bool HasDeltaV { get; private set; }
@@ -249,6 +251,9 @@ namespace TacSim.Space
         /// <summary>B-220: every fault the ship carries, in a combat bubble or out.</summary>
         public IReadOnlyList<string> DamagedSubsystems => _damagedSubsystems;
         private readonly Dictionary<string, int> _subsystemPatchMs = new Dictionary<string, int>();
+        private readonly List<string> _patchesInTurn = new List<string>();
+        /// <summary>The faults whose patch is not done, in the order in which damage control makes them. It works on the first alone.</summary>
+        internal IReadOnlyList<string> PatchesInTurn => _patchesInTurn;
         /// <summary>The time left on damage control's patch: 0 when it holds, -1 when there is none.</summary>
         public int SubsystemPatchRemainingMs(string slug) =>
             slug != null && _subsystemPatchMs.TryGetValue(slug, out int ms) ? ms : -1;
@@ -4023,6 +4028,7 @@ namespace TacSim.Space
             HasEmcon = cockpit != null && !string.IsNullOrWhiteSpace(cockpit.Str("emcon", string.Empty));
             (HasHeat, HasHullPct) = (cockpit != null && cockpit["heat_permille"].IsNumber, cockpit != null && cockpit["hull_pct"].IsNumber);
             HasPdcMode = !string.IsNullOrWhiteSpace(cockpit?.Str("pdc_mode", string.Empty));
+            HasFaults = cockpit != null && FaultsOf(cockpit).IsArray;
             var bridge = cockpit?["bridge"];
             bool seated = bridge != null && bridge.IsObject;
             FlightMode = cockpit?.Str("mode", string.Empty) ?? string.Empty;
@@ -4058,6 +4064,7 @@ namespace TacSim.Space
         {
             _damagedSubsystems.Clear();
             _subsystemPatchMs.Clear();
+            _patchesInTurn.Clear();
             HasPicketState = false;
             PicketHailed = false;
             PicketPending = string.Empty;
@@ -4073,14 +4080,20 @@ namespace TacSim.Space
             }
         }
 
+        /// <summary>A server without the first field says only what a repair takes.</summary>
+        private static JsonNode FaultsOf(JsonNode cockpit) => cockpit.ContainsKey("damaged_subsystems") ? cockpit["damaged_subsystems"] : cockpit["crits"];
+
         private void ApplyBubbleAndPicketState(JsonNode cockpit)
         {
             ClearBubbleAndPicketState();
-            // A server without the field says only what a repair takes.
-            ReadSubsystemSlugs(cockpit.ContainsKey("damaged_subsystems") ? cockpit["damaged_subsystems"] : cockpit["crits"], _damagedSubsystems);
+            ReadSubsystemSlugs(FaultsOf(cockpit), _damagedSubsystems);
             var patches = cockpit["patches"];
             for (int i = 0; patches.IsArray && i < patches.Count; i++)
-                _subsystemPatchMs[patches[i].Str("subsystem", string.Empty).Trim().ToLowerInvariant()] = Math.Max(0, patches[i].Int("remaining_ms", 0));
+            {
+                string slug = patches[i].Str("subsystem", string.Empty).Trim().ToLowerInvariant();
+                _subsystemPatchMs[slug] = Math.Max(0, patches[i].Int("remaining_ms", 0));
+                if (_subsystemPatchMs[slug] > 0) _patchesInTurn.Add(slug);
+            }
             HasPicketState = cockpit["picket"].IsObject;
             if (!HasPicketState) return;
             PicketHailed = cockpit["picket"].Bool("hailed", false);

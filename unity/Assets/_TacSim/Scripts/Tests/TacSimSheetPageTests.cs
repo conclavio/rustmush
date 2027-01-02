@@ -92,7 +92,38 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(sent);
             Assert.AreEqual("+chargen", stage.Hud.ChatInputForTests.text);
             Assert.IsTrue(stage.Hud.Dossier.IsOpen);
-            Assert.IsNull(stage.Hud.Dossier.ButtonOf(TacSimSheetPage.AgainId));
+            // The line can be another one the next time.
+            ScreenPictures.AnswersTheSheetWith(stage, ScreenPictures.Refuses(ScreenPictures.AskedTooFast));
+            ScreenStage.AMoment();
+            stage.Hud.Dossier.ButtonOf(TacSimSheetPage.AgainId).Button.onClick.Invoke();
+            TacSimRigsPageTests.Settle(stage);
+            StringAssert.Contains(ScreenPictures.AskedTooFast, Words(stage));
+        });
+
+        [Test]
+        public void ARefusedRefreshKeepsTheSheetThatCame_Paler_AndTellsNobodyHowToGetOne() => With("sheet-page", stage =>
+        {
+            CanvasGroup Paper() => stage.Hud.Dossier.Into.GetComponentsInChildren<CanvasGroup>(true).Single(one => one.name == "SheetPaper");
+            var answers = stage.Server.Other;
+            ScreenPictures.AnswersTheSheetWith(stage, ScreenPictures.Refuses(ScreenPictures.AskedTooFast));
+            stage.Hud.Dossier.Ask();
+            TacSimRigsPageTests.Settle(stage);
+            string words = Words(stage);
+            StringAssert.Contains($"This may be out of date. {ScreenPictures.AskedTooFast}", words);
+            foreach (string line in new[] { "Ann Marchetti", "APPROVED", "Gunnery" }) StringAssert.Contains(line, words);
+            StringAssert.DoesNotContain("+chargen", words);
+            Assert.AreEqual(TacSimKitRows.OldAlpha, Paper().alpha);
+            stage.Server.Other = answers;
+            stage.Hud.Dossier.Ask();
+            TacSimRigsPageTests.Settle(stage);
+            StringAssert.DoesNotContain(ScreenPictures.AskedTooFast, Words(stage));
+            Assert.AreEqual(1f, Paper().alpha);
+            // The sheet of one character says nothing of the next one.
+            stage.Hud.Dossier.State.Reset();
+            stage.Hud.Dossier.State.RefuseSheet(ScreenPictures.RestNoSheet);
+            stage.Hud.Dossier.Draw();
+            StringAssert.Contains(TacSimSheetPage.HowToGetOne, Words(stage));
+            StringAssert.DoesNotContain("Gunnery", Words(stage));
         });
 
         [Test]
@@ -108,16 +139,15 @@ namespace TacSim.Tests
         }, stage => ScreenPictures.AnswersTheSheetWith(stage, null));
 
         [Test]
-        public void TheWordsOfAnotherStateGoWithIt() => With("sheet-page", stage =>
+        public void TheWordsOfAnotherStateGoWithIt() => With("sheet-missing", stage =>
         {
-            stage.Hud.Dossier.State.RefuseSheet(ScreenPictures.RestNoSheet);
-            stage.Hud.Dossier.Draw();
             StringAssert.DoesNotContain("APPROVED", Words(stage));
             StringAssert.DoesNotContain("Gunnery", Words(stage));
             stage.Hud.Dossier.State.TellSheet(SheetOn(stage));
             stage.Hud.Dossier.Draw();
             StringAssert.Contains("Gunnery", Words(stage));
-            StringAssert.DoesNotContain(TacSimSheetPage.WriteIt, Words(stage));
+            foreach (string gone in new[] { TacSimSheetPage.WriteIt, ScreenPictures.RestNoSheet }) StringAssert.DoesNotContain(gone, Words(stage));
+            Assert.IsNull(stage.Hud.Dossier.ButtonOf(TacSimSheetPage.AgainId));
         });
 
         [Test]

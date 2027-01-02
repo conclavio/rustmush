@@ -35,7 +35,7 @@ namespace TacSim.Tests
                 stage.Server.Frames["port.fleet"]["crew_status"]["treatment"] = JsonNode.Parse($@"{{""port"":""ceres_port"",""venue"":""ceres"",""port_name"":""Ceres Freeport"",""started_ic"":0,""due_ic"":{NowIc(stage) + 86_400},""medical"":false,""waiting_for_bed"":true}}");
             }),
             Pilot("license-grace", "Grace runs out in", stage => Licensed(stage, "grace", 18L * 86_400L)),
-            Pilot("license-none", "Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license", stage => Licensed(stage, "unlicensed", null), Act(TacSimPortActs.LicenseId)),
+            Pilot("license-none", "Press again to send: pays 2,500 cr for 7 days (168 game days) of the prospecting license.", stage => Licensed(stage, "unlicensed", null), Act(TacSimPortActs.LicenseId)),
             Pilot("license-other", "of another character of yours".ToUpperInvariant(), stage => Licensed(stage, "other_character", null, "The Freeport Registry already licenses another character of your account: one license an account.")),
         };
 

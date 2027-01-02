@@ -459,7 +459,6 @@ namespace TacSim.Core
         public Color GetSuitColor() => ParseHexColor(SuitHex, new Color(0.21f, 0.35f, 0.51f));
         public Color GetTrimColor() => ParseHexColor(TrimHex, Color.white);
         public Color GetSkinColor() => ParseHexColor(SkinHex, Color.white);
-        public Color GetAccentColor() => ParseHexColor(AccentHex, new Color(0.20f, 0.87f, 1.0f));
 
         public string ToWireSpec()
         {

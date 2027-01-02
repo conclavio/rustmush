@@ -154,6 +154,42 @@ namespace TacSim.Tests
             });
         }
 
+        /// <summary>`build_coop_section` of `port_finance_feed/coop.rs` sends nothing but this for books that do not read.</summary>
+        [Test]
+        public void BooksThatCannotBeReadAreNoShipThatIsGone() => With("charter-ended", rig =>
+        {
+            StringAssert.Contains("CHARTER OF THE CO-OP", rig.Words);
+            StringAssert.Contains("CANNOT BE READ", rig.Words);
+            StringAssert.Contains("Long Haul", rig.Words);
+            StringAssert.DoesNotContain("gone", rig.Words.ToLowerInvariant());
+        }, stage => stage.Server.Frames["port.finance"]["coop"] = JsonNode.Parse(@"{""record_unreadable"":true}"));
+
+        /// <summary>The list of the ships has none without a charter in force, such as the one of a buyout that was paid back. The figures stay all the same.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnActiveCharterThatIsNotInForceKeepsItsFiguresAndTheReasonsOfTheServer(bool hasAnother) => With(hasAnother ? "charter-ended" : "ship-none", rig =>
+        {
+            foreach (string line in new[] { "CHARTER OF THE SALT MOTH", "NOT IN FORCE", "90,000 cr", "Sales so far", "The Co-op's share so far", "No buyout now.", "GIVE THE SALT MOTH UP", "No handing back now." }) StringAssert.Contains(line, rig.Words);
+            Assert.AreEqual(("Buy the ship 90,000 cr", false), rig.Reads(TacSimShipRows.BuyId));
+            Assert.AreEqual(("Hand the ship back", false), rig.Reads(TacSimShipRows.ReleaseId));
+            Assert.AreEqual(1, Regex.Matches(rig.Words, "CHARTER OF").Count);
+            if (!hasAnother) return;
+            float Top() => rig.Page.View.GetComponentsInChildren<RectTransform>().Single(one => one.name == TacSimCharterCard.Name).offsetMax.y;
+            Assert.Less(Top(), -60f, "under what is of the ship at the top");
+            // The same ship in the list again has its card at the top.
+            Set(rig.Row, @"{""hull_id"":""#200"",""hull_name"":""Salt Moth""}");
+            rig.Changes("port.fleet/hulls");
+            StringAssert.Contains("CHARTER OF THE CO-OP", rig.Words);
+            StringAssert.DoesNotContain("CHARTER OF THE SALT MOTH", rig.Words);
+            Assert.AreEqual(0f, Top());
+        }, stage =>
+        {
+            var coop = RecordedPortServer.Sample("port_finance.json")["coop"].Clone();
+            Set(coop, @"{""hull_id"":""#200"",""hull_name"":""Salt Moth"",""status"":""active"",""in_force"":false,""buyout_gap_minor"":null,""release_forfeits"":null,""can_buy_out"":false,""buy_out_blocked_text"":""No buyout now."",
+                ""can_release"":false,""release_blocked_text"":""No handing back now.""}");
+            stage.Server.Frames["port.finance"]["coop"] = coop;
+        });
+
         [Test]
         public void AnOldAnswerSpendsNothing() => With("charter-enough", rig =>
         {

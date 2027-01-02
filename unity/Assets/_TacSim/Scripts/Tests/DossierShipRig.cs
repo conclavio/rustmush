@@ -12,7 +12,7 @@ namespace TacSim.Tests
     /// <summary>A picture of the pages `Ship` and `Space fit` as a whole client that can be played on, beside the recorded server.</summary>
     internal sealed class DossierShipRig : IDisposable
     {
-        internal static readonly string[] Ships = { "coop-charter", "charter-desk", "charter-enough", "charter-walk", "charter-ended", "sheet-ship", "trade-posture", "trade-captives", "ship-none", "ship-stopped", "ship-berth-owed" };
+        internal static readonly string[] Ships = { "coop-charter", "charter-desk", "charter-enough", "charter-walk", "charter-ended", "charter-not-in-force", "sheet-ship", "trade-posture", "trade-captives", "ship-none", "ship-stopped", "ship-berth-owed" };
         internal static readonly string[] Fits = { "sheet-space-fit", "space-fit-port", "space-fit-work", "space-fit-untold" };
 
         /// <summary>Those whose last way is a press on the page.</summary>

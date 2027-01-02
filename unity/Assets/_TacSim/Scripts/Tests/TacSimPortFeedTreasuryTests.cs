@@ -46,7 +46,7 @@ namespace TacSim.Tests
             _sent.Clear();
             const string extend = "Extend the prospecting license, ";
             Assert.IsTrue(PressInPanel(extend));
-            string term = $"for {license.Long("term_ic_days") / 24} days ({license.Long("term_ic_days")} game days) of the prospecting license";
+            string term = $"for {license.Long("term_ic_days") / 24} days ({license.Long("term_ic_days")} game days) of the prospecting license.";
             StringAssert.Contains($"Press again to send: pays {TacSimKitWords.Credits(license.Long("fee_minor"))} {term}", hud.DetailModalBodySnapshot);
             Set(license, @"{""fee_minor"":700,""fee_text"":""7.00cr""}");
             Hint("license", "port.operations");
