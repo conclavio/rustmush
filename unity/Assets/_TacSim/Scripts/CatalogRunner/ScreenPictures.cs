@@ -189,8 +189,6 @@ namespace TacSim.Tests
             Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one.StartsWith(TacSimSailingDesk.ViewsName) || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
         };
 
-        private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "TradeTab_Jobs");
-
         private static Action<ScreenStage> Take(string feed, string file, params string[] sections) => stage => stage.Take(feed, file, sections);
 
         /// <summary>A chartered hold is full of ore, and the quest wants metals.</summary>
@@ -220,15 +218,6 @@ namespace TacSim.Tests
             }),
             Trade("trade-exchange-full-hold", "Exchange", "Show what is aboard", null, FullHold),
             Trade("trade-help", "Exchange", "The trade run in one paragraph", null, null, TacSimTerminal.HelpName),
-            Trade("trade-jobs", "Jobs", "Haul 19", null, null, "TradeTab_Jobs"),
-            Jobs("trade-jobs-work", "Haul 18"),
-            Jobs("trade-jobs-crew", "Rook Adeyemi", Take("port.jobs", "port_jobs_crew.json", "crew_for_hire", "crew")),
-            Jobs("trade-jobs-passengers", "Leila Mensah"),
-            Jobs("trade-jobs-salvage", "[SALVAGE CLAIMS", stage =>
-            {
-                stage.Take("port.operations", "port_operations_salvage.json", "salvage");
-                stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
-            }),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
             new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
         };
@@ -319,7 +308,7 @@ namespace TacSim.Tests
             Studio("studio-workspace", ContentStudioTab.Workspace, "Workspace", "Source Tree Workspace & Audit"),
         };
 
-        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(MoneyPictures()).Concat(PricesPictures()).Concat(Desks).Concat(StudioWindow)
+        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(JobsPictures()).Concat(JobsPeoplePictures()).Concat(WorksPictures()).Concat(WorksOrdersPictures()).Concat(BayPictures()).Concat(OperationsPictures()).Concat(MoneyPictures()).Concat(PricesPictures()).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
             .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
             .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures()).Concat(CargoPictures())
