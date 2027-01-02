@@ -10670,6 +10670,26 @@ fn cr6_a_crewed_derelict_hard_docked_by_a_stranger_is_captured_and_handed_over_a
         rig.tw.set_now(next);
         let _ = rig.tw.fire_due(next * 1_000);
     }
+    // The raider that lit her torch ended the approach, and the pilot had the helm in the fight.
+    // So the approach is ordered again, now that it is over.
+    let approaches = |rig: &Rig| {
+        rig.tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>()
+            .and_then(|book| book.active_for_hull(hull_a))
+            .is_some_and(|active| active.carriers[&hull_a].approaching_derelict)
+    };
+    assert!(!approaches(&rig));
+    let again = format!("+helm/approach #{}", hull_b.0);
+    let approach = run(&mut rig.tw, pilot_a, &again);
+    assert!(approach.contains("Braking approach ordered"), "{approach}");
+    for _ in 0..30 {
+        let (_, submits) = one_second(&mut rig, pilot_a);
+        land_quietly(&mut rig, &submits);
+        if !approaches(&rig) {
+            break;
+        }
+    }
     let clamp = clamp_derelict(&mut rig, pilot_a, hull_a, &format!("#{}", hull_b.0));
     assert!(
         clamp.contains("Hard dock and magnetic collar seal confirmed"),

@@ -55,6 +55,7 @@ fn add_hostile(active: &mut ActiveInterdictionBubble, id: &str, status: HullStat
 
 fn tick(active: &mut ActiveInterdictionBubble, at: i64) -> Vec<ObjId> {
     let _ = active.lapse_holds(at);
+    let _ = active.end_barred_approaches();
     active.track_wreck_waits(at, false, &BTreeSet::new())
 }
 
@@ -450,6 +451,165 @@ fn going_on_is_refused_by_what_is_her_own_alone() {
         gate(&tw).as_deref(),
         Some("Drifter is in the collar. Tow it or let it go first.")
     );
+}
+
+/// **A fight in sight ends the flight of an approach, and one in the dark does not show.** Nothing
+/// flies the ship then, and the keys of the throttle go by `hold.flies`.
+#[test]
+fn a_fight_in_sight_gives_the_helm_back_and_one_in_the_dark_says_nothing() {
+    let flies = |active: &ActiveInterdictionBubble| {
+        let contacts = contacts_of(active);
+        let mut tw = world_with(active.clone());
+        tw.set_now(110);
+        let (_, hold) = stay_feed(tw.world(), HER, &contacts);
+        let hold = hold.expect("the hold runs on");
+        assert_eq!(hold.left_s, Some(50));
+        hold.flies
+    };
+    let approach = || {
+        let mut active = won();
+        let _ = tick(&mut active, 100);
+        active.begin_approach(HER, INTERDICTOR.to_owned(), 160);
+        assert!(flies(&active));
+        active
+    };
+    let works = HullStatus::Operational;
+    let near = [0, 9_000, 0];
+
+    let mut active = approach();
+    add_hostile(&mut active, "lurker", works.clone(), FAR);
+    assert!(!observe(&active, "lurker"));
+    assert!(active.end_barred_approaches().is_empty());
+    assert!(flies(&active), "the sensors do not hold it");
+
+    // It lights up. The frame says so at once, and the next tick ends the flight for good.
+    let lurker = active.bubble.ships.get_mut("lurker").expect("it");
+    (lurker.emcon, lurker.pos_m) = (EmconPosture::Standard, near);
+    assert!(observe(&active, "lurker"));
+    assert!(!flies(&active));
+    assert_eq!(active.end_barred_approaches(), [HER], "told once");
+    assert!(active.end_barred_approaches().is_empty());
+    active.bubble.ships.get_mut("lurker").expect("it").status = derelict();
+    assert!(!flies(&active), "it does not go on by itself");
+
+    // So does a hostile torpedo in sight, and one at this ship. One that a friend fired at
+    // somebody else, as the corvette's last, refuses no approach and ends none.
+    let own = active.carrier_ship_id_for(HER).to_owned();
+    for (shooter, target, at, ends) in [
+        ("raider", "friend", near, true),
+        ("raider", "friend", FAR, false),
+        ("friend", "raider", near, false),
+        ("gone", own.as_str(), near, true),
+    ] {
+        let mut active = approach();
+        add_hostile(&mut active, "raider", derelict(), near);
+        let friend = SpaceShipState::new_corvette("friend", "Friend", CARRIER_PARTY, near, [0; 3]);
+        active.bubble.insert_ship(friend);
+        active.bubble.torpedoes.push(torpedo(shooter, target, at));
+        assert_eq!(flies(&active), !ends, "{shooter} at {target}");
+        assert_eq!(active.end_barred_approaches().is_empty(), !ends);
+    }
+}
+
+fn torpedo(shooter: &str, target: &str, at: [i64; 3]) -> crate::space::InFlightTorpedo {
+    crate::space::InFlightTorpedo {
+        id: 1,
+        shooter_id: shooter.to_owned(),
+        target_id: target.to_owned(),
+        pos_m: at,
+        pos_rem_um: [0; 3],
+        vel_mmps: [-1_000, 0, 0],
+        accel_mps2: 20,
+        remaining_dv_mmps: 5_000,
+        warhead_damage: 10,
+        integrity: 100,
+        tti_s: 5,
+        flight_elapsed_ms: 0,
+        max_flight_ms: 60_000,
+        dv_exhausted_emitted: false,
+    }
+}
+
+/// The space tick does it, and says so once to those at the controls.
+#[test]
+fn the_space_tick_ends_the_approach_and_tells_the_bridge_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::space::commands::space_engineering_tests::setup_active_bubble_world;
+
+    let (mut tw, hull, _) = setup_active_bubble_world("helm")?;
+    let mut active = interdiction(&[(hull, CARRIER_PARTY, AT, [0, 0, 0])]);
+    set_interdictor(&mut active, derelict(), EmconPosture::Standard, [0, 0, 0]);
+    active.begin_approach(hull, INTERDICTOR.to_owned(), 160);
+    add_hostile(
+        &mut active,
+        "raider",
+        HullStatus::Operational,
+        [0, 9_000, 0],
+    );
+    let domain = active.domain;
+    let book = tw.world_mut().module_state_mut::<SpaceBubbleBook>();
+    let book = book.ok_or("the book")?;
+    book.by_domain.clear();
+    book.by_domain.insert(domain, active);
+    let mut told = Vec::new();
+    for at in 101..104 {
+        tw.set_now(at);
+        let now = tw.world().world_ic_now();
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = Ctx {
+            w: &mut engine.world,
+            actor: GOD,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(smol_str::SmolStr::new(crate::store::NS)),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        crate::space::tick::clear_resolved_bubbles(&mut ctx, &now);
+        told.push(
+            format!("{out:?}")
+                .matches("The pilot has the helm.")
+                .count(),
+        );
+    }
+    assert_eq!(told, [1, 0, 0]);
+    let book = tw.world().module_state::<SpaceBubbleBook>();
+    let active = book.and_then(|book| book.active_for_hull(hull));
+    let entry = &active.ok_or("the encounter stays open")?.carriers[&hull];
+    assert!(!entry.approaching_derelict && entry.holding_for_salvage);
+    Ok(())
+}
+
+/// The crew is told the longer of the wait and the hold.
+#[test]
+fn the_line_has_the_seconds_in_which_the_ship_stays() {
+    let mut active = won();
+    active.begin_approach(HER, INTERDICTOR.to_owned(), 155);
+    assert_eq!(tick(&mut active, 100), [HER]);
+    assert_eq!(active.stays_for_s(HER, 100), 55);
+    assert!(begun_line(55).contains("the voyage waits 55 seconds"));
+    assert_eq!(active.stays_for_s(HER, 130), 30, "the wait is the longer");
+}
+
+/// A wreck let go takes the collar's hold with it, and not that of an approach ordered since.
+#[test]
+fn a_wreck_let_go_ends_the_hold_of_the_collar_alone() {
+    let mut active = won();
+    active.begin_approach(HER, INTERDICTOR.to_owned(), 160);
+    active.hold_by_collar(HER, 170);
+    assert!(!active.carriers[&HER].approaching_derelict);
+    active.collar_let_go(HER);
+    assert!(!active.carriers[&HER].holding_for_salvage);
+    assert_eq!(tick(&mut active, 111), [HER]);
+
+    active.hold_by_collar(HER, 180);
+    active.begin_approach(HER, INTERDICTOR.to_owned(), 190);
+    active.collar_let_go(HER);
+    let entry = &active.carriers[&HER];
+    assert!(entry.approaching_derelict && entry.holding_for_salvage);
+    assert_eq!(entry.holding_for_salvage_until_wall_s, Some(190));
 }
 
 const APPROACH: &str = "+helm/approach derelict";

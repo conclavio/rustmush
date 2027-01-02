@@ -4338,7 +4338,7 @@ fn any_bubble_journey_promoted_in(w: &World, domain: DomainId) -> bool {
     })
 }
 
-fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
+pub(super) fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     let wall_now_s = ctx.w.now();
     let frozen = ctx.w.world_timeline().is_frozen();
     // Doc 50b (Q-50-26): the operation's foes, read fresh each step, per bubble.
@@ -4365,7 +4365,8 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     let mut detached_carriers: Vec<(ObjId, Option<SpaceShipState>)> = Vec::new();
     let mut lapsed_clamps: Vec<ObjId> = Vec::new();
-    let mut waits_begun: Vec<ObjId> = Vec::new();
+    let mut waits_begun: Vec<(ObjId, i64)> = Vec::new();
+    let mut barred: Vec<ObjId> = Vec::new();
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         let paused_hulls: std::collections::BTreeSet<ObjId> = book
             .docking_sessions
@@ -4401,7 +4402,10 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 )
                 .copied()
                 .collect();
-            waits_begun.extend(active.track_wreck_waits(wall_now_s, frozen, &busy));
+            barred.extend(active.end_barred_approaches());
+            let begun = active.track_wreck_waits(wall_now_s, frozen, &busy);
+            let begun = begun.into_iter();
+            waits_begun.extend(begun.map(|hull| (hull, active.stays_for_s(hull, wall_now_s))));
             // Per-carrier clearance and salvage hold (`SF.R17`, `SF.R18`): when multiple carriers
             // share the bubble, any carrier that is clear to resume and not paused for docking
             // detaches and resumes while remaining carriers continue in the bubble.
@@ -4462,8 +4466,12 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             crate::port::voyage::narrate_hull(ctx, tug, &line);
         }
     }
-    for hull in waits_begun {
-        crate::port::voyage::narrate_hull(ctx, hull, &super::wreck_wait::begun_line());
+    for hull in barred {
+        super::wreck_wait::tell_approach_is_barred(ctx, hull);
+    }
+    for (hull, stays_s) in waits_begun {
+        let line = super::wreck_wait::begun_line(stays_s);
+        crate::port::voyage::narrate_hull(ctx, hull, &line);
     }
     for (ch, cship) in detached_carriers {
         mush_sim::tick::clear_unit_standing_orders(ctx.w, ch);

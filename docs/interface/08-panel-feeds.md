@@ -2770,7 +2770,7 @@ and none should set them.
 | `goes_on_in_s` | The real seconds until the voyage goes on, while it waits beside a disabled ship after an encounter: 30 to 1. Null when nothing waits, and while `hold` is there |
 | `hold` | What keeps the ship beside a disabled one, an approach or a collar: `{ "id": "raider.14.1", "flies": true, "left_s": 42 }`, or null |
 | `hold.id` | The disabled ship, by its `id` among the `contacts`. Null when her sensors do not hold it |
-| `hold.flies` | Whether the approach flies the ship. An order of thrust ends that, `+helm/thrust 0` too, and the hold runs on |
+| `hold.flies` | Whether the approach flies the ship. An order of thrust ends that, `+helm/thrust 0` too, and so does a hostile ship or its fire that her sensors hold. The hold runs on |
 | `hold.left_s` | The real seconds until the hold ends by itself. Each `+helm/approach` sets 60. Null when it has no end by itself |
 | `picket` | Customs at Kirkwood, always an object: `{ "hailed": true, "pending": null, "by": "customs.14.1", "under_mps": 10, "run_past_m": 35000 }` |
 | `picket.hailed` | Whether a picket holds her now, neither cleared nor run |

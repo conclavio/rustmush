@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use super::*;
 use tacsim::space::wreck_wait::WRECK_WAIT_WALL_S;
 
-const WAITS: &str = "[SPACE] A disabled ship is in sight, so the voyage waits 30 seconds";
+const WAITS: &str = "[SPACE] A disabled ship is in sight, so the voyage waits";
+const WHOLE: &str = "[SPACE] A disabled ship is in sight, so the voyage waits 30 seconds";
 const CLOSED: &str =
     "[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.";
 const RESUMED: &str = "The ship no longer waits. The voyage goes on once the encounter is over.";
@@ -75,7 +76,7 @@ fn until_it_waits(rig: &mut Rig, pilot: ObjId, hull: ObjId) -> String {
 #[test]
 fn a_won_encounter_waits_thirty_seconds_beside_the_wreck() {
     let (mut rig, pilot, hull, heard) = at_the_wreck();
-    assert_eq!(heard.matches(WAITS).count(), 1, "{heard}");
+    assert_eq!(heard.matches(WHOLE).count(), 1, "{heard}");
     for order in ["`+helm/approach derelict`", "`+helm/resume`"] {
         assert!(heard.contains(order), "{heard}");
     }
@@ -196,8 +197,8 @@ fn a_ship_that_comes_during_the_wait_has_its_own() {
     assert!(!cruises(&rig, charter.hull));
 }
 
-/// **A restart in the middle of the wait takes no second of it away**, however long the server
-/// was down.
+/// **A restart in the middle of the wait takes at most two seconds of it away**, however long the
+/// server was down.
 #[test]
 fn a_restart_in_the_middle_of_the_wait_goes_on_with_it() {
     let (mut rig, pilot, hull, _) = at_the_wreck();
@@ -415,7 +416,13 @@ fn a_docking_without_a_clamp_begins_the_wait_anew() {
         }
         if how != "a minute" {
             assert_eq!(wait_left(&rig, hull_a), None, "{how}");
-            let _ = second(&mut rig, pilot_a);
+            let heard = second(&mut rig, pilot_a);
+            // The approach still holds the ship, for longer than the wait that begins. The line
+            // says the same seconds as the cockpit.
+            let hold = frame(&mut rig, pilot_a)["hold"].clone();
+            assert_eq!(hold["left_s"], json!(56), "{how}");
+            assert_eq!(heard.matches(WAITS).count(), 1, "{how}: {heard}");
+            assert!(heard.contains("waits 56 seconds"), "{how}: {heard}");
         }
         assert_eq!(
             wait_left(&rig, hull_a),
@@ -436,9 +443,45 @@ fn a_docking_without_a_clamp_begins_the_wait_anew() {
     }
     let heard = second(&mut rig, pilot_a);
     assert!(heard.contains("the collar lets go"), "{heard}");
-    assert!(heard.contains(WAITS), "{heard}");
+    assert!(heard.contains(WHOLE), "{heard}");
     assert!(over(&rig));
     assert_eq!(wait_left(&rig, hull_a), Some(WRECK_WAIT_WALL_S));
+}
+
+/// **A wreck that the crew lets go takes the collar's hold with it**: no approach holds the ship
+/// then, so a whole wait begins, and the frame counts it.
+#[test]
+fn a_wreck_let_go_by_hand_begins_the_wait_anew() {
+    let SalvageScene {
+        mut rig,
+        pilot_a,
+        pilot_b,
+        hull_a,
+        ..
+    } = salvage_scene();
+    let _ = run(&mut rig.tw, pilot_b, "+helm/resume");
+    let _ = run(&mut rig.tw, pilot_a, "+helm/approach derelict");
+    for _ in 0..3 {
+        let _ = second(&mut rig, pilot_a);
+    }
+    let clamp = clamp_derelict(&mut rig, pilot_a, hull_a, "derelict");
+    assert!(clamp.contains("Hard dock"), "{clamp}");
+    let _ = second(&mut rig, pilot_a);
+    let held = frame(&mut rig, pilot_a);
+    assert_eq!(held["hold"]["left_s"], json!(59));
+    assert_eq!(held["hold"]["flies"], false);
+
+    let heard = run(&mut rig.tw, pilot_a, "+helm/tow release");
+    assert!(heard.contains("released from derelict"), "{heard}");
+    let heard = second(&mut rig, pilot_a);
+    assert!(heard.contains(WHOLE), "{heard}");
+    for left in (1..=WRECK_WAIT_WALL_S).rev() {
+        let goes_on = Some((true, None));
+        assert_eq!(told(&mut rig, pilot_a), (json!(left), Value::Null, goes_on));
+        assert!(!cruises(&rig, hull_a));
+        let _ = second(&mut rig, pilot_a);
+    }
+    assert!(cruises(&rig, hull_a));
 }
 
 /// What holds `hull` beside a wreck, by the record: the second in which it ends.

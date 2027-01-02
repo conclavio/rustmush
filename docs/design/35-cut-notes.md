@@ -1541,14 +1541,19 @@ The code is `crates/tacsim/src/space/wreck_wait.rs`. What was decided while buil
    well. The 60 s of an approach and of a collar are still a deadline on the wall clock, as `SF.R17` made them.
 4. **It runs once.** A fight that begins again forgets it, and another whole one follows. So does an open docking or
    a wreck in the collar: when that ends without a tow line, a wait begins anew. That covers each way in which a
-   docking can end without a clamp. A tow line ends the wait as it ends the hold.
+   docking can end without a clamp. A wreck that is let go out of the collar by `+helm/tow release` takes the
+   collar's 60 s with it, and a wait begins. A tow line ends the wait as it ends the hold. A wait can begin while
+   an approach still holds her for longer, as after `+helm/dock abort`; the line to the crew then has the longer
+   of the two.
 5. **`+helm/resume`** ends the wait, and an approach with its hold, for a station that steers. Its refusals are about
    her own ship alone: a docking, the collar, or nothing that waits.
 6. **An approach is an order that flies the ship.** It flies to the wreck that was named; it took the nearest,
    whatever the pilot had typed. The word `derelict` is the lock when that is a wreck, else the nearest one in
    sight, for approach, docking and both rows alike (it was the first by id). An order of thrust ends the flight,
    with a line to the bridge, and the hold runs on; the server used to burn that thrust away at each step and say
-   nothing.
+   nothing. So does a fight that her sensors hold, a hostile ship or its fire, which is what refuses the
+   order: nothing flies her then, and the throttle has to answer. Until now the approach paused and went on when
+   the fight was over. A friend's last rounds still pause it, and it goes on by itself.
 7. **The frame** has `goes_on_in_s`, `hold` and `interdictor`, and `picket` names the corvette with its two bounds.
    Nothing says that an approach is paused, for what pauses it can be a ship in the dark.
 8. A bubble steps each second while a ship waits or is held, so the helm answers as in a fight, and

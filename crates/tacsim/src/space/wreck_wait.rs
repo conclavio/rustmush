@@ -10,9 +10,9 @@
 //! disabled ship in sight. When somebody is there in the dark, the ship waits the same seconds,
 //! the frame and the row are the same, and the encounter then stays open, as it always did.
 //!
-//! **No second of it is lost but by the player's own order.** It counts the seconds in which the
-//! server ran and the world was not frozen ([`WRECK_WAIT_TICK_MAX_S`]), so a restart in the middle
-//! of it takes nothing away.
+//! **Only the player's own order shortens it.** It counts the seconds in which the server ran and
+//! the world was not frozen. A restart in the middle of it takes at most [`WRECK_WAIT_TICK_MAX_S`]
+//! seconds off, however long the server was down.
 
 use std::collections::BTreeSet;
 
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::bubble::{HullStatus, SpaceShipState};
-use super::commands::{Judged, is_bubble_ship_detected};
+use super::commands::{Judged, fight_at, is_bubble_ship_detected};
 use super::picket::{HEAVE_TO_REL_VEL_MMPS, distance_3d_m};
 use super::tick::{ActiveInterdictionBubble, SpaceBubbleBook};
 use super::view::Stop;
@@ -52,7 +52,8 @@ pub struct WreckStay {
     /// The wait after this fight is over, by its time or by the pilot's order.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waited: bool,
-    /// The ship id of the wreck that `+helm/approach` named, for as long as its hold runs.
+    /// The ship id of the wreck that `+helm/approach` named, for as long as its hold runs. A hold
+    /// without one is that of a collar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approach_ship_id: Option<String>,
 }
@@ -186,6 +187,26 @@ impl ActiveInterdictionBubble {
         })
     }
 
+    /// Whether `hull`'s crew can see the fight that stops an approach of theirs. One in the dark
+    /// stops it too ([`super::tick::step_derelict_approach_in_bubble`]), and is not told of here.
+    fn approach_is_barred(&self, hull: ObjId) -> bool {
+        fight_at(self, hull, Judged::Held).is_some()
+    }
+
+    /// End each approach that a fight in sight stops, and answer whose. Its hold runs on, and the
+    /// throttle is the pilot's again.
+    pub(super) fn end_barred_approaches(&mut self) -> Vec<ObjId> {
+        let barred = self
+            .carriers
+            .values()
+            .filter(|entry| entry.approaching_derelict && self.approach_is_barred(entry.hull));
+        let barred: Vec<ObjId> = barred.map(|entry| entry.hull).collect();
+        for &hull in &barred {
+            self.end_approach_flight(hull);
+        }
+        barred
+    }
+
     /// Whether `hull`'s sensors hold a disabled ship.
     fn sees_a_wreck(&self, hull: ObjId) -> bool {
         let own_ship_id = self.carrier_ship_id_for(hull);
@@ -282,6 +303,38 @@ impl ActiveInterdictionBubble {
         }
     }
 
+    /// Hold `hull` here until `until_wall_s` for the wreck in her collar. That ends an approach.
+    pub(super) fn hold_by_collar(&mut self, hull: ObjId, until_wall_s: i64) {
+        self.set_approaching_derelict_for(hull, false);
+        self.set_holding_for_salvage_for_with_deadline(hull, true, Some(until_wall_s));
+        if let Some(entry) = self.carriers.get_mut(&hull) {
+            entry.wreck.approach_ship_id = None;
+        }
+    }
+
+    /// The crew has let the wreck in the collar go, with no line on it: the collar's hold ends, and
+    /// the next tick begins a wait. An approach that was ordered since holds on.
+    pub(super) fn collar_let_go(&mut self, hull: ObjId) {
+        let Some(entry) = self.carriers.get_mut(&hull) else {
+            return;
+        };
+        entry.wreck.forget_wait();
+        if entry.wreck.approach_ship_id.is_none() {
+            self.set_holding_for_salvage_for(hull, false);
+        }
+    }
+
+    /// The seconds from `wall_now_s` in which `hull` stays by her wait and her hold, whichever is
+    /// longer.
+    pub(super) fn stays_for_s(&self, hull: ObjId, wall_now_s: i64) -> i64 {
+        let Some(entry) = self.carriers.get(&hull) else {
+            return 0;
+        };
+        let wait = entry.wreck.wait.map_or(0, |wait| wait.left_s);
+        let until = entry.holding_for_salvage_until_wall_s;
+        wait.max(until.map_or(0, |until| until.saturating_sub(wall_now_s)))
+    }
+
     /// End the flight of an approach, and answer whether there was one. The hold runs on.
     fn end_approach_flight(&mut self, hull: ObjId) -> bool {
         let flies = self
@@ -317,11 +370,18 @@ pub(super) fn pilot_ends_approach(ctx: &mut Ctx<'_>, hull: ObjId) {
     }
 }
 
-/// The line that a crew reads when their voyage waits. It says nothing of the fight: somebody
-/// whom the sensors do not hold may still be there.
-pub(super) fn begun_line() -> String {
+/// Tell the bridge of `hull` that a fight in sight has ended the approach.
+pub(super) fn tell_approach_is_barred(ctx: &mut Ctx<'_>, hull: ObjId) {
+    let line = "[HELM] The approach has ended: a hostile ship or its fire is in sight. The pilot has the helm.";
+    super::guidance::tell_bridge(ctx, hull, line);
+}
+
+/// The line that a crew reads when their voyage waits, and for how long. An approach that was
+/// ordered before can hold the ship for longer than the wait. It says nothing of the fight:
+/// somebody whom the sensors do not hold may still be there.
+pub(super) fn begun_line(stays_s: i64) -> String {
     format!(
-        "[SPACE] A disabled ship is in sight, so the voyage waits {WRECK_WAIT_WALL_S} seconds: `+helm/approach derelict` holds the ship here for {} seconds from the order, `+helm/resume` goes on now.",
+        "[SPACE] A disabled ship is in sight, so the voyage waits {stays_s} seconds: `+helm/approach derelict` holds the ship here for {} seconds from the order, `+helm/resume` goes on now.",
         super::tick::SALVAGE_HOLD_TIMEOUT_WALL_S
     )
 }
@@ -391,7 +451,8 @@ pub struct HoldFeed {
     /// The disabled ship, by its `id` among the frame's `contacts`. `None` when the sensors do
     /// not hold it.
     pub id: Option<String>,
-    /// Whether the approach still flies the ship. A burn of the pilot ends that.
+    /// Whether the approach still flies the ship, as far as the crew can know. A burn of the pilot
+    /// ends that, and so does a fight in sight.
     pub flies: bool,
     /// The seconds until the hold ends by itself.
     pub left_s: Option<i64>,
@@ -442,7 +503,7 @@ pub(super) fn stay_feed(
     let wreck = in_collar.or(entry.wreck.approach_ship_id.as_ref());
     let hold = HoldFeed {
         id: wreck.and_then(|id| among_contacts(contacts, id)),
-        flies: entry.approaching_derelict,
+        flies: entry.approaching_derelict && !active.approach_is_barred(hull),
         left_s: entry
             .holding_for_salvage_until_wall_s
             .map(|until| until.saturating_sub(w.now()).max(0)),

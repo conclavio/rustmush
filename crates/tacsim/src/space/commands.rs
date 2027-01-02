@@ -5854,7 +5854,6 @@ pub(super) fn validate_derelict_approach_gates(
         return Err(CmdError::msg("No active space bubble for this ship."));
     };
     let own_ship_id = active.carrier_ship_id_for(hull);
-    let own_party = active.carrier_party_for(hull);
     let own_ship = active
         .bubble
         .ships
@@ -5873,6 +5872,19 @@ pub(super) fn validate_derelict_approach_gates(
             "Insufficient propellant to initiate derelict braking approach.",
         ));
     }
+    fight_at(active, hull, judged).map_or(Ok(()), |line| Err(CmdError::msg(line)))
+}
+
+/// **The fight that stops an approach of `hull`**, in the words that refuse one: a hostile ship that
+/// works, or hostile ordnance in flight. By what her sensors hold it also ends an approach under way.
+pub(super) fn fight_at(
+    active: &ActiveInterdictionBubble,
+    hull: ObjId,
+    judged: Judged,
+) -> Option<String> {
+    let own_ship_id = active.carrier_ship_id_for(hull);
+    let own_party = active.carrier_party_for(hull);
+    let own_ship = active.bubble.ships.get(own_ship_id)?;
     let at_ic = active.bubble.ic_timestamp_s;
     let hostile = |shooter_id: &str, target_id: &str| {
         target_id == own_ship_id
@@ -5888,9 +5900,9 @@ pub(super) fn validate_derelict_approach_gates(
         .iter()
         .any(|slug| judged.slug(own_ship_id, slug) && hostile(&slug.shooter_id, &slug.target_id));
     if hostile_ordnance {
-        return Err(CmdError::msg(
-            "Cannot initiate derelict approach while hostile ordnance is in flight in the tactical bubble.",
-        ));
+        return Some(
+            "Cannot initiate derelict approach while hostile ordnance is in flight in the tactical bubble.".to_owned(),
+        );
     }
     for (ship_id, ship) in &active.bubble.ships {
         if ship_id == own_ship_id
@@ -5905,12 +5917,12 @@ pub(super) fn validate_derelict_approach_gates(
         if !is_bubble_ship_detected(own_ship, ship, active.bubble.ic_timestamp_s) {
             continue;
         }
-        return Err(CmdError::msg(format!(
+        return Some(format!(
             "Cannot initiate derelict approach while hostile contact `{}` is still operational in the tactical bubble.",
             ship.callsign
-        )));
+        ));
     }
-    Ok(())
+    None
 }
 
 fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -7327,11 +7339,7 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                             book.clamped_derelicts.insert(hull, derelict_hull);
                             book.derelict_pins.insert(derelict_hull, pin);
                             if let Some(active) = book.active_for_hull_mut(hull) {
-                                active.set_holding_for_salvage_for_with_deadline(
-                                    hull,
-                                    true,
-                                    Some(hold_until_wall_s),
-                                );
+                                active.hold_by_collar(hull, hold_until_wall_s);
                             }
                         }
                         // Doc 42 cut CR.6 (Q-42-24): a hard-dock on a derelict with crew takes
@@ -7623,8 +7631,11 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let withdrawn = withdraw_undelivered_custody(ctx, hull, target)?;
         let let_go_kg = towed_mass_kg(ctx.w, hull);
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-            book.active_tows.remove(&hull);
+            let on_a_line = book.active_tows.remove(&hull).is_some();
             book.clamped_derelicts.remove(&hull);
+            if !on_a_line && let Some(active) = book.active_for_hull_mut(hull) {
+                active.collar_let_go(hull);
+            }
         }
         shift_bubble_tow_payload(ctx.w, hull, let_go_kg, false);
         let mut line = format!(
