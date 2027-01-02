@@ -77,6 +77,10 @@ namespace TacSim.Tests
             foreach (var f in doc.Sections[0].Fields) byId[f.Id] = f;
             Assert.IsFalse(byId.ContainsKey("gm_secret"));
             Assert.IsTrue(byId["gm_note"].StaffOnly);
+            Assert.AreEqual((4, 5, "4"), (byId["gunnery"].Value, byId["gunnery"].Most, byId["gunnery"].Says));
+            Assert.AreEqual((75, 0, "75"), (byId["morale"].Value, byId["morale"].Most, byId["morale"].Says));
+            Assert.AreEqual(((int?)null, 0, "Viper"), (byId["callsign"].Value, byId["callsign"].Most, byId["callsign"].Says));
+            Assert.AreEqual((3, 5, "3"), (byId["skills.pilot"].Value, byId["skills.pilot"].Most, byId["skills.pilot"].Says));
             Assert.AreEqual("●●●●○ 4/5", byId["gunnery"].FormattedValue);
             Assert.AreEqual("75/100 (75%)", byId["morale"].FormattedValue);
             Assert.AreEqual("Viper", byId["callsign"].FormattedValue);

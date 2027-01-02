@@ -15,6 +15,21 @@ namespace TacSim.UI
         public string Kind = "text";
         public string FormattedValue = "—";
         public bool StaffOnly;
+        /// <summary>The figure of a rating or of a number, or null for what nobody told.</summary>
+        internal int? Value;
+        /// <summary>How many dots a rating has, and 0 for everything else.</summary>
+        internal int Most;
+        /// <summary>It in words, null where nothing was written, and `unknown` for what this client cannot read.</summary>
+        internal string Says;
+
+        internal LiveSheetFieldEntry Told(JsonNode type, JsonNode value)
+        {
+            bool isNumber = Kind == "dots" || Kind == "number", isNothing = value == null || value.IsNull || value.Kind == JsonKind.String && string.IsNullOrWhiteSpace(value.AsString()) || value.IsArray && value.Count == 0;
+            Value = isNumber && value != null && value.IsNumber ? value.AsInt() : (int?)null;
+            Most = Kind == "dots" && type != null ? Mathf.Clamp(type.Int("max"), 0, 12) : 0;
+            Says = isNumber ? Value?.ToString(CultureInfo.InvariantCulture) ?? TacSimFeedWords.Unknown : isNothing || Kind == "map" ? null : FormattedValue == "—" ? TacSimFeedWords.Unknown : FormattedValue;
+            return this;
+        }
     }
 
     public sealed class LiveSheetSectionModel
@@ -122,7 +137,7 @@ namespace TacSim.UI
                                     Kind = kind,
                                     StaffOnly = staffOnly,
                                     FormattedValue = FormatTypedValue(ty, valNode)
-                                });
+                                }.Told(ty, valNode));
                             }
                         }
                     }
@@ -154,7 +169,7 @@ namespace TacSim.UI
                     Kind = "map",
                     StaffOnly = staffOnly,
                     FormattedValue = "None"
-                });
+                }.Told(null, mapNode));
                 return;
             }
 
@@ -171,7 +186,7 @@ namespace TacSim.UI
                     Kind = valueType != null && valueType.IsObject ? valueType.Str("kind", "text") : "text",
                     StaffOnly = staffOnly,
                     FormattedValue = FormatTypedValue(valueType, dict[k])
-                });
+                }.Told(valueType, dict[k]));
             }
         }
 
