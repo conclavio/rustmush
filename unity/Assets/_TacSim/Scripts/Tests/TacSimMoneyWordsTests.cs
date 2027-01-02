@@ -133,7 +133,7 @@ namespace TacSim.Tests
         [Test]
         public void OnlyTheHoldOfADockedShip_HasAPlace()
         {
-            var hulls = JsonNode.Parse(@"{""rows"":[{""hull_id"":""#1"",""berth_state"":""docked"",""port_name"":""Ceres Freeport""},{""hull_id"":""#2"",""berth_state"":""transit"",""port_name"":null}]}");
+            var hulls = JsonNode.Parse(@"{""rows"":[{""hull_id"":""#1"",""berth_state"":""docked"",""port_name"":""Ceres Freeport""},{""hull_id"":""#2"",""berth_state"":""departing"",""port_name"":""Ceres Freeport""}]}");
             Assert.AreEqual("Ceres Freeport", TacSimMoneyWords.PortOf(Vault(1, "hold", "x", @"""#1""", @"""A"""), hulls));
             foreach (var vault in new[] { Vault(1, "hold", "x", @"""#2""", @"""B"""), Vault(1, "hold", "x", @"""#3""", @"""C"""), Vault(1, "locker", "locker at ceres"), Vault(1, "lost_ship", "x", @"""#1""", @"""A""") })
                 Assert.IsNull(TacSimMoneyWords.PortOf(vault, hulls));

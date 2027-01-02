@@ -801,9 +801,10 @@ namespace TacSim.Core
                 {
                     if (cmd == "+debts")
                     {
-                        // The debts are a desk of the Trade window.
+                        // The debts are a section of the Trade window.
                         Hud.InventoryModal.SetOpen(false);
-                        OpenTerminal(TradeTerminalTab.History);
+                        Hud.OpenMoney(TacSimMoneySection.Debts);
+                        AskForWhatTheTerminalShows();
                     }
                     else if (!string.IsNullOrWhiteSpace(cmd))
                     {
@@ -1140,6 +1141,8 @@ namespace TacSim.Core
                 Hud?.Panels.Sent(line);
                 Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.Works?.Sent(line);
+                Hud?.Money?.Sent(line);
+                Hud?.Prices?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -2797,6 +2800,8 @@ namespace TacSim.Core
             // The tracker counts the orders of the quest also while the works is closed.
             _ws?.PortFeeds.Refresh(TacSimBayDesk.Feed, "orders");
             Hud?.Works?.AskAgain();
+            Hud?.Money?.AskAgain();
+            Hud?.Prices?.AskAgain();
             Hud?.EconomyPanels?.RefreshJobs();
         }
 
@@ -3633,6 +3638,8 @@ namespace TacSim.Core
             Hud?.SocialModal?.ApplyRoom(rv.Id);
             Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
             Hud?.EconomyPanels?.ApplyRoom(rv.Id);
+            Hud?.Money?.ApplyRoom(rv.Id);
+            Hud?.Prices?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -4354,7 +4361,12 @@ namespace TacSim.Core
             if (helps) return;
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
             // The works says long after a press that it gave a move up.
-            if (!playerText) Hud.Works?.Hear(line);
+            if (!playerText)
+            {
+                Hud.Works?.Hear(line);
+                Hud.Money?.Hear(line);
+                Hud.Prices?.Hear(line);
+            }
             if (!playerText && !unasked)
             {
                 Hud.Panels.Hear(line);

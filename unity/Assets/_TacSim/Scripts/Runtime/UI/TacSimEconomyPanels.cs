@@ -18,7 +18,9 @@ namespace TacSim.UI
         History = 1,
         Jobs = 2,
         Industry = 3,
-        Sailing = 4
+        Sailing = 4,
+        // `tools/tacsim-shot` reads the number, so a new one comes last. The order on the screen is that of the terminal.
+        Money = 5
     }
 
     /// <summary>
@@ -858,6 +860,7 @@ namespace TacSim.UI
         {
             TradeTerminalTab.History => "exchange",
             TradeTerminalTab.Jobs => "exchange",
+            TradeTerminalTab.Money => "exchange",
             TradeTerminalTab.Industry => "works",
             TradeTerminalTab.Sailing => "orders",
             _ => "trade",

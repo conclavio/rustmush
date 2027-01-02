@@ -42,13 +42,17 @@ public sealed class MemoryWalkTests
     [TestCase(1, "_lotInspectorPanel", "LotInspector,TreasuryDesk,PostBid")]
     [TestCase(3, "_treasuryDeskPanel", "Operations")]
     [TestCase(0, "_treasuryDeskPanel", "")]
-    public void TheDesksOfTheOpenTab_AreReadWithTheFrontOneFirst(int tab, string? front, string open)
+    [TestCase(5, "_treasuryDeskPanel", "")]
+    [TestCase(5, "_treasuryDeskPanel", "Debts", true)]
+    [TestCase(1, "_treasuryDeskPanel", "Lots", true)]
+    public void TheDesksOfTheOpenTab_AreReadWithTheFrontOneFirst(int tab, string? front, string open, bool offered = false)
     {
         var econ = new TacSimEconomyPanels();
         foreach (var panel in new[] { econ._lotInspectorPanel, econ._treasuryDeskPanel, econ._postBidPanel })
             panel.activeSelf = true;
         econ._frontDesk = front == null ? econ._vaultsPanel : (GameObject)typeof(TacSimEconomyPanels).GetField(front)!.GetValue(econ)!;
-        var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, EconomyPanels = econ, Works = new TacSimWorksTab { OpenSection = "Operations" } };
+        var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, EconomyPanels = econ, Works = new TacSimWorksTab { OpenSection = "Operations" },
+            Money = new TacSimDeskTab { OpenSection = "Debts", IsOffered = offered }, Prices = new TacSimDeskTab { OpenSection = "Lots", IsOffered = offered } };
         var trade = Modal(Read(new FakeMonoHeap(), hud), "trade_terminal");
         string subs = trade.Extra == null ? "" : string.Join(",", (List<string>)trade.Extra["openSubPanels"]!);
         Assert.That(subs, Is.EqualTo(open));

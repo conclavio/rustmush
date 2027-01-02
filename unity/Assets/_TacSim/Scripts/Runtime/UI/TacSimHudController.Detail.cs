@@ -216,6 +216,10 @@ namespace TacSim.UI
                 DrawSailing();
             else if (ActiveTradeTab == TradeTerminalTab.Industry)
                 Works.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.Money)
+                Money.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.History && !IsHistoryOld)
+                Prices.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.History || ActiveTradeTab == TradeTerminalTab.Jobs)
                 EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
         }

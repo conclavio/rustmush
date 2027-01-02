@@ -292,7 +292,7 @@ namespace TacSim.Tests
                 if (GoActive(econ, fieldName)) open.Add(name);
             }
 
-            if (tab == "History")
+            if (tab == "History" && !hud.Prices.IsOffered)
             {
                 object front = Field(econ, "_frontDesk");
                 var desks = new (string Name, string FieldName)[]
@@ -309,6 +309,8 @@ namespace TacSim.Tests
             }
             else if (tab == "Industry")
                 open.Add(hud.Works.OpenSection);
+            else if (tab == "Money" || tab == "History")
+                open.Add((tab == "Money" ? hud.Money : hud.Prices).OpenSection);
             return open;
         }
 

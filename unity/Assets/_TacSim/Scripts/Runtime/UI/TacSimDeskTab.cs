@@ -56,6 +56,12 @@ namespace TacSim.UI
         /// <summary>Every section has its page. Until then the window does not offer the tab.</summary>
         internal bool Stands => _sections.All(section => Host.PageOf(section) != null);
 
+        /// <summary>The window offers the tab. `tools/tacsim-shot` reads it by this name.</summary>
+        internal bool IsOffered { get; private set; }
+
+        /// <summary>The window asks it at each draw whether it offers the tab.</summary>
+        internal bool Offer() => IsOffered = Stands;
+
         /// <summary>It is the open tab of an open window, and the help does not stand in its place. A first press does not live on elsewhere.</summary>
         internal bool IsSeen => _hud.Terminal.IsSeen && _hud.ActiveTradeTab == _tab && Body.gameObject.activeSelf;
         /// <summary>It is the open tab of an open window, also while another window lies over it. Then it asks for what it shows.</summary>

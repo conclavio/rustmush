@@ -142,6 +142,8 @@ namespace TacSim.UI
         public int ActiveTradeTab { get; set; }
         public TacSimEconomyPanels? EconomyPanels { get; set; }
         public TacSimWorksTab? Works { get; set; }
+        public TacSimDeskTab? Money { get; set; }
+        public TacSimDeskTab? Prices { get; set; }
         public TacSimOpsDirectory? OpsDirectory { get; set; }
         public int Stage { get; set; }
         public TacSimDisplayOptions? DisplayOptions { get; set; }
@@ -232,6 +234,12 @@ namespace TacSim.UI
     internal sealed class TacSimOpsDirectory { public Net.MushRoomView? _lastRoomView; }
 
     internal sealed class TacSimWorksTab { public string OpenSection { get; set; } = string.Empty; }
+
+    internal sealed class TacSimDeskTab
+    {
+        public string OpenSection { get; set; } = string.Empty;
+        public bool IsOffered { get; set; }
+    }
 
     internal sealed class TacSimEconomyPanels
     {

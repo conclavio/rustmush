@@ -15,7 +15,7 @@ namespace TacSim.UI
     {
         internal const string Name = "TradeAndSailingTerminal";
         /// <summary>The names of its buttons in the scene. A tab has the name of its value behind the first one.</summary>
-        internal const string TabName = "TradeTab_", HelpName = "TradeHelpBtn", RefreshName = "TradeRefresh", CloseName = "TerminalClose";
+        internal const string TabName = "TradeTab_", HelpName = "TradeHelpBtn", RefreshName = "TradeRefresh", CloseName = "TerminalClose", CreditsName = "TerminalCreditsLink";
 
         /// <summary>From the window to a body at both sides, at its foot and at its head.</summary>
         internal const float Side = 25f, Foot = 15f, BodyTop = 124f;
@@ -24,8 +24,8 @@ namespace TacSim.UI
 
         private static readonly (TradeTerminalTab Tab, string Words)[] Tabs =
         {
-            (TradeTerminalTab.Exchange, "Exchange"), (TradeTerminalTab.History, "24-week history"), (TradeTerminalTab.Jobs, "Jobs & crew"),
-            (TradeTerminalTab.Industry, "Works & yard"), (TradeTerminalTab.Sailing, "Sailing plan"),
+            (TradeTerminalTab.Exchange, "Exchange"), (TradeTerminalTab.History, TacSimTerminalWords.NameOfHistory(isOld: true)), (TradeTerminalTab.Jobs, "Jobs & crew"),
+            (TradeTerminalTab.Industry, "Works & yard"), (TradeTerminalTab.Money, "Money"), (TradeTerminalTab.Sailing, "Sailing plan"),
         };
 
         private sealed class Word
@@ -57,7 +57,8 @@ namespace TacSim.UI
         private readonly Text _kicker, _creditsLabel, _shipName;
         /// <summary>The line of the ship before, in and behind what the quest needs.</summary>
         private readonly Text[] _shipLine = new Text[3];
-        private readonly Image _diamond, _rule;
+        private readonly Image _diamond, _rule, _creditsLine;
+        private readonly Button _creditsLink;
         private readonly Button _close;
         private readonly RectTransform _cap;
         private readonly Text _closeWord;
@@ -95,6 +96,13 @@ namespace TacSim.UI
             _shipName = Says("TerminalShip", 11, FontStyle.Bold, TextAnchor.MiddleRight, TacSimFace.Label, TacSimPalette.TextMuted);
             for (int i = 0; i < _shipLine.Length; i++)
                 _shipLine[i] = Says($"TerminalShipLine_{i}", 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimFace.Number, i == 1 ? TacSimPalette.Amber : TacSimPalette.TextMuted);
+            _creditsLink = TacSimBarParts.Flat(root, CreditsName, () => OnCredits?.Invoke());
+            _creditsLine = TacSimBarParts.Box(_creditsLink.transform, "Underline").gameObject.AddComponent<Image>();
+            _creditsLine.color = TacSimPalette.Green;
+            _creditsLine.raycastTarget = false;
+            TacSimKitWords.Switch(_creditsLine, false);
+            _creditsLink.gameObject.AddComponent<TacSimLogTouch>().On = (over, _) => TacSimKitWords.Switch(_creditsLine, over);
+            TacSimKitWords.Switch(_creditsLink, false);
             _diamond = TacSimBarParts.Box(root, "TerminalShipQuest").gameObject.AddComponent<Image>();
             _diamond.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Diamond);
             _diamond.color = TacSimPalette.Amber;
@@ -106,6 +114,8 @@ namespace TacSim.UI
             _cap = TacSimBarParts.Cap(_close.transform, font, "Esc", out _capWidth);
 
             foreach (var (tab, words) in Tabs) _tabs.Add(tab, new Word(root, TabName + tab, font, words, () => pick(tab)));
+            // It comes with its pages (`Offer`).
+            TacSimKitWords.Switch(_tabs[TradeTerminalTab.Money].Button.Root, false);
             _refresh = new Word(root, RefreshName, font, "Refresh", refresh);
             _help = new Word(root, HelpName, font, "Help", help);
             _rule = TacSimPanelColumn.Hairline(root);
@@ -119,6 +129,23 @@ namespace TacSim.UI
         internal GameObject Root { get; }
         internal Text TitleText { get; }
         internal Text CreditsText { get; }
+
+        /// <summary>A press on the credits. They are a link once the tab Money is there.</summary>
+        internal Action OnCredits { get; set; }
+
+        internal bool Has(TradeTerminalTab tab) => _tabs[tab].Button.Root.gameObject.activeSelf;
+
+        /// <summary>Whether the tab is there, and what it is called. The others close up.</summary>
+        internal void Offer(TradeTerminalTab tab, bool isThere, string words)
+        {
+            var button = _tabs[tab].Button;
+            bool isNew = button.Word.text != words || Has(tab) != isThere;
+            if (tab == TradeTerminalTab.Money) TacSimKitWords.Switch(_creditsLink, isThere);
+            if (!isNew) return;
+            button.Say(words);
+            TacSimKitWords.Switch(button.Root, isThere);
+            LayOutTabs();
+        }
 
         internal bool IsOpen => Root != null && Root.activeSelf;
         /// <summary>It is open, and has not stepped back under another window (<see cref="TacSimWindowRoom"/>). A first press does not live on there.</summary>
@@ -220,6 +247,9 @@ namespace TacSim.UI
             float wide = Mathf.Max(WidthOf(_creditsLabel), WidthOf(CreditsText));
             TacSimPanelColumn.Stand(_creditsLabel.rectTransform, right - wide, LabelTop, wide, 14f);
             TacSimPanelColumn.Stand(CreditsText.rectTransform, right - wide, CreditsTop, wide, 28f);
+            float sum = WidthOf(CreditsText), high = CreditsTop + 28f - LabelTop;
+            TacSimPanelColumn.Stand((RectTransform)_creditsLink.transform, right - wide, LabelTop, wide, high);
+            TacSimPanelColumn.Stand(_creditsLine.rectTransform, wide - sum, high - 2f, sum, 1f);
 
             right -= wide + Gap;
             float[] parts = { WidthOf(_shipLine[0]), WidthOf(_shipLine[1]), WidthOf(_shipLine[2]) };
@@ -252,6 +282,7 @@ namespace TacSim.UI
             float x = Side;
             foreach (var (tab, _) in Tabs)
             {
+                if (!Has(tab)) continue;
                 var button = _tabs[tab].Button;
                 float wide = button.WordWidth;
                 TacSimPanelColumn.Stand(button.Root, x, TabsTop, wide, TabHeight);

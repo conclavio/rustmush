@@ -146,13 +146,13 @@ namespace TacSim.Tests
         public void EachTabHasItsBodyInTheWindow() => With("trade-exchange", stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })
-                foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab)))
+                foreach (var tab in ((TradeTerminalTab[])Enum.GetValues(typeof(TradeTerminalTab))).Where(stage.Hud.Terminal.Has))
                 {
                     stage.PressNamed(TacSimTerminal.TabName + tab);
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
                     var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
-                    Assert.AreEqual(5, bodies.Count);
+                    Assert.AreEqual(7, bodies.Count, "those of the two desks that do not stand yet wait beside the others");
                     var open = bodies.Single(body => body.gameObject.activeSelf);
                     Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : $"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));

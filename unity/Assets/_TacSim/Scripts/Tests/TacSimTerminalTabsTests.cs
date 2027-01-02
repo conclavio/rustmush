@@ -138,7 +138,7 @@ namespace TacSim.Tests
         [Test]
         public void NothingOfATabIsOnTheScreen_WhileItsHelpIs() => WithHelp((stage, asked) =>
         {
-            foreach (var tab in Tabs)
+            foreach (var tab in Tabs.Where(stage.Hud.Terminal.Has))
             {
                 stage.PressNamed(TacSimTerminal.TabName + tab);
                 string[] was = Bodies(stage);

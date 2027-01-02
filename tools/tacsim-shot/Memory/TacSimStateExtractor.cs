@@ -33,7 +33,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
     internal static readonly string[] LogSourceNames =
         ["Note", "Command", "Room", "Way", "QuestWay", "Speech", "Weather", "Page", "Ooc", "Channel", "Mail", "System", "Notice", "Fight", "Cockpit"];
-    internal static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing"];
+    internal static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing", "Money"];
     internal static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
     internal static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
     internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
@@ -370,7 +370,7 @@ public static partial class TacSimStateExtractor
     }
 
     /// <summary>
-    /// The desks that are open on this tab of the trade terminal, the one in front first, and at the works its open section. A desk stays open when the
+    /// The desks that are open on this tab of the trade terminal, the one in front first, and where the tab is a desk with a sidebar its open section. A desk stays open when the
     /// player turns to another tab, where nobody sees it. Of the History desks only one shows, and the others wait behind it.
     /// </summary>
     private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong hudInst, ulong econ, string? tab)
@@ -380,7 +380,13 @@ public static partial class TacSimStateExtractor
         {
             if (reader.IsUnityGameObjectActive(panel)) open.Add(name);
         }
-        if (tab == "History")
+        // One section is open at a time, by the name that the client gives it. Until each section of the prices has its page, their tab shows the older desks.
+        ulong desk = tab == "Money" ? reader.ReadObjectFieldPtr(hudInst, "<Money>k__BackingField") : tab == "History" ? reader.ReadObjectFieldPtr(hudInst, "<Prices>k__BackingField") : 0;
+        if (MonoMemoryReader.IsValidPtr(desk) && reader.ReadBoolField(desk, "<IsOffered>k__BackingField") == true)
+        {
+            if (reader.ReadStringField(desk, "<OpenSection>k__BackingField") is { Length: > 0 } shown) open.Add(shown);
+        }
+        else if (tab == "History")
         {
             ulong front = reader.ReadObjectFieldPtr(econ, "_frontDesk");
             // Without a front desk that is open, the client shows the last of these.

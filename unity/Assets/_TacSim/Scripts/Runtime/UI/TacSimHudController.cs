@@ -184,8 +184,11 @@ namespace TacSim.UI
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
-            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
+            bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.History && !IsHistoryOld;
+            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices ? ActiveTradeTab : (TradeTerminalTab?)null);
             Works?.FollowFeeds(isWorks, feeds);
+            Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
+            Prices?.FollowFeeds(isPrices, feeds);
             CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
@@ -226,6 +229,8 @@ namespace TacSim.UI
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
             Works?.Read();
+            Money?.Read();
+            Prices?.Read();
             GroundChart?.ReadFeeds();
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
@@ -505,6 +510,8 @@ namespace TacSim.UI
 
             Sailing?.Reset();
             Works?.Reset();
+            Money?.Reset();
+            Prices?.Reset();
             _tradeHelp?.Forget();
             Exchange?.Reset();
 
