@@ -10,15 +10,21 @@ namespace TacSim
     {
         private const double Usual = 24;
 
+        /// <summary>Never 0: while the clock stands it is the rate at which it ran last.</summary>
         public static double Now { get; private set; } = Usual;
 
-        /// <summary>The rate as a frame says it. One that is not there, or that no clock can run at, changes nothing.</summary>
+        /// <summary>The server has said that the clock of the game stands. Then no time of the game has a real one.</summary>
+        internal static bool IsStopped { get; private set; }
+
+        /// <summary>The rate as a frame says it. One that is not there changes nothing.</summary>
         public static void Read(JsonNode rate)
         {
-            if (rate.IsNumber && rate.AsDouble() > 0) Now = rate.AsDouble();
+            if (!rate.IsNumber) return;
+            IsStopped = rate.AsDouble() <= 0;
+            if (!IsStopped) Now = rate.AsDouble();
         }
 
         /// <summary>The next session can be with another server.</summary>
-        public static void Clear() => Now = Usual;
+        public static void Clear() => (Now, IsStopped) = (Usual, false);
     }
 }

@@ -26,6 +26,9 @@ namespace UnityEngine
         }
         public class PointerEventData
         {
+            public enum InputButton { Left, Right, Middle }
+            public InputButton button { get; set; }
+            public Camera enterEventCamera { get; set; }
             public Vector2 position { get; set; }
             public Vector2 delta { get; set; }
             public Vector2 scrollDelta { get; set; }

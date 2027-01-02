@@ -7,8 +7,8 @@
 //! short. This guard pins the seven the audit at `bf0b5f24` found and the owner raised, and
 //! each code cap that would otherwise hold a value under the floor, so none drifts back.
 //! Doc 41's salvage claim window, debt grace and RS.7 hold, raised by the RS window, are pinned
-//! here with RS.10's consent wait (8). Doc 48 §4.3's licence resale offer (12) is counted in real
-//! seconds at the live rate.
+//! here with RS.10's consent wait (8). Doc 48 §4.3's licence resale offer (12) and a payment's wait
+//! for a signature (13) are counted in real seconds at the live rate.
 
 use serde_json::Value;
 
@@ -144,6 +144,15 @@ fn survey_terms_are_at_least_28_ic_days() {
     );
 }
 
+/// 7a. How long a rig stands at its hole while the drill's question is open.
+#[test]
+fn the_drills_question_waits_at_least_28_ic_days() {
+    at_least(
+        "tacsim::surface::plan::CORE_WAIT_IC_SECS",
+        tacsim::surface::plan::CORE_WAIT_IC_SECS,
+    );
+}
+
 /// 8. Doc 41's waits (the RS window, cut RS.10): a salvage claim's contest window and the
 ///    shortest a deployment may set, a debt's grace (RS.5's charge and RS.7's fine, which holds a
 ///    carrier only past it), and a landholder's answer to a consent ask (silence or refusal).
@@ -246,6 +255,16 @@ fn a_licence_resale_offer_stands_at_least_28_ic_days() {
     at_least(
         "launch.json.example resale_offer_seconds",
         found * LIVE_IC_RATE,
+    );
+}
+
+/// 13. A payment's wait for a signature, counted in real seconds, at the live rate (owner,
+///     2027-01-01). It was 86,400 real seconds, 24 IC days.
+#[test]
+fn a_payment_waits_at_least_28_ic_days_for_a_signature() {
+    at_least(
+        "mush_economy::APPROVAL_TTL_SECS",
+        mush_economy::APPROVAL_TTL_SECS * LIVE_IC_RATE,
     );
 }
 

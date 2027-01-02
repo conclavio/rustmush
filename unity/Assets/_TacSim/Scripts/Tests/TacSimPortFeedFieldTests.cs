@@ -80,17 +80,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheStakeButtonOfTheRig_OpensTheClaims_AndSendsNothing()
-        {
-            OpenClient();
-            _coord.SurfaceStage.EnterSurfaceMode();
-            _sent.Clear();
-            Assert.IsTrue(_coord.Hud.Overlays.TriggerSurfaceActionSlot(3));
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(_coord.Hud.GroundChart.IsOpen && _coord.Hud.GroundChart.IsClaimsPaneOpen);
-        }
-
-        [Test]
         public void TheGroundChart_ShowsTheClaims_AndTheRegistryOfTheSiteThatIsPicked()
         {
             OpenClient();
@@ -108,30 +97,6 @@ namespace TacSim.Tests
             StringAssert.Contains("Rig 1 stands in block K at Ahuna Flank.", chart.ClaimRowsForTests.Shown);
             StringAssert.Contains("STAKE: You have no reading of your own of block K", chart.ClaimRowsForTests.Shown);
             StringAssert.Contains("Nobody claims", chart.RegistryRowsForTests.Shown);
-        }
-
-        [Test]
-        public void ThePostureButton_AndThePlaceOfARig_ComeFromTheFeed()
-        {
-            OpenClient();
-            _server.Frames["port.operations"]["rigs"] = ClaimsFeed.RigsAt(("#1", "ground"), ("#2", "bay"), ("#3", "away"));
-            _coord.SurfaceStage.EnterSurfaceMode();
-            string Rig(int slot, string mark, string cell) => $@"{{ ""slot"": {slot}, ""mark"": ""{mark}"", ""cell"": {cell}, ""charge_pct"": 80, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig {slot}"" }}";
-            void Map(string first) => _coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse($@"{{ ""width"": 8, ""height"": 8, ""rows"": [""8."",""8."",""8."",""8."",""8."",""8."",""8."",""8.""], ""you"": [3, 3],
-                ""site"": {{ ""site"": ""Ahuna Flank"", ""family_word"": ""carbon"", ""addressed"": 1, ""readings"": [], ""rigs"": [{first}, {Rig(2, "#2", "null")}, {Rig(3, "#3", "null")}] }} }}"));
-            Map(Rig(1, "#1", "[3, 3]"));
-            var overlays = _coord.Hud.Overlays;
-            string Post() => _coord.Hud.GetComponentsInChildren<Button>(true).Select(Label).Single(label => label != null && (label == "POST" || label.StartsWith("POST:")));
-            Assert.AreEqual("POST", Post(), "nothing is known yet");
-            Follow();
-            overlays.RefreshSurfaceHud();
-            Assert.AreEqual("POST: GUARD", Post());
-            StringAssert.Contains("BAY)", overlays.SurfaceRigButtonLabelsSnapshot);
-            StringAssert.Contains("AWAY)", overlays.SurfaceRigButtonLabelsSnapshot);
-            StringAssert.Contains("1 IN BAY", overlays.SurfaceFleetTriageSnapshot);
-            Map(Rig(1, "#9", "[3, 3]"));
-            overlays.RefreshSurfaceHud();
-            Assert.AreEqual("POST", Post(), "another rig in the same slot");
         }
 
         [Test]
@@ -156,7 +121,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ALoadBelowATonneIsNotEmpty_AndAFieldIsNoSoundedPocket()
+        public void ALoadBelowATonneIsNotEmpty()
         {
             OpenClient();
             var stage = _coord.SurfaceStage;
@@ -165,9 +130,9 @@ namespace TacSim.Tests
                 ""site"": {{ ""site"": ""Ahuna Flank"", ""addressed"": 1, ""readings"": [{{ ""target"": ""{target}"", ""grade"": ""fair"", ""grade_low"": ""lean"" }}],
                 ""rigs"": [{{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""hopper_kg"": {kg}, ""hopper_capacity_kg"": 12000 }}] }} }}"));
             Map("F-SE", 400);
-            Assert.AreEqual((1, 12, false), (stage.HopperLoadedTonnes, stage.HopperCapacityTonnes, stage.HasSoundedPocket));
+            Assert.AreEqual((1, 12), (stage.HopperLoadedTonnes, stage.HopperCapacityTonnes));
             Map("G71", 0);
-            Assert.AreEqual((0, true), (stage.HopperLoadedTonnes, stage.HasSoundedPocket));
+            Assert.AreEqual(0, stage.HopperLoadedTonnes);
         }
 
         [Test]

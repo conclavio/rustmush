@@ -67,9 +67,12 @@ namespace TacSim.UI
         public static readonly Color QuestFill = OnPanel(Amber, 0.08f);
         public static readonly Color HostileFill = OnPanel(Red, 0.10f);
 
-        public static readonly Color GroundRegolith = Rgb(20, 27, 36);
-        public static readonly Color GroundRock = Rgb(43, 53, 67);
-        public static readonly Color GroundIce = Rgb(29, 74, 99);
+        /// <summary>
+        /// The ground of a map, from dark to light. Each is told from the next by a contrast of 1.3 at least, and none is near the red, the green or the
+        /// amber of a state. Ground that nobody told is as dark as the card, with a dot in each cell.
+        /// </summary>
+        internal static readonly Color GroundShut = Rgb(4, 6, 9), GroundUntold = Panel, GroundUntoldDot = Rgb(50, 62, 78);
+        internal static readonly Color GroundLoose = Rgb(37, 45, 57), GroundOther = Rgb(66, 61, 81), GroundRock = Rgb(77, 88, 105), GroundIce = Rgb(44, 113, 147);
         public static readonly Color GroundGrass = Rgb(22, 32, 27);
         public static readonly Color GroundRoad = Rgb(57, 67, 79);
 

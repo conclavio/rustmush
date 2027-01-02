@@ -19,8 +19,8 @@ namespace TacSim.Tests
 
         private static string Act(string kind, long from = 10_000, long due = 12_400) => $@"{{ ""kind"": ""{kind}"", ""started_ic"": {from}, ""due_ic"": {due} }}";
 
-        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null") => JsonNode.Parse(
-            $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"", ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
+        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null", string site = "ahuna_port") => JsonNode.Parse(
+            $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"",{(state == "bay" ? "" : $@" ""site"": ""{site}"",")} ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
 
         /// <summary>A charge that nobody told is unknown: not 100, and not that of the rig before.</summary>
         [Test]
@@ -37,8 +37,7 @@ namespace TacSim.Tests
                 void Map(string one, string two) => surface.ApplySiteMapFrame(JsonNode.Parse($@"{{""width"":2,""height"":2,""rows"":["".."",""..""],""site"":{{""site"":""Occator Ridge"",""family"":""strategic"",""addressed"":1,
                     ""grid"":{{""x0"":0,""y0"":0,""span"":2,""cell_cm"":1000}},""hold"":{{""room_t"":80}},""readings"":[],""rigs"":[{{""slot"":1,""cell"":[1,1],""hopper_kg"":0,""hopper_capacity_kg"":6000{one}}},{{""slot"":2,""cell"":null,""hopper_kg"":0,""hopper_capacity_kg"":6000{two}}}]}}}}"));
                 Map(@",""charge_pct"":71", @",""charge_pct"":20");
-                Assert.AreEqual(((int?)71, (int?)71, (int?)20), (surface.ChargePct, surface.OwnedRigs[0].ChargePct, surface.OwnedRigs[1].ChargePct));
-                Assert.IsTrue(surface.OwnedRigs[1].IsLowBattery);
+                Assert.AreEqual(71, surface.ChargePct);
                 // The status of a rig has no such key, so the word of the map stands.
                 surface.ApplyTvStatusFrame(Status(1, "out", "null"));
                 Assert.AreEqual(71, surface.ChargePct);
@@ -47,10 +46,7 @@ namespace TacSim.Tests
                 Assert.IsNull(surface.ChargePct, "a map without the key");
                 Map(@",""charge_pct"":71", string.Empty);
                 Map(@",""charge_pct"":null", string.Empty);
-                Assert.AreEqual(((int?)null, (int?)null, (int?)null), (surface.ChargePct, surface.OwnedRigs[0].ChargePct, surface.OwnedRigs[1].ChargePct));
-                Assert.IsFalse(surface.OwnedRigs[1].IsLowBattery || surface.OwnedRigs[1].NeedsAttention);
-                game.Hud.Overlays.RefreshSurfaceHud();
-                StringAssert.Contains("BATTERY: ?%", string.Join("\n", game.Hud.GetComponentsInChildren<Text>(true).Select(text => text.text)));
+                Assert.AreEqual(((int?)null, "unknown"), (surface.ChargePct, surface.ChargeSaid));
             }
             finally
             {
@@ -458,98 +454,11 @@ namespace TacSim.Tests
             }
         }
 
-        private Button Surface(string name) => _coord.Hud.GetComponentsInChildren<Button>(true).First(one => one.name == name);
         private static string Says(Button button) => (button.interactable ? string.Empty : "off: ") + button.GetComponentInChildren<Text>(true).text;
 
         private void SurfaceMap(string rig, int hopper = 0) => _server.Panel("site.map", "keyframe", JsonNode.Parse($@"{{ ""width"": 8, ""height"": 8, ""rows"": [""8."",""8."",""8."",""8."",""8."",""8."",""8."",""8.""], ""you"": [3, 3],
             ""site"": {{ ""site"": ""Ahuna Flank"", ""addressed"": 1, ""readings"": [], ""rigs"": [{{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 90,
             ""hopper_kg"": {hopper}, ""hopper_capacity_kg"": 12000, ""act"": null, {rig} }}] }} }}"));
-
-        [Test]
-        public void TheButtonsOnTheGroundWaitWhileTheRigWorks_ButForWhatTheServerTakes()
-        {
-            float was = Time.unscaledTime;
-            try
-            {
-                OnThePadWithTwoRigs();
-                string run = @"""run"": { ""k"": 2, ""cycles"": 4, ""text"": ""drilling"" }, ""doing"": " + TacSimRigProgressTests.Cycle;
-                SurfaceMap(run);
-                RigSays(1, "out", TacSimRigProgressTests.Cycle);
-                Assert.IsTrue(_coord.SurfaceStage.IsExcursionActive);
-                After(1f);
-                foreach (string name in new[] { "CORE / DRILL", "UNLOAD HOPPER", "RECOVER RAMP", "RETURN TO BAY", "4. DRILL", "5. RECOVER", "3. DRIVE" })
-                    Assert.AreEqual("off: Mining, 1:39", Says(Surface($"Btn_{name}")), name);
-                foreach (string name in new[] { "SCAN 9 FIELDS", "SOUND POCKETS", "QUIET SND", "PLAN" })
-                    Assert.AreEqual(name, Says(Surface($"Btn_{name}")));
-                Assert.IsTrue(_coord.Hud.Overlays.IsSurfaceStopRunInteractable, "the run can be stopped");
-                // The card is drawn again meanwhile, and the button still says what the rig does.
-                _coord.Hud.Overlays.RefreshSurfaceHud();
-                After(0f);
-                Assert.AreEqual("off: Mining, 1:39", Says(Surface("Btn_CORE / DRILL")));
-                _sent.Clear();
-                for (int key = 2; key < 8; key++) if (key != 3 && key != 6) _coord.Hud.Overlays.TriggerSurfaceActionSlot(key);
-                CollectionAssert.IsEmpty(_sent, "the keys press the same buttons");
-
-                // A scan from the drilling rig: nothing else goes until it is done.
-                RigSays(1, "out", @"{ ""kind"": ""scan"", ""started_ic"": 10024, ""due_ic"": 10624 }", @"{ ""k"": 2 }");
-                foreach (string name in new[] { "SCAN 9 FIELDS", "SOUND POCKETS", "CORE / DRILL", "QUIET SND" })
-                    Assert.AreEqual("off: Scanning, 0:25", Says(Surface($"Btn_{name}")), name);
-                Assert.IsTrue(_coord.Hud.Overlays.IsSurfaceStopRunInteractable);
-
-                // A plan works the rig: it is cleared first, and that also stops the run.
-                const string plan = @"{ ""state"": ""live"", ""step"": 1, ""steps"": 2, ""text"": ""Plan 1"" }";
-                SurfaceMap(run + $@", ""plan"": {plan}");
-                _server.Panel("tv.status", "keyframe", TacSimRigProgressTests.Status(1, "out", TacSimRigProgressTests.Cycle, plan: plan));
-                _server.Client.PumpMainThread();
-                After(0f);
-                foreach (string name in new[] { "Btn_SCAN 9 FIELDS", "Btn_SOUND POCKETS", "Btn_QUIET SND", "SurfaceStopRunBtn" })
-                    Assert.AreEqual("off: Mining, 1:39", Says(Surface(name)), name);
-                Assert.IsTrue(Surface("SurfaceAutoPlanBtn").interactable);
-
-                // It is done, and the hopper is full.
-                SurfaceMap(@"""run"": null, ""doing"": null", hopper: 12000);
-                RigSays(1, "out", "null");
-                Assert.AreEqual("SCAN 9 FIELDS", Says(Surface("Btn_SCAN 9 FIELDS")));
-                Assert.AreEqual("RECOVER RAMP", Says(Surface("Btn_RECOVER RAMP")));
-                Assert.AreEqual("off: CORE / DRILL", Says(Surface("Btn_CORE / DRILL")), "it is off for a reason of its own");
-            }
-            finally
-            {
-                Time.unscaledTime = was;
-            }
-        }
-
-        [Test]
-        public void AFieldThatIsOpenHereIsSaidOnTheCard_AndTheButtonsWaitUntilItSettles()
-        {
-            const string line = "Field 1 is being fought on Ahuna Flank. Surface work there waits until it settles.";
-            void Open(string at)
-            {
-                _server.Frames["port.operations"]["open_fields"]["rows"] = JsonNode.Parse($@"[{{ ""ordinal"": 1, ""site"": ""x"", ""port_name"": ""{at}"" }}]");
-                _server.Change("port.operations/open_fields");
-                Follow();
-                // The answer is read in the next frame.
-                Follow();
-            }
-            bool CardSays() => _coord.Hud.GetComponentsInChildren<Text>(true).Any(text => text.text.Contains(line));
-            _server.Frames["port.operations"]["aboard_docked_port_name"] = JsonNode.FromString("Ahuna Flank");
-            OnThePadWithTwoRigs();
-            Open("Occator Rim");
-            SurfaceMap(@"""run"": null, ""doing"": null");
-            RigSays(1, "out", "null");
-            Follow();
-            Assert.AreEqual((false, "CORE / DRILL"), (CardSays(), Says(Surface("Btn_CORE / DRILL"))));
-
-            Open("Ahuna Flank");
-            Assert.IsTrue(CardSays());
-            foreach (string name in new[] { "SCAN 9 FIELDS", "SOUND POCKETS", "CORE / DRILL", "UNLOAD HOPPER", "3. DRIVE" })
-                Assert.AreEqual("off: Field 1 is open", Says(Surface($"Btn_{name}")), name);
-            Assert.AreEqual("RECOVER RAMP", Says(Surface("Btn_RECOVER RAMP")), "a rig that has left the field comes home");
-            Assert.AreEqual(line, _coord.Hud.RigProgress.WhyNot("+tv/1 drive 4,5 go"));
-
-            Open("Occator Rim");
-            Assert.AreEqual((false, "CORE / DRILL"), (CardSays(), Says(Surface("Btn_CORE / DRILL"))));
-        }
 
         [Test]
         public void APressOrAClickForABusyRigSaysWhatItDoes_AndATypedOrderGoesToTheServer()
@@ -577,7 +486,6 @@ namespace TacSim.Tests
                 callouts.ResetSessionState();
                 Drive();
                 Assert.IsEmpty(callouts.LastShownText, "a key that is held down says it once");
-                Assert.IsFalse(_coord.Hud.Overlays.TriggerSurfaceActionSlot(5));
                 CollectionAssert.IsEmpty(Sent());
 
                 _coord.Hud.ChatInputForTests.text = "+tv/1 recover go";
@@ -668,7 +576,7 @@ namespace TacSim.Tests
     internal sealed class TacSimRigProgressPlaceTests
     {
         [Test]
-        public void FourBarsCoverNothing_OnADeckAndOnTheGround_AndAtTheHelmThePanelHasThem()
+        public void FourBarsCoverNothing_OnADeck_AndAtTheHelmAndOnTheGroundTheScreenHasThem()
         {
             using var stage = new ScreenStage(ScreenPictures.All.First(one => one.Id == "rig-progress"));
             stage.Pass(ScreenStage.SettleMs);
@@ -686,7 +594,7 @@ namespace TacSim.Tests
                     room.Arrange(screen, false);
                     var bars = room.Place(room.Named(TacSimRigProgress.PanelName), screen);
                     Assert.AreEqual(first ??= bars, bars, "it stays in one place");
-                    foreach (string name in TacSimWindowRoom.PartNames.Concat(TacSimWindowRoom.RightCards).Concat(new[] { "SurfaceRoverActions" }).Except(new[] { TacSimRigProgress.PanelName }))
+                    foreach (string name in TacSimWindowRoom.PartNames.Concat(TacSimWindowRoom.RightCards).Except(new[] { TacSimRigProgress.PanelName }))
                         if (Part(name) is { } part) Assert.IsFalse(bars.Overlaps(room.Place(part, screen)), $"{name} {where} at {screen.x}");
                 }
             }
@@ -696,14 +604,20 @@ namespace TacSim.Tests
             Assert.AreEqual((TacSimActiveStage.ShipHelmSeated, TacSimHelmBoard.Pad), (stage.Game.ActiveStage, stage.Hud.HelmState.Board));
             Assert.IsNull(Part(TacSimRigProgress.PanelName), "the panel of the helm has a row for each of them");
             for (int slot = 1; slot <= TacSimRigProgress.MostRigs; slot++) StringAssert.Contains($"Rig {slot}: ", stage.Hud.Helm.Words);
+            stage.OnSite(OnTheGround(), OnTheGround());
+            // The question for the map of the last rig that reported goes out.
+            ScreenStage.AMoment();
+            stage.Pass(ScreenStage.SettleMs);
             stage.Push("site.map", OnTheGround());
-            Check("on the ground");
+            stage.Pass(ScreenStage.SettleMs);
             Assert.AreEqual(TacSimActiveStage.PlanetarySurface, stage.Game.ActiveStage);
+            Assert.IsNull(Part(TacSimRigProgress.PanelName), "the line over the slots has a row for each of them");
+            for (int slot = 1; slot <= TacSimRigProgress.MostRigs; slot++) StringAssert.Contains($"Rig {slot}: ", stage.Hud.Ground.PartOf(TacSimGroundPlace.GoesOn).Words);
         }
 
         private static JsonNode OnTheGround()
         {
-            var map = ScreenStage.Fixture("site/site_map.json");
+            var map = ScreenStage.AroundTheRig("site/site_map.json");
             map["site"]["rigs"][0]["doing"] = JsonNode.Parse(TacSimRigProgressTests.Cycle);
             return map;
         }

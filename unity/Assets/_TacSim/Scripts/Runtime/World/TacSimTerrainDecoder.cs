@@ -1061,17 +1061,15 @@ namespace TacSim.World
             };
         }
 
+        private static readonly Color GroundRead = new Color(0.46f, 0.52f, 0.60f), GroundPit = new Color(0.17f, 0.16f, 0.17f), GroundClaim = new Color(0.66f, 0.68f, 0.72f);
+
         public static Color ColorForTerrain(TerrainCellClass cls, string biome, float elevM, char overlayGlyph = '\0')
         {
-            if (overlayGlyph == '3') return new Color(0.20f, 0.92f, 0.55f); // Rich ore reading
-            if (overlayGlyph == '2') return new Color(0.32f, 0.78f, 0.88f); // Fair ore reading
-            if (overlayGlyph == '1') return new Color(0.45f, 0.62f, 0.85f); // Lean ore reading
-            // At a site with echoes: odd, strong and faint, in place of the three grades.
-            if (overlayGlyph == '*') return new Color(0.78f, 0.40f, 0.80f);
-            if (overlayGlyph == '!') return new Color(0.32f, 0.78f, 0.88f);
-            if (overlayGlyph == ';') return new Color(0.45f, 0.62f, 0.85f);
-            if (overlayGlyph == 'v' || overlayGlyph == 'V') return new Color(0.48f, 0.30f, 0.18f); // Worked pit
-            if (overlayGlyph == '#') return new Color(0.82f, 0.65f, 0.22f); // Claim boundary
+            // What was read there, rich or lean, strong or faint, has one look: the name over the mark says which, and no place looks better than another.
+            if (overlayGlyph is '3' or '2' or '1' or '*' or '!' or ';') return GroundRead;
+            if (overlayGlyph is 'v' or 'V') return GroundPit;
+            // The edge of a claim. Amber is the quest alone.
+            if (overlayGlyph == '#') return GroundClaim;
 
             bool mars = !string.IsNullOrEmpty(biome) && (biome.Contains("desert") || biome.Contains("mars"));
             bool arctic = !string.IsNullOrEmpty(biome) && (biome.Contains("arctic") || biome.Contains("winter"));

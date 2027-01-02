@@ -194,6 +194,9 @@ pub struct SurfaceTickState {
     /// **Doc 20 cut SM.11** (lead ruling 6): a rig parked where it stands (or its operator
     /// ashore), retried no sooner than this IC instant.
     stranded: BTreeMap<ObjId, i64>,
+    /// **The rigs whose pilot is asked whether to go deeper**: the ordinal that the rig stood at and the
+    /// IC instant before which the tick does not ask again. Lost to a restart, and worked out anew.
+    asked: BTreeMap<ObjId, (u32, i64)>,
     /// **Doc 20 cut SM.11**: the waits told to a connected author this boot, `(tv, seq, wait code)`.
     plan_told_waits: BTreeSet<(u32, u32, u8)>,
     /// **Doc 20 cut SM.11** (the reviewer's R1): the queued unloads held on a full marker ring
@@ -213,6 +216,15 @@ pub struct SurfaceTickState {
 pub fn plan_wait_for_tests(w: &World, tv: ObjId) -> Option<(u32, i64)> {
     w.module_state::<SurfaceTickState>()
         .and_then(|state| state.plan_waits.get(&tv).copied())
+}
+
+/// **Test hook**: the wait that the tick has cached for a rig whose pilot is asked whether to go
+/// deeper, as `(ordinal, until_ic)`, if any. Reads only.
+#[doc(hidden)]
+#[must_use]
+pub fn question_wait_for_tests(w: &World, tv: ObjId) -> Option<(u32, i64)> {
+    w.module_state::<SurfaceTickState>()
+        .and_then(|state| state.asked.get(&tv).copied())
 }
 
 /// What one fire did, for tests and status renders.
@@ -866,8 +878,10 @@ fn backing_off(state: &SurfaceTickState, key: ActKey) -> bool {
 /// live for the rig's lessee, with no act, run or queued unload, outside its back-off and its
 /// cached wait of the same `seq` (`Busy` is never cached), ordered by `(last.at_ic or the filing,
 /// tv)`; **plan untold** — [`plan_untold`]; **idle** — an open excursion, nothing in flight, no
-/// live plan for the lessee, [`RigRecord::idle_due`]` ≤ now`, outside its back-off and the
-/// stranded retry, ordered by its idle instant.
+/// live plan for the lessee, the shorter wait of [`RigRecord::idle_due`] over, outside its back-off,
+/// the stranded retry and the cached wait of an open question, ordered by its idle instant. Whether a
+/// question is open is the visit's to work out ([`home_at`]): that walks every rig, and this filter
+/// runs for each record at each fire.
 #[allow(clippy::too_many_lines)] // one reason after another, then the order and the cap
 pub(crate) fn candidates(
     records: Vec<RigRecord>,
@@ -980,7 +994,7 @@ pub(crate) fn candidates(
                     })
                 });
             let idle_at = record
-                .idle_due()
+                .idle_due(false)
                 .filter(|_| quiet && live.is_none() && record.excursion.is_some())
                 .filter(|due| *due <= now)
                 .filter(|_| {
@@ -988,6 +1002,12 @@ pub(crate) fn candidates(
                         .stranded
                         .get(&record.tv)
                         .is_none_or(|retry| *retry <= now)
+                })
+                .filter(|_| {
+                    state
+                        .asked
+                        .get(&record.tv)
+                        .is_none_or(|(ordinal, until)| *ordinal != record.ordinal || *until <= now)
                 })
                 .filter(|_| rest(idle_attempt(&record)));
             let claim_at = claims(&record)
@@ -2308,6 +2328,141 @@ fn plan_step(
     }
 }
 
+/// **Whether the idle return ever drives this rig home.** The tick asks it before it does, and the
+/// feeds before they say when (`home_ic`).
+pub(crate) fn returns_alone(w: &World, record: &RigRecord) -> bool {
+    // Carrier teleoperation's idle recall is not an instruction to pilot a
+    // physical detachment slot. Its operator (or actual NPC order driver)
+    // chooses recovery through the normal admitted action.
+    if record.field_crew.is_some() {
+        return false;
+    }
+    // Doc 36 cut GC.5 (Q-36-22): a rig that cannot drive under its own power — a casualty or a
+    // wreck — has no way home; it lies where it is until it is towed, or written off.
+    !mush_tactics::module::unit_of(w, record.tv)
+        .and_then(|cells| crate::field_ops::assess_tacsim_unit(cells, None).ok())
+        .is_some_and(|assessment| {
+            !assessment.can_move
+                || matches!(
+                    assessment.state,
+                    crate::field_ops::OperationalState::Immobile
+                        | crate::field_ops::OperationalState::Disabled
+                        | crate::field_ops::OperationalState::Wreck
+                        | crate::field_ops::OperationalState::Irrecoverable
+                )
+        })
+}
+
+/// **How long the tick goes by its last answer that a question is open**, IC seconds. The pilot's own
+/// acts end the wait at once, by the record. What another pilot does to the hole, or a change of the
+/// lease, is seen at most this much later: the rig then starts for home up to an IC hour late, and
+/// never early.
+const ASKED_WAIT_IC_SECS: i64 = 3_600;
+
+/// **When a rig that waits out on its site drives home by itself**, as things stand; `None` while it acts,
+/// runs, has an unload queued, works a plan, is in the bay or has no lessee. The one rule of the idle
+/// return: 28 IC days while its pilot is asked whether to go deeper, and an IC day where nothing is asked
+/// ([`RigRecord::idle_due`]). The tick goes by it, and so does everything that shows the instant. It says
+/// nothing of a rig that cannot drive, or whose charge does not reach the ramp: that one stays out.
+pub(crate) fn home_at(
+    w: &World,
+    reads: &dyn crate::port::site_map::SurfaceReads,
+    record: &RigRecord,
+) -> Option<i64> {
+    let lessee = crate::port::yard::rig_lease(w, record.tv)?.pilot;
+    if record.act.is_some()
+        || record.run.is_some()
+        || record.queued.is_some()
+        || record.excursion.is_none()
+        || record.live_plan_for(lessee).is_some()
+    {
+        return None;
+    }
+    record.idle_due(crate::surface::lode::words::is_asked(w, reads, record))
+}
+
+/// The rig of a lease as its idle return drives it: nobody's hand, and no crew.
+fn idle_rig(lease: crate::port::tv::TvLease) -> crate::surface::act::RigAt {
+    crate::surface::act::RigAt {
+        crew: None,
+        field_order: None,
+        tv: lease.tv,
+        slot: lease.slot,
+        mark: lease.mark.clone(),
+        hull: lease.hull,
+        record: lease,
+    }
+}
+
+/// The way home of the idle return: the recover's own plan as the open excursion's operator, and the
+/// charge that it takes.
+fn idle_way(
+    w: &World,
+    handles: &PortHandles,
+    record: &RigRecord,
+    operator: ObjId,
+    rig: &crate::surface::act::RigAt,
+    peeks: &mut crate::surface::Peeks,
+) -> Result<(), crate::surface::act::Refusal> {
+    let battery = handles.surface_tools.as_ref().and_then(|tools| {
+        crate::surface::act::rig_battery_id(w, rig.tv)
+            .and_then(|id| crate::surface::act::battery_of(tools, &id).copied())
+    });
+    let rates = crate::surface::act::rig_rates(w, rig.tv, battery.as_ref());
+    let plan = crate::surface::act::recover_plan(w, operator, rig, peeks, rates)?;
+    let ramp = ramp_label(w, rig.hull);
+    crate::surface::act::leg_home(record, &plan, battery.as_ref(), rig, &ramp)
+}
+
+/// **Whether the server would take the idle return of this rig as things stand**, for what says when it
+/// comes home (`home_ic`). The start refuses it while a field is open on the site, but for a rig that has
+/// left the field, and to a tug at work and both ends of a tow. And the tick does not start it where the
+/// charge does not reach the ramp, where there is no way, and without the operator aboard. Ground that is
+/// not read yet says nothing against it.
+pub(crate) fn return_is_open(
+    w: &World,
+    reads: &dyn crate::port::site_map::SurfaceReads,
+    handles: &PortHandles,
+    record: &RigRecord,
+) -> bool {
+    use crate::surface::act::Refusal;
+    let (Some(lease), Some(excursion)) = (
+        crate::port::yard::rig_lease(w, record.tv),
+        record.excursion.as_ref(),
+    ) else {
+        return false;
+    };
+    if !returns_alone(w, record) {
+        return false;
+    }
+    let site = &excursion.site;
+    let field = crate::surface::site_record::open_field_except(
+        |_| reads.site_record(site),
+        site,
+        Some(record.tv),
+    );
+    let tow = reads.site_record(site).map(|found| {
+        found.and_then(|found| {
+            crate::surface::tow::start_refusal(&found, record.tv, ActKind::Recover)
+        })
+    });
+    if !matches!((field, tow), (Ok(None), Ok(None))) {
+        return false;
+    }
+    let mut peeks = crate::surface::Peeks::default();
+    !matches!(
+        idle_way(
+            w,
+            handles,
+            record,
+            excursion.operator,
+            &idle_rig(lease),
+            &mut peeks
+        ),
+        Err(Refusal::LegShort { .. } | Refusal::Far { .. } | Refusal::NotAboard { .. })
+    )
+}
+
 /// **The idle return at the tick** (doc 20 cut SM.11; lead ruling 6): the recover's world plan as
 /// the open excursion's operator — its way home affordable: the recover submitted with `by: idle`
 /// keyed `tacsim.surface/{tv}/{ordinal}/idle` under the attempt rule; its leg short of the charge:
@@ -2323,30 +2478,10 @@ fn idle_step(
     stats: &mut SurfaceFireStats,
 ) -> Step {
     use crate::surface::act::Refusal;
-    // Carrier teleoperation's idle recall is not an instruction to pilot a
-    // physical detachment slot. Its operator (or actual NPC order driver)
-    // chooses recovery through the normal admitted action.
-    if record.field_crew.is_some() {
+    if !returns_alone(ctx.w, record) {
         return Step::Worked;
     }
     let tv = record.tv;
-    // Doc 36 cut GC.5 (Q-36-22): a rig that cannot drive under its own power — a casualty or a
-    // wreck — has no way home; it lies where it is until it is towed, or written off.
-    if mush_tactics::module::unit_of(ctx.w, tv)
-        .and_then(|cells| crate::field_ops::assess_tacsim_unit(cells, None).ok())
-        .is_some_and(|assessment| {
-            !assessment.can_move
-                || matches!(
-                    assessment.state,
-                    crate::field_ops::OperationalState::Immobile
-                        | crate::field_ops::OperationalState::Disabled
-                        | crate::field_ops::OperationalState::Wreck
-                        | crate::field_ops::OperationalState::Irrecoverable
-                )
-        })
-    {
-        return Step::Worked;
-    }
     let now = ctx.w.world_ic_now().at;
     let retry = now.saturating_add(crate::surface::plan::IDLE_PARK_IC_SECS);
     // Doc 20 cut SM.12b: the one lessee reader (`yard::rig_lease`), so a yard rig left idle on
@@ -2357,30 +2492,20 @@ fn idle_step(
     ) else {
         return Step::Worked;
     };
+    // Before the way home is planned: a rig that waits is neither sent home nor called stranded.
+    match home_at(ctx.w, &*ctx, record) {
+        Some(at) if at <= now => {}
+        Some(at) => {
+            let until = at.min(now.saturating_add(ASKED_WAIT_IC_SECS));
+            state.asked.insert(tv, (record.ordinal, until));
+            return Step::Worked;
+        }
+        None => return Step::Worked,
+    }
     let operator = excursion.operator;
-    let rig = crate::surface::act::RigAt {
-        crew: None,
-        field_order: None,
-        tv,
-        slot: lease.slot,
-        mark: lease.mark.clone(),
-        hull: lease.hull,
-        record: lease,
-    };
-    let battery = handles.surface_tools.as_ref().and_then(|tools| {
-        crate::surface::act::rig_battery_id(ctx.w, tv)
-            .and_then(|id| crate::surface::act::battery_of(tools, &id).copied())
-    });
-    let rates = crate::surface::act::rig_rates(ctx.w, tv, battery.as_ref());
+    let rig = idle_rig(lease);
     let mut peeks = crate::surface::Peeks::default();
-    let planned = {
-        let w: &World = ctx.w;
-        crate::surface::act::recover_plan(w, operator, &rig, &mut peeks, rates).and_then(|plan| {
-            let ramp = ramp_label(w, rig.hull);
-            crate::surface::act::leg_home(record, &plan, battery.as_ref(), &rig, &ramp)
-                .map(|()| plan)
-        })
-    };
+    let planned = idle_way(ctx.w, handles, record, operator, &rig, &mut peeks);
     // Doc 20 cut SM.12c (the cost lane): the idle return's peeks too (its recover plan searches
     // no leg through `decide_walk`, so `searches` gains nothing here; the site peeks count).
     add_peeks(stats, &peeks);
@@ -4778,6 +4903,32 @@ mod tests {
                 .all(|c| !c.3),
             "a live plan is never idle"
         );
+    }
+
+    /// **A rig whose pilot is asked rests** until the tick asks again, or until it has acted since. Its
+    /// own test: in the one above, its records tipped the stack frame over the lint's limit.
+    #[test]
+    fn a_rig_whose_pilot_is_asked_rests() {
+        let now = 100_000;
+        let launched = now - crate::surface::plan::IDLE_PARK_IC_SECS;
+        let idle = PlanReads {
+            lessee: &lessee_7,
+            shown: &nothing_shown,
+            helm: &helm_8,
+        };
+        let ordinal = out_idle(1, launched).ordinal;
+        for (of, until, picked) in [
+            (ordinal, now + 1, 0),
+            (ordinal, now, 1),
+            (ordinal + 1, now + 1, 1),
+        ] {
+            let mut state = SurfaceTickState::default();
+            state.asked.insert(ObjId(1), (of, until));
+            let rigs = vec![out_idle(1, launched)];
+            let (found, _) = candidates(rigs, now, |_| (0, 0), |_| None, |_| None, &state, &idle);
+            assert_eq!(found.len(), picked, "asked at act {of} until {until}");
+            assert!(found.iter().all(|c| c.idle), "picked to drive home");
+        }
     }
 
     /// **A plan untold is a candidate even inside the step's back-off** (doc 20 cut SM.11). Its

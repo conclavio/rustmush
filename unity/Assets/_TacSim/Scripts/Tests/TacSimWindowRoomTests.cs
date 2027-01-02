@@ -169,7 +169,7 @@ namespace TacSim.Tests
             var overview = stage.Hud.TacticalOverview;
             var drawer = room.Named("TacticalOverviewDrawer");
             float Height() => drawer.offsetMax.y - drawer.offsetMin.y;
-            overview.BindControllers(null, null, null);
+            overview.BindControllers(null, null);
             overview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
             Assert.AreEqual(24f, Height(), 0.01f, "nothing in range");
             overview.SetFilter(TacticalOverviewFilter.Primary);
@@ -393,6 +393,7 @@ namespace TacSim.Tests
                 {
                     "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "ActiveRpSceneBanner", "PinnedObjectiveTracker", "CommsDrawer",
                     "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
+                    TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
                 }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
                 Assert.Greater(names.Length, 2);
                 for (int a = 0; a < names.Length; a++)
@@ -413,7 +414,7 @@ namespace TacSim.Tests
             {
                 RectTransform[] Parts() => room.Named("ArenaSquadOrderBar") is { } bar && id == "cockpit-seat"
                     ? bar.parent.Cast<Transform>().Select(one => (RectTransform)one).Where(one => one.gameObject.activeInHierarchy && one.GetComponentInChildren<Graphic>() != null).ToArray()
-                    : new[] { room.Named("SurfaceRoverActions"), room.Named("QuarryCard") };
+                    : new[] { TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox }.Select(room.Named).ToArray();
                 stage.Hud.QuestJournal.SetOpen(false);
                 room.SidePanel = null;
                 room.Arrange(screen, false);

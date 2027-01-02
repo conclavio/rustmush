@@ -533,7 +533,7 @@ namespace TacSim.UI
             get
             {
                 if (Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
-                if (Overlays != null && Overlays.IsSurfaceActionBarActive) return "Surface Rig";
+                if (IsOnGround) return "Surface Rig";
                 if ((_lastQuickActionSeated ?? false) || (Overlays != null && Overlays.IsSpaceHelmActionBarActive)) return "Space Helm";
                 string k = _lastQuickActionKey ?? string.Empty;
                 if (k.StartsWith("interior:", StringComparison.OrdinalIgnoreCase)) return "Ship Deck";
@@ -1050,7 +1050,7 @@ namespace TacSim.UI
             if (slot.StandsOut) HighlightedQuestQuickActionCount++;
             var button = IsOnHelmStrip ? AddToHelmStrip(slot) : _quickBar.Add(slot);
             _quickSlotButtons.Add(button);
-            if (slot.RigOrder != null) RigProgress.Watch(button, () => Overlays.SurfaceLine(slot.RigOrder) ?? slot.RigOrder);
+            if (slot.RigOrder != null) RigProgress.Watch(button, () => TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(slot.RigOrder, SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1) ?? slot.RigOrder);
         }
     }
 }

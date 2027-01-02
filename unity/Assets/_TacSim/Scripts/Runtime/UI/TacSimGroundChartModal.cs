@@ -1714,6 +1714,7 @@ namespace TacSim.UI
                 MushProtocol.EscapeUnityRichText(active.Site),
                 MushProtocol.EscapeUnityRichText(active.Venue));
             sb.Append(active.About?.MarkupWithKind);
+            sb.Append(TacSimRaiderWords.Markup(active.Venue));
             sb.AppendFormat(CultureInfo.InvariantCulture, "COORDS: <b>{0:0.0}° lat, {1:0.0}° lon</b>", active.LatMdeg / 1000.0, active.LonMdeg / 1000.0);
             if (!string.IsNullOrEmpty(active.Tenure))
                 sb.AppendFormat("   |   TENURE: <b>{0}</b>", MushProtocol.EscapeUnityRichText(active.Tenure));

@@ -28,7 +28,7 @@ namespace TacSim.Tests
                 foreach (var (week, ask) in new[] { (0, 9_800L), (1, 9_800L), (2, 9_900L), (4, 9_900L), (5, 10_000L) }) periods.Add(Kept(week, ask, null));
                 Put(Made.RowOf(stage.Server, "market_history", Ice), ("periods", periods), ("latest_ask_minor", Num(10_000)), ("latest_bid_minor", JsonNode.Null));
                 Finance(stage.Server)["now_ic"] = Num(5L * 604_800L + 200_000L);
-                SetBook(stage.Server, Book(Ice, "water ice", List(Ask(10_000, 9_600)), List(Made.Lot(9_000, 12)), List(), 9_900, 0));
+                SetBook(stage.Server, Book(Ice, "water ice", List(Made.Ask(10_000, 9_600)), List(Made.Lot(9_000, 12)), List(), 9_900, 0));
                 Made.Trade(stage.Server)["listings"].Add(Put(Offer(91, "ask", Ice, "water ice", 12, 9_000, "person"), ("is_exact_lot", Yes(true))));
             }, PickGood(Ice)),
             // Recorded: the book of water ice of Stickney Yards, whose buyer wants more than it can pay for now.
@@ -160,7 +160,7 @@ namespace TacSim.Tests
             Put(lot, ("is_listed", Yes(false)), ("can_split", Yes(true)), ("can_dissolve", Yes(true)), ("can_merge", JsonNode.Null), ("split_blocked_text", JsonNode.Null), ("dissolve_blocked_text", JsonNode.Null), ("merge_blocked_text", JsonNode.Null));
             finance["my_listings"] = Put(List(), ("open_listing_count", Num(0)), ("max_listings", Num(32)));
             Made.Trade(stage.Server)["listings"].AsArray().RemoveAll(row => row.Long("id") == 88);
-            SetBook(stage.Server, Book(Alloy, AlloyLabel, List(Ask(45_000, 6_989)), List(), List(Bid(44_900, 10, 44_900)), 45_000, 450_000));
+            SetBook(stage.Server, Book(Alloy, AlloyLabel, List(Made.Ask(45_000, 6_989)), List(), List(Bid(44_900, 10, 44_900)), 45_000, 450_000));
         }
     }
 }

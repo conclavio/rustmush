@@ -104,6 +104,8 @@ struct Roster {
     fitted: bool,
     /// Ahuna Flank is the lode test's trial site.
     lode: bool,
+    /// The server has no geology key, so the ground layer is off.
+    keyless: bool,
 }
 
 /// **The whole fitted catalog's tactics module** (doc 17h cut M8e E6a; doc 44 unit MW.13): the
@@ -220,10 +222,12 @@ fn boot_over(
     let (_, registry) = mush_testkit::boot_world();
     let mut engine = mush_core::Engine::with_modules(world, registry, roster.modules())
         .expect("the roster composes");
-    assert!(tacsim::surface::install_geology(
-        &mut engine.world,
+    let geology = if roster.keyless {
+        GeologyBoot::NotConfigured
+    } else {
         GeologyBoot::Key(secret(KEY_1))
-    ));
+    };
+    assert!(tacsim::surface::install_geology(&mut engine.world, geology));
     let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
     engine
         .modules_loaded(store, &mut out, &mut fx)

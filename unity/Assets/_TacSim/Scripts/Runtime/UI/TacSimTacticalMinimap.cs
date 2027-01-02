@@ -12,10 +12,9 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Unified WoW / EverQuest-style Corner Tactical Minimap of the three stages where the player steers something. While they walk it
-    /// is off, and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead:
+    /// Unified WoW / EverQuest-style Corner Tactical Minimap of the two stages where the player flies or fights. While they walk it is off,
+    /// and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead. On the ground with a rig that is <see cref="TacSimGroundMapCard"/>:
     /// - Orbital Space: live 360° holo-radar of ships, asteroids, and torpedoes + click blip to lock/approach
-    /// - Planetary Surface: live `site.map` terrain &amp; ore wash radar + click cell to drive rover
     /// - OOC Arena: live `arena.map` tactical battlefield radar + team pips + key spots
     ///
     /// Automatically shifts cleanly to Mid-Left (below Player Unit Frame, above CommsDrawer) whenever a
@@ -24,7 +23,6 @@ namespace TacSim.UI
     public sealed class TacSimTacticalMinimap : MonoBehaviour
     {
         public event Action<string, bool> OnOrbitalBlipClicked;
-        public event Action<int, int> OnSurfaceCellClicked;
         public event Action<string> OnArenaMinimapContactClicked;
         public event Action<int, int> OnArenaMinimapCellClicked;
         public event Action<int> OnReplayMinimapUnitClicked;
@@ -35,7 +33,6 @@ namespace TacSim.UI
         public bool IsVisible => _root != null && _root.activeSelf;
         public TacSimActiveStage ActiveStage { get; private set; } = TacSimActiveStage.StationWalk;
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
-        public Color HeaderColor => _headerText != null ? _headerText.color : Color.clear;
         public string SpaceRadarRingsScaleSnapshot => _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf ? (_spaceRangeRingsText.text ?? string.Empty) : string.Empty;
         public int LastArenaMinimapContactBlipCount => _arenaContactHits.Count;
         public int LastReplayMinimapUnitCount => _replayUnitHits.Count;
@@ -112,7 +109,6 @@ namespace TacSim.UI
         private Color32[] _pixels;
 
         private SpaceFlightController _space;
-        private SurfaceMiningController _surface;
         private OocArenaController _arena;
 
         private float _zoom = 1.0f;
@@ -121,9 +117,6 @@ namespace TacSim.UI
         public bool IsZoomOutInteractable => _zoomOutBtn != null && _zoomOutBtn.interactable;
         public bool IsZoomInInteractable => _zoomInBtn != null && _zoomInBtn.interactable;
         private float _nextRedrawAt;
-        private string _questStepTag = string.Empty;
-        private bool _questRecoverRigFirst;
-        private bool _questOreHoldReady;
 
         // Cached clickable bounds in UV space `[0,1]` for the blips, the contacts and the units of a replay
         private readonly List<(Vector2 uv, string id, bool isRock)> _orbitalBlipHits = new List<(Vector2, string, bool)>();
@@ -133,9 +126,6 @@ namespace TacSim.UI
         private float _arenaMinCellY;
         private float _arenaSpanCellsX = 64f;
         private float _arenaSpanCellsY = 64f;
-        private int _surfaceOriginX;
-        private int _surfaceOriginY;
-        private int _surfaceSpanCells = 32;
 
         private sealed class MinimapClickRelay : MonoBehaviour, IPointerClickHandler
         {
@@ -222,11 +212,9 @@ namespace TacSim.UI
             StationWorldController station,
             ShipInteriorController ship,
             SpaceFlightController space,
-            SurfaceMiningController surface,
             OocArenaController arena)
         {
             _space = space;
-            _surface = surface;
             _arena = arena;
         }
 
@@ -235,24 +223,9 @@ namespace TacSim.UI
             _zoom = 1.0f;
             RefreshZoomButtonStates();
             IsCollapsed = false;
-            _questStepTag = string.Empty;
-            _questRecoverRigFirst = false;
-            _questOreHoldReady = false;
             if (_bodyContainer != null) _bodyContainer.SetActive(true);
             if (_collapseBtnLabel != null) _collapseBtnLabel.text = "—";
             ApplyDockPlacement();
-        }
-
-        /// <summary>The step of the quest, for the header while a rig is on the ground.</summary>
-        public void SetQuestStep(string stepTag, bool recoverRigFirst = false, bool oreHoldReady = false)
-        {
-            string step = stepTag ?? string.Empty;
-            if (_questStepTag == step && _questRecoverRigFirst == recoverRigFirst && _questOreHoldReady == oreHoldReady)
-                return;
-            _questStepTag = step;
-            _questRecoverRigFirst = recoverRigFirst;
-            _questOreHoldReady = oreHoldReady;
-            _nextRedrawAt = 0f;
         }
 
         public void ToggleCollapsed()
@@ -306,9 +279,6 @@ namespace TacSim.UI
                 case TacSimActiveStage.ShipHelmSeated:
                     DrawOrbitalRadar(playerYawDeg);
                     break;
-                case TacSimActiveStage.PlanetarySurface:
-                    DrawSurfaceMinimap(playerYawDeg);
-                    break;
                 case TacSimActiveStage.SimulatorArena:
                     DrawArenaMinimap();
                     break;
@@ -344,17 +314,6 @@ namespace TacSim.UI
                     OnOrbitalBlipClicked?.Invoke(bestId, bestRock);
                     return true;
                 }
-            }
-            else if (ActiveStage == TacSimActiveStage.PlanetarySurface && _surface?.TerrainGrid != null)
-            {
-                var sGrid = _surface.TerrainGrid;
-                int sSpan = Math.Max(1, sGrid.SpanCells);
-                int maxCellX = sGrid.OriginCellX + Math.Max(1, sGrid.Width * sSpan) - 1;
-                int maxCellY = sGrid.OriginCellY + Math.Max(1, sGrid.Height * sSpan) - 1;
-                int cx = Mathf.Clamp(_surfaceOriginX + Mathf.FloorToInt(uv.x * _surfaceSpanCells), sGrid.OriginCellX, maxCellX);
-                int cy = Mathf.Clamp(_surfaceOriginY + Mathf.FloorToInt(uv.y * _surfaceSpanCells), sGrid.OriginCellY, maxCellY);
-                OnSurfaceCellClicked?.Invoke(cx, cy);
-                return true;
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && _arena?.TerrainGrid != null)
             {
@@ -466,7 +425,6 @@ namespace TacSim.UI
 
         private static readonly Color DefaultHeaderColor = new Color(0.52f, 0.90f, 1f);
         private static readonly Color RecoverHeaderColor = new Color(1.0f, 0.56f, 0.48f);
-        private static readonly Color ReadyHeaderColor = new Color(0.45f, 0.96f, 0.66f);
 
         private static string ResolveEffectiveSpaceLockId(SpaceFlightController space)
         {
@@ -818,66 +776,6 @@ namespace TacSim.UI
                 if (!b.IsTorpedo && !string.IsNullOrEmpty(b.Id))
                     _orbitalBlipHits.Add((uv, b.Id, b.IsRock));
             }
-        }
-
-        private void DrawSurfaceMinimap(float roverYawDeg)
-        {
-            ClearPixels(new Color32(14, 16, 20, 255));
-            if (_headerText != null)
-            {
-                _headerText.color = _questRecoverRigFirst
-                    ? RecoverHeaderColor
-                    : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
-                string fam = (_surface?.ActiveOreFamily ?? "VOLATILES").ToUpperInvariant();
-                string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
-                string qTag = _questRecoverRigFirst
-                    ? $" [RECOVER RIG{stepPart}]"
-                    : (_questOreHoldReady
-                        ? $" [ORE READY{stepPart}]"
-                        : (!string.IsNullOrEmpty(_questStepTag) ? $" [{_questStepTag}]" : string.Empty));
-                _headerText.text = $"QUARRY — {fam}{qTag}";
-            }
-
-            var grid = _surface?.TerrainGrid;
-            if (grid == null || grid.Width <= 0 || grid.Height <= 0)
-            {
-                DrawHeadingArrowUv(new Vector2(0.5f, 0.5f), roverYawDeg, new Color32(110, 255, 180, 255));
-                return;
-            }
-
-            // Review B-169: Account for windowed `OriginCellX`/`OriginCellY` and `SpanCells`
-            // (matching `site_map_512_drive.json` and `site_map_512_site.json`).
-            int span = Math.Max(1, grid.SpanCells);
-            int originX = grid.OriginCellX;
-            int originY = grid.OriginCellY;
-            int totalCellsX = Math.Max(1, grid.Width * span);
-            int totalCellsY = Math.Max(1, grid.Height * span);
-            int maxTotalCells = Math.Max(totalCellsX, totalCellsY);
-            int roverCellX = _surface?.AuthoritativeSiteCellX ?? (originX + totalCellsX / 2);
-            int roverCellY = _surface?.AuthoritativeSiteCellY ?? (originY + totalCellsY / 2);
-
-            _surfaceSpanCells = Mathf.Clamp(Mathf.RoundToInt(maxTotalCells / _zoom), Math.Min(12, maxTotalCells), maxTotalCells);
-            _surfaceOriginX = Mathf.Clamp(roverCellX - _surfaceSpanCells / 2, originX, originX + Math.Max(0, totalCellsX - _surfaceSpanCells));
-            _surfaceOriginY = Mathf.Clamp(roverCellY - _surfaceSpanCells / 2, originY, originY + Math.Max(0, totalCellsY - _surfaceSpanCells));
-
-            for (int py = 0; py < MapTexSize; py++)
-            {
-                float siteY = _surfaceOriginY + ((py + 0.5f) / MapTexSize) * _surfaceSpanCells;
-                int gy = Mathf.Clamp(Mathf.FloorToInt((siteY - originY) / span), 0, grid.Height - 1);
-                int row = py * MapTexSize;
-                for (int px = 0; px < MapTexSize; px++)
-                {
-                    float siteX = _surfaceOriginX + ((px + 0.5f) / MapTexSize) * _surfaceSpanCells;
-                    int gx = Mathf.Clamp(Mathf.FloorToInt((siteX - originX) / span), 0, grid.Width - 1);
-                    float h = SampleGridElev(grid, gx, gy);
-                    byte shade = (byte)Mathf.Clamp(Mathf.RoundToInt(26 + h * 18f), 18, 125);
-                    _pixels[row + px] = new Color32((byte)(shade * 0.78f), (byte)(shade * 0.86f), shade, 255);
-                }
-            }
-
-            float rU = (roverCellX - _surfaceOriginX) / (float)Math.Max(1, _surfaceSpanCells);
-            float rV = (roverCellY - _surfaceOriginY) / (float)Math.Max(1, _surfaceSpanCells);
-            DrawHeadingArrowUv(new Vector2(Mathf.Clamp01(rU), Mathf.Clamp01(rV)), roverYawDeg, new Color32(110, 255, 180, 255));
         }
 
         private static float SampleGridElev(DecodedTerrainGrid grid, int gx, int gy)

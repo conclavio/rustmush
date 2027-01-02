@@ -98,16 +98,6 @@ namespace TacSim.Core
             }
         }
 
-        private string ResolveCompactQuestStepTag()
-        {
-            if (Hud?.QuestJournal == null) return string.Empty;
-            var tracked = Hud.QuestJournal.GetTrackedActiveQuest();
-            int step = tracked != null ? TacSimQuestJournal.GuidedStepNumber(tracked.Key) : 0;
-            if (step <= 0 && Hud.QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
-                step = nextOffer.Step;
-            return TacSimQuestJournal.StepOf(step);
-        }
-
         /// <summary>She lies at a berth, and the rooms of the port are behind her airlock.</summary>
         private bool CanStepAshore => _hullIsDocked && (SpaceStage == null || !SpaceStage.IsDockingActive && !SpaceStage.IsHullWrecked) &&
             (TradeState == null || !TradeState.IsOnPad && !TradeState.IsVoyageUnderWay);
@@ -165,17 +155,6 @@ namespace TacSim.Core
         private void SyncStationQuestBreadcrumb(string targetRoomEntry)
         {
             if (Hud == null) return;
-            string stepTag = ResolveCompactQuestStepTag();
-            bool recoverRigFirst = false;
-            bool oreHoldReady = false;
-            var trackedForMinimap = Hud.QuestJournal?.GetTrackedActiveQuest();
-            if (trackedForMinimap != null &&
-                Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedForMinimap, out string holdSummary, out _))
-            {
-                recoverRigFirst = holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
-                oreHoldReady = holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
-            }
-            Hud.Minimap?.SetQuestStep(stepTag, recoverRigFirst, oreHoldReady);
             if (_isAboardShip)
             {
                 if ((Player != null && Player.IsSeatedAtHelm) ||

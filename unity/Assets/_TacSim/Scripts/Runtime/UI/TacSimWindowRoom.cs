@@ -75,7 +75,8 @@ namespace TacSim.UI
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
-            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip", "SurfaceRoverActions",
+            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip",
+            TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
         };
 
         /// <summary>
@@ -92,11 +93,12 @@ namespace TacSim.UI
         private static readonly string[] CardNames =
         {
             "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
-            "QuarryCard", "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+            "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+            TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
         };
 
         /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>
-        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "QuarryCard", "DockingHud" };
+        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "DockingHud" };
 
         internal static readonly string[] MiddleNames =
         {
@@ -142,6 +144,10 @@ namespace TacSim.UI
         internal bool PanelIsFree { get; set; }
         /// <summary>The width of what stands at the right edge.</summary>
         internal float SideWidth { get; set; } = TacSimFrameLayout.TrackerWidth;
+        /// <summary>The player has a rig before them on the ground, with names over what was read there.</summary>
+        internal bool IsOnGround { get; set; }
+        /// <summary>How far down the middle of a line over the ground is: under the bar of the panels, and over the names.</summary>
+        internal const float BelowBar = 94f;
         /// <summary>The window of the minds has a canvas of its own. Whether that lies under those of the HUD now.</summary>
         internal bool MindsAreBehind { get; set; }
 
@@ -397,6 +403,7 @@ namespace TacSim.UI
             foreach (string name in PartNames.Concat(BarNames))
                 if (Shown(name) && !(Named(name).GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f)) Add(Place(Named(name), screen));
             if (_callouts != null && _callouts.Milestone is { } milestone) Add(Place(milestone, screen));
+            if (IsOnGround) _callouts?.AddLines(_covered);
             return _covered;
         }
 
@@ -428,6 +435,13 @@ namespace TacSim.UI
         private void FitMiddle(Vector2 screen, float belowBanners, float belowPill, Rect? panel)
         {
             string card = RightCards.FirstOrDefault(Shown);
+            if (IsOnGround)
+            {
+                float from = TacSimFrameLayout.SideMargin + TacSimFrameLayout.ColumnWidth + 10f;
+                float to = Mathf.Min(screen.x - TacSimFrameLayout.SideMargin - TacSimGround.ColumnWidth, panel?.xMin ?? float.MaxValue) - 10f;
+                _callouts?.KeepTo((from + to - screen.x) * 0.5f, to - from, screen.y * 0.5f - Mathf.Max(BelowBar, belowPill), beginsHigh: true);
+                return;
+            }
             if (card == null)
             {
                 _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, Mathf.Max(belowBanners, belowPill)));

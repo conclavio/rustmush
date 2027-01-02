@@ -18,7 +18,7 @@ namespace TacSim.UI
 
         private sealed class Out
         {
-            public string Id;
+            public string Id, About;
             public string Command;
             public float Until;
             public Func<PortSectionView> View;
@@ -50,6 +50,13 @@ namespace TacSim.UI
 
         /// <summary>An act waits, fell back, went out or can be pressed again, or the connection was lost or is back: draw again.</summary>
         public event Action OnChanged;
+
+        /// <summary>
+        /// For a desk whose acts are of one thing after another, such as the picked rig: what the act with this id is about now, or null. An act that is
+        /// on its way for one of them does not hold the same act for another one.
+        /// </summary>
+        internal Func<string, string> About { get; set; }
+        private string AboutNow(string id) => id == null ? null : About?.Invoke(id);
 
         /// <summary>Why no act that sends can go now, or null. A list says it once, over its rows.</summary>
         public string WhyNot => _whyNot?.Invoke();
@@ -95,7 +102,7 @@ namespace TacSim.UI
         {
             if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => RowsMove(act.Id))) return;
             var view = act.Reads ?? _view;
-            var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), View = view, Until = view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
+            var goes = GoesOnce(act) ? new Out { Id = act.Id, About = AboutNow(act.Id), Command = Sends(act), View = view, Until = view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
             // Before it is sent: what answers at once may say already that it was read.
             if (goes != null) _out.Add(goes);
             if (act.Local != null) act.Local();
@@ -147,10 +154,12 @@ namespace TacSim.UI
 
         /// <summary>Whether the act is on its way: by its number when it has one, else by its command. The other acts stay on.</summary>
         public bool IsOut(TacSimAct act) => act != null && (act.IsOut || _out.Exists(one =>
-            (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one)));
+            (act.Id != null ? one.Id == act.Id && one.About == AboutNow(act.Id) : one.Id == null && one.Command == Sends(act)) && StillGoes(one)));
 
         /// <summary>The same by the number of the act alone, for what only knows that, such as the refusals of a desk.</summary>
-        internal bool IsOut(string id) => id != null && _out.Exists(one => one.Id == id && StillGoes(one));
+        internal bool IsOut(string id) => IsOut(id, AboutNow(id));
+        /// <param name="about">As <see cref="About"/> has it.</param>
+        internal bool IsOut(string id, string about) => id != null && _out.Exists(one => one.Id == id && one.About == about && StillGoes(one));
 
         private bool StillGoes(Out one)
         {
@@ -185,7 +194,10 @@ namespace TacSim.UI
         public void WasRead() => Free(_out.RemoveAll(_ => true));
 
         /// <summary>The same for the act with this number, such as an offer that is over.</summary>
-        public void WasRead(string id) => Free(_out.RemoveAll(one => one.Id == id));
+        public void WasRead(string id) => WasRead(id, AboutNow(id));
+        internal void WasRead(string id, string about) => Free(_out.RemoveAll(one => one.Id == id && one.About == about));
+        /// <summary>The same for all that is about this, but for one that waits for something else.</summary>
+        internal void WasReadOf(string about, string but) => Free(_out.RemoveAll(one => one.About == about && one.Id != but));
 
         private void Free(int count)
         {

@@ -49,12 +49,5 @@ namespace TacSim.Tests
             chart.SetOpen(true);
             BookFeed.Give(chart.FollowFeeds, chart.ReadFeeds, ("claims", With(rows)));
         }
-
-        /// <summary>Tells the surface stage where the rigs are, as the window does from the feed.</summary>
-        public static void Place(TacSim.Surface.SurfaceMiningController surface, params (string mark, string kind)[] places)
-        {
-            var rigs = RigsAt(places);
-            surface.ReadRigPlaces(mark => TacSimFieldDesk.RigPlace(rigs, mark));
-        }
     }
 }

@@ -98,7 +98,7 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.TacticalBrackets.BindControllers(space, null, null);
+                hud.TacticalBrackets.BindControllers(space, null);
                 var camGo = new UnityEngine.GameObject("DockHudCam", typeof(UnityEngine.Camera));
                 camGo.transform.SetParent(rootGo.transform, false);
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, camGo.GetComponent<UnityEngine.Camera>());

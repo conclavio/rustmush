@@ -218,13 +218,6 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-
-                Assert.AreEqual(2, surf.OwnedRigs.Count, "All owned rigs from site.rigs[] must be retained for multi-rig switching");
-                Assert.AreEqual("Drilling pocket A (2/4 cycles)", surf.ActiveRunSummary);
-                Assert.AreEqual("Plan #3 live: step 2/5", surf.ActivePlanSummary);
-                Assert.AreEqual("Unload queued at pad", surf.ActiveQueuedSummary);
-                Assert.AreEqual("Presence: 1 other flight in basin.", surf.PresenceLine);
-
                 surf.SelectRigSlot(2);
                 Assert.AreEqual(2, surf.AddressedRigSlot);
                 Assert.AreEqual(2, selectedSlotEvent);

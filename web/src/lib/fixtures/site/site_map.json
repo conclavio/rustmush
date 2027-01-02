@@ -2504,6 +2504,12 @@
       "Rig 1: (146, 178), charge 95 %, hopper empty.",
       "Hold: 86 t of room unreserved."
     ],
+    "read_blocks": [
+      "B",
+      "C",
+      "F",
+      "G"
+    ],
     "readings": [
       {
         "cell": [
@@ -2655,12 +2661,14 @@
         ],
         "charge_pct": 95,
         "doing": null,
+        "home_ic": 97779,
         "hopper": "empty",
         "hopper_capacity_kg": 12000,
         "hopper_kg": 0,
         "leg": null,
         "line": "Rig 1: (146, 178), charge 95 %, hopper empty.",
         "mark": "OWP-TV-01",
+        "ores": [],
         "plan": null,
         "queued": null,
         "run": null,

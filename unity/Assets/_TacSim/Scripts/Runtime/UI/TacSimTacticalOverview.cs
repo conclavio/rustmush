@@ -13,8 +13,8 @@ namespace TacSim.UI
     public enum TacticalOverviewFilter
     {
         All = 0,
-        Primary = 1,   // Space: Ships | Surface: Rich Ore | Arena: Hostiles
-        Secondary = 2, // Space: Rocks | Surface: All Readings | Arena: Friendlies
+        Primary = 1,   // Space: Ships | Arena: Hostiles
+        Secondary = 2, // Space: Rocks | Arena: Friendlies
         Hostiles = 3   // Space only: Hostile ships only (parity with Web orbital Hostiles filter)
     }
 
@@ -31,9 +31,6 @@ namespace TacSim.UI
         public readonly bool IsDerelict;
         public readonly bool IsFriendly;
         public readonly bool IsNeutral;
-        public readonly bool IsQuestTarget;
-        public readonly int SurfaceCellX;
-        public readonly int SurfaceCellY;
         public readonly int SpectatorRosterIndex;
 
         public OverviewRowEntry(
@@ -45,9 +42,6 @@ namespace TacSim.UI
             Color accentColor,
             bool isLocked = false,
             bool isRock = false,
-            int surfaceCellX = -1,
-            int surfaceCellY = -1,
-            bool isQuestTarget = false,
             bool isDerelict = false,
             int spectatorRosterIndex = -1,
             bool isFriendly = false,
@@ -64,9 +58,6 @@ namespace TacSim.UI
             IsDerelict = isDerelict;
             IsFriendly = isFriendly;
             IsNeutral = isNeutral;
-            IsQuestTarget = isQuestTarget;
-            SurfaceCellX = surfaceCellX;
-            SurfaceCellY = surfaceCellY;
             SpectatorRosterIndex = spectatorRosterIndex;
         }
     }
@@ -76,7 +67,6 @@ namespace TacSim.UI
     /// Docks cleanly on the left edge beneath `UnitFrames` (`y = -428..-172`) with zero overlap
     /// against Minimap, CommsDrawer, SpaceFireCard, or Docking HUD.
     /// - Orbital Space: nearest-sorted Ships, Hostiles, Asteroids &amp; Torpedoes with 1-click Lock / Approach.
-    /// - Planetary Surface: nearest-sorted Scanned Ore Pockets with 1-click Rover Drive-To (`+tv/drive`).
     /// - OOC Arena: nearest-sorted Enemy/Friendly Vehicles with Hit % and 1-click Lock.
     /// </summary>
     public sealed class TacSimTacticalOverview : MonoBehaviour
@@ -85,7 +75,6 @@ namespace TacSim.UI
         public event Action<string, bool> OnSpaceRowSecondaryAct;  // (id, isRock -> match vel / beam)
         public event Action<string> OnSpaceDerelictTowClicked;     // (derelictId -> +helm/tow)
         public event Action<string> OnSpaceFriendlyHailClicked;    // (friendlyId -> +tac/hail)
-        public event Action<int, int> OnSurfaceBeaconDriveClicked; // (siteX, siteY)
         public event Action<string> OnArenaContactLockClicked;     // (designator)
         public event Action<string> OnArenaContactScanClicked;     // (designator)
         public event Action<int> OnArenaSpectatorUnitSelected;     // (rosterIndex -> SelectReplayFocusUnit)
@@ -121,7 +110,6 @@ namespace TacSim.UI
         private Text _emptyLabel;
 
         private SpaceFlightController _space;
-        private SurfaceMiningController _surface;
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private bool _userEnabled = true;
@@ -140,7 +128,6 @@ namespace TacSim.UI
         public bool SortArenaByOdds => _sortArenaByOdds;
         public int VisibleRowCount { get; private set; }
         public int TotalEntryCount => _entries.Count;
-        public int QuestEntryCount { get; private set; }
         public string FirstRowId => _entries.Count > 0 ? _entries[0].Id : string.Empty;
         public string FirstRowDisplayName => _entries.Count > 0 ? _entries[0].DisplayName : string.Empty;
         public string FirstRowBadge => _entries.Count > 0 ? _entries[0].Badge : string.Empty;
@@ -255,10 +242,9 @@ namespace TacSim.UI
             _root.SetActive(false);
         }
 
-        public void BindControllers(SpaceFlightController space, SurfaceMiningController surface, OocArenaController arena)
+        public void BindControllers(SpaceFlightController space, OocArenaController arena)
         {
             _space = space;
-            _surface = surface;
             _arena = arena;
         }
 
@@ -336,7 +322,6 @@ namespace TacSim.UI
 
             bool stageEligible =
                 (stage == TacSimActiveStage.ShipHelmSeated && (_space == null || !_space.IsDockingActive)) ||
-                stage == TacSimActiveStage.PlanetarySurface ||
                 stage == TacSimActiveStage.SimulatorArena;
 
             bool shouldShow = _userEnabled && stageEligible && !hideForOverlay && !StepsBack;
@@ -539,38 +524,6 @@ namespace TacSim.UI
                     }
                     break;
                 }
-                case TacSimActiveStage.PlanetarySurface:
-                {
-                    if (_surface == null) break;
-                    Vector3 roverPos = _surface.RoverTransform != null ? _surface.RoverTransform.position : Vector3.zero;
-                    var beacons = _surface.OreBeacons;
-                    for (int i = 0; i < beacons.Count; i++)
-                    {
-                        var bc = beacons[i];
-                        bool isQuest = bc.IsQuestTarget;
-                        if (ActiveFilter == TacticalOverviewFilter.Primary && !bc.IsRich && !isQuest) continue;
-                        if (ActiveFilter == TacticalOverviewFilter.Secondary && bc.IsRich) continue;
-
-                        float distM = Vector3.Distance(roverPos, bc.WorldPos);
-                        string badge = isQuest ? "Q-ORE" : bc.Echo?.Word.ToUpperInvariant() ?? (bc.IsRich ? "RICH" : "ORE");
-                        Color col = isQuest
-                            ? new Color(1.0f, 0.86f, 0.24f)
-                            : bc.Echo?.Color ?? (bc.IsRich ? new Color(0.28f, 1.0f, 0.58f) : new Color(0.40f, 0.88f, 1.0f));
-                        _entries.Add(new OverviewRowEntry(
-                            $"{bc.SiteCellX},{bc.SiteCellY}",
-                            string.IsNullOrEmpty(bc.Label) ? $"Cell ({bc.SiteCellX},{bc.SiteCellY})" : bc.Label,
-                            $"{distM:0}m",
-                            distM,
-                            badge,
-                            col,
-                            isLocked: false,
-                            isRock: true,
-                            surfaceCellX: bc.SiteCellX,
-                            surfaceCellY: bc.SiteCellY,
-                            isQuestTarget: isQuest));
-                    }
-                    break;
-                }
                 case TacSimActiveStage.SimulatorArena:
                 {
                     if (_arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null)
@@ -667,19 +620,7 @@ namespace TacSim.UI
                 }
             }
 
-            int questCount = 0;
-            for (int i = 0; i < _entries.Count; i++)
-            {
-                if (_entries[i].IsQuestTarget) questCount++;
-            }
-            QuestEntryCount = questCount;
-
-            _entries.Sort((a, b) =>
-            {
-                if (a.IsQuestTarget != b.IsQuestTarget)
-                    return a.IsQuestTarget ? -1 : 1;
-                return a.SortDistance.CompareTo(b.SortDistance);
-            });
+            _entries.Sort((a, b) => a.SortDistance.CompareTo(b.SortDistance));
         }
 
         private void RefreshStageFilterLabels(TacSimActiveStage stage)
@@ -739,11 +680,7 @@ namespace TacSim.UI
                                         ? " [DRY]"
                                         : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))))))
                     : string.Empty;
-                _headerText.text = stage == TacSimActiveStage.PlanetarySurface
-                    ? (QuestEntryCount > 0
-                        ? $"ORE SCANNER ({_entries.Count} · {QuestEntryCount} Q) [T]"
-                        : $"ORE SCANNER ({_entries.Count}) [T]")
-                    : (isSpectator
+                _headerText.text = (isSpectator
                         ? (_arena.IsLiveObserverActive
                             ? $"LIVE ROSTER ({_entries.Count}) [T]"
                             : $"REPLAY ROSTER ({_entries.Count}) [T]")
@@ -814,30 +751,13 @@ namespace TacSim.UI
                 if (_filterLabels[2] != null) _filterLabels[2].text = $"ROCKS ({rockCount})";
                 if (_filterLabels[3] != null) _filterLabels[3].text = $"FOES ({hostileCount})";
             }
-            else if (stage == TacSimActiveStage.PlanetarySurface && _surface != null)
-            {
-                int totalOre = 0, richOre = 0, stdOre = 0;
-                var beacons = _surface.OreBeacons;
-                if (beacons != null)
-                {
-                    for (int i = 0; i < beacons.Count; i++)
-                    {
-                        totalOre++;
-                        if (beacons[i].IsRich || beacons[i].IsQuestTarget) richOre++;
-                        if (!beacons[i].IsRich) stdOre++;
-                    }
-                }
-                if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalOre})";
-                if (_filterLabels[1] != null) _filterLabels[1].text = $"RICH ({richOre})";
-                if (_filterLabels[2] != null) _filterLabels[2].text = $"STD ({stdOre})";
-            }
             else
             {
                 if (_filterLabels[0] != null) _filterLabels[0].text = "ALL";
                 if (_filterLabels[1] != null)
-                    _filterLabels[1].text = stage == TacSimActiveStage.PlanetarySurface ? "RICH" : "SHIPS";
+                    _filterLabels[1].text = "SHIPS";
                 if (_filterLabels[2] != null)
-                    _filterLabels[2].text = stage == TacSimActiveStage.PlanetarySurface ? "STD" : "ROCKS";
+                    _filterLabels[2].text = "ROCKS";
             }
         }
 
@@ -868,9 +788,7 @@ namespace TacSim.UI
                                 : (e.IsNeutral
                                     ? new Color(0.18f, 0.30f, 0.38f, 0.96f)
                                     : new Color(0.32f, 0.14f, 0.14f, 0.96f))))
-                        : (e.IsQuestTarget
-                            ? new Color(0.24f, 0.19f, 0.06f, 0.96f)
-                            : new Color(0.06f, 0.12f, 0.19f, 0.92f));
+                        : new Color(0.06f, 0.12f, 0.19f, 0.92f);
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
@@ -891,9 +809,7 @@ namespace TacSim.UI
                     }
                     if (row.ActLabel != null)
                     {
-                        row.ActLabel.text = stage == TacSimActiveStage.PlanetarySurface
-                            ? "DRIVE"
-                            : (stage == TacSimActiveStage.SimulatorArena
+                        row.ActLabel.text = (stage == TacSimActiveStage.SimulatorArena
                                 ? (isSpectator ? "FOLLOW" : "SCAN")
                                 : (e.IsRock
                                     ? "MATCH"
@@ -927,12 +843,7 @@ namespace TacSim.UI
         private void HandlePrimaryRowClick(OverviewRowEntry e)
         {
             if (string.IsNullOrEmpty(e.Id)) return;
-            if (_activeStage == TacSimActiveStage.PlanetarySurface)
-            {
-                if (e.SurfaceCellX >= 0 && e.SurfaceCellY >= 0)
-                    OnSurfaceBeaconDriveClicked?.Invoke(e.SurfaceCellX, e.SurfaceCellY);
-            }
-            else if (_activeStage == TacSimActiveStage.SimulatorArena)
+            if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
                 if (e.SpectatorRosterIndex >= 0)
                 {
@@ -951,12 +862,7 @@ namespace TacSim.UI
         private void HandleSecondaryRowClick(OverviewRowEntry e)
         {
             if (string.IsNullOrEmpty(e.Id)) return;
-            if (_activeStage == TacSimActiveStage.PlanetarySurface)
-            {
-                if (e.SurfaceCellX >= 0 && e.SurfaceCellY >= 0)
-                    OnSurfaceBeaconDriveClicked?.Invoke(e.SurfaceCellX, e.SurfaceCellY);
-            }
-            else if (_activeStage == TacSimActiveStage.SimulatorArena)
+            if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
                 if (e.SpectatorRosterIndex >= 0)
                 {

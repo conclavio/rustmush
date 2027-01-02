@@ -3423,11 +3423,37 @@ fn sm11_an_idle_rig_comes_home_after_a_day() {
     println!("P11 pending: {queued:#?}");
     assert_eq!(queued.len(), 2, "{queued:?}");
     assert!(
-        queued[0].starts_with("Rig 1 stood a day idle on Ahuna Flank and came home into the Salt Moth's bay; it unloads its hopper next."),
+        queued[0].starts_with("Rig 1 stood idle on Ahuna Flank and came home into the Salt Moth's bay; it unloads its hopper next."),
         "{queued:?}"
     );
     assert!(queued[1].starts_with("Rig 1 unloads "), "{queued:?}");
     no_refused_writes(&rig.tw);
+}
+
+/// When rig 1 of `who` comes home by itself, as `site.map` says it.
+fn home_ic(rig: &mut Rig, who: ObjId) -> Value {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    rig.tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 7,
+            actor: who,
+            id: 1,
+            name: SmolStr::new("site.map"),
+            args: json!({ "view": "drive" }),
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events()
+        .iter()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Reply { event, .. } => match event.as_ref() {
+                OutputEvent::Panel { data, .. } => Some(data["site"]["rigs"][0]["home_ic"].clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("a site.map frame")
 }
 
 /// **P12 — a stranded rig is parked where it stands and told once** (lead ruling 6): a rig on the
@@ -3439,6 +3465,10 @@ fn sm11_a_stranded_rig_is_parked_where_it_stands_and_told_once() {
     let mut rig = stocked();
     let (pilot, _, tv, _, _) = read_two(&mut rig);
     disconnect(&mut rig.tw, pilot);
+    let since = record_of(&mut rig.tw, tv)
+        .and_then(|record| record.idle_since())
+        .expect("idle since");
+    assert_eq!(home_ic(&mut rig, pilot), json!(since + 24 * 3_600));
     let mut record = record_of(&mut rig.tw, tv).expect("the record");
     record.charge = Charge {
         value_cu: 1,
@@ -3446,9 +3476,11 @@ fn sm11_a_stranded_rig_is_parked_where_it_stands_and_told_once() {
         in_bay: false,
     };
     put_record(&mut rig, record);
-    let since = record_of(&mut rig.tw, tv)
-        .and_then(|record| record.idle_since())
-        .expect("idle since");
+    assert_eq!(
+        home_ic(&mut rig, pilot),
+        Value::Null,
+        "the map promises no return that the charge does not cover"
+    );
     let (_, queued) = advance_to(&mut rig, since + 24 * 3_600);
     assert!(
         starts_for(&queued, tv).is_empty(),

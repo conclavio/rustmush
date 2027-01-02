@@ -664,3 +664,66 @@ The owner can overrule each.
 - **The web and the terminal** still say `A colleague booked it.` of an order that the yard agent of an organization booked with the money of its treasury. Here it reads
   `Booked for Meridiani.`
 - **Not run against a real server:** every state of an order but the recorded one, the works of Ceres, a second character, an organization, a signature and a stopped operation. Their frames are made by hand.
+
+## 15. The rig on the ground (boards 14 and 15a) as it is built
+
+What it does is in [07](07-unity-client.md#the-ground). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| 14-1 | `trial-ask`, `trial-two-rigs`, `trial-first`, `trial-crushed`, `trial-ring` |
+| 14-2 | `trial-coring` |
+| 14-3 | `trial-full`, `trial-since`, `trial-late`, `trial-left`, `trial-hole-left`, `rig-trial` |
+| 15a-1 | `rig-run`, `rig-rest`, `quarry-site`, `rig-four`, `rig-line` |
+| 15a-2 | `rig-plan`, `rig-plan-home`, `rig-plan-ended`, `rig-plan-old` |
+| 15a-3 | `rig-bay`, `rig-full`, `rig-home`, `rig-none-read`, `rig-plan-form`, `rig-plan-fields`, `rig-plan-ore`, `rig-plan-sixteen`, `rig-plan-refused`, `rig-log-open` |
+| Without a board | `rig-map-whole`, `rig-map-wide`, `rig-posture`, `rig-untold`, `rig-drives`, `rig-step-row`, `rig-step-slot`, `rig-unread`, `rig-cold`, `rig-dump`, `rig-more`, `rig-scrap`, `rig-field`, `rig-line-lost`, `ground-raiders` |
+| The parts alone | `kit-ground` |
+
+### What differs from the boards
+
+The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All | The view goes when the picked rig is in the bay | It stays while any rig is out | Else the state `In the bay` could never be seen |
+| All | `RETURN TO BAY` calls the rig home | `Back to the ship` closes the view and sends nothing. Slot 6 calls the rig home | One button did two things |
+| All | A panel at the right beside the slots | It takes the place of column and foot | The slots have no room in what is left |
+| 14, 15a | Rings at 100 and 200 m, `600 m across` | A bar of 100 m or 500 m, `280 m` and `whole site` | The map is a square of ground, and the server sends no more of it |
+| 14 | No card of the rig at the trial site | A low one, with `Plan` and `Dump the hopper` | The two acts had no place on the board |
+| 14 | `It waits 28 h` | The hour at which the rig goes home | It is the server's own: 28 game days after its last act for as long as the question is open, also after a scan or a sounding |
+| 14-1 | `Go deeper` and `Leave it` 44 high | 40 | The card of the flight recorder would be higher than 340 |
+| 15a | `a run of 4` on slot 3 | `as many as fit` | The server works that out at the start and says it then |
+| 15a | Slot 3 is off on a pocket without a reading | `Core metal ore`, by the open tab | The server takes it, and the help tells of it. In a pocket that was read, at the trial site too, it is an ore that the pocket has |
+| None | | A name in the view is left out behind a card and on another name | It was text on text |
+| None | | With an open field the card says nothing of the way home | The server sends no rig home then |
+| None | | `other, crater` is one swatch | Both have one tone. The line under the pointer tells them apart |
+| 15a | `yours` beside the square of the rig | The posture there, `Room in the hold` under it | As ruled in 09 |
+| 15a-1 | The charge in the chip's line | On a bar at its foot | It can be read without the words |
+| 15a-2 | `The plan has ended` as a state | A block under every state, with `Close` | The plan stays on the rig after the next launch, and as a state it would hide the others |
+| 15a-3 | `Sound it first ...` at each field | Once, over a group of the fields | The same sentence stood there up to twelve times |
+| 15a-3 | `worth 855 cr` and `by worth` | `by worth · 855 cr` | No room for both |
+| None | | Tow, load, pick up, scrap, release and the whole plan in the menu `More` | They wait for the card `On the ground here` (board 15b) |
+| None | | An open field as a red row over the slots | It waits for its band (board 15c) |
+| None | | `Raiders: ...` in the card of the site in the ground survey | The warning that the older chart had |
+
+### What the player had on the ground and finds elsewhere
+
+- **The buttons of the rigs** are the chips. **The four ores** are the tabs over the readings. **`STAKE CLAIM`** is `Claims`.
+- **`DRIVE QUEST POCKET`** is the row with the diamond, or the button under the line of the quest. **The strip `1. SCAN` to `5. RECOVER`** is the diamond on the slot or the row of the step.
+- **`QUIET SND`** is `quietly` in slot 2. **`POST: GUARD`** is the list in the card of the rig.
+- **`STOP RUN`, `CLEAR PLAN`, `DUMP SPOIL`** are on the card: `Stop the run`, `Clear the plan`, `Dump the hopper`. **`TOW`, `LOAD`, `PICKUP`, `SCRAP` and `PLAN`** are in `More`.
+- **The way home, the fuel and the provisions** are on the panel of the helm, once the last rig is in. Keys 7 and 8 do nothing on the ground.
+- **The minimap, the list of contacts, the brackets, the strip with heading and speed, the unit frame and the tracker** step back on the ground. The map, the readings, the card of the rig and the line of the
+  quest have what they had. Heading is the arrow on the map. The speed is gone.
+- **Gone by the rule that nothing is picked for the player:** `DRIVE NEAREST POCKET`, `AUTO-FILL`, the filter `RICH`, `FLEET TRIAGE`, the line with the best port and the sum of all hoppers, and
+  the colors of the ground by what a reading is worth.
+- **Gone by the owner's ruling on the wait:** the sentence that a scan or a sounding shortens it. It does not any more.
+- **Typed:** `+tv/1/permissions`, `+tv/quiet on`, `+tv/1 tow #<hull>`, and a scrap or a pick up of a number that is not in reach.
+
+### Left
+
+- **Boards 15b and 15c**, which take `More` and the red row of a field away.
+- **The fight on the ground** still has the older minimap, contacts and brackets.
+- **Not from the server:** the cell of the ramp, so slot 6 says `the drive and 13 s` also beside it, what a rig has in tow, whether the player may mine a claimed block, and how much is left in a pocket.
+- **Not run against a real server.** Maps and states come from recorded stories and frames made out of them.

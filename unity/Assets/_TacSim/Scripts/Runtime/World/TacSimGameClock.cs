@@ -29,7 +29,7 @@ namespace TacSim.World
         /// <summary>The server says the time in a frame that it sent at <paramref name="sentMs"/> of its own clock.</summary>
         public void Read(double ic, long sentMs)
         {
-            double sent = sentMs / 1000.0, rate = TacSimIcRate.Now;
+            double sent = sentMs / 1000.0, rate = TacSimIcRate.IsStopped ? 0 : TacSimIcRate.Now;
             double off = ic - IcAt(sent);
             bool isSet = off > 0 || off < -Slack * rate || rate != _game.Rate;
             if (_server == null || (sentMs >= _newest && isSet)) _game = (ic, sent, rate);

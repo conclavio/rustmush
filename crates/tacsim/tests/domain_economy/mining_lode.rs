@@ -160,6 +160,16 @@ fn a_pocket_is_taken_core_by_core() {
     }
     let (row, site) = rig_frame(&mut rig, pilot);
     assert_eq!(site["echoes"], json!(true));
+    // The ores are those that the readings already list, each in its tab.
+    assert_eq!(
+        (&row["core"], &row["ores"]),
+        (&Value::Null, &json!(["metals"]))
+    );
+    let rested = |rig: &mut Rig| {
+        let last = record_of(&mut rig.tw, tv).and_then(|record| record.last);
+        last.expect("an outcome").at_ic
+    };
+    assert_eq!(row["home_ic"], json!(rested(&mut rig) + 86_400));
     assert_eq!(
         (
             &row["contents"],
@@ -260,21 +270,39 @@ fn a_pocket_is_taken_core_by_core() {
             .map(|item| item["worth_cr"].as_u64().expect("a worth"))
             .collect();
         assert!(worth.is_sorted_by(|a, b| a >= b), "{row}");
+        assert_eq!(row["core"]["addr"], json!(at.addr));
+        let line = row["core"]["line"].as_str().expect("the line of the core");
+        assert!(
+            line.starts_with(&format!("Rig 1 cored {}: ", at.addr)),
+            "{line}"
+        );
+        assert!(heard.contains(line), "{line} in {heard}");
+        assert_eq!(row["core"]["echo"], json!(truth.lode.odd_text(core)));
+        // A rig that asks waits 28 days, and one that has nothing to ask a day.
+        let days = if core.sign.is_some() { 28 } else { 1 };
+        assert_eq!(row["home_ic"], json!(rested(&mut rig) + days * 86_400));
         assert_eq!(row["hopper_worth_cr"], json!(worth.iter().sum::<u64>()));
         match core.sign {
             None => {
                 assert_eq!(row["ask"], Value::Null, "nothing is left to ask about");
+                let reading = site["readings"]
+                    .as_array()
+                    .and_then(|rows| rows.iter().find(|row| row["target"] == at.addr.as_str()));
+                assert_eq!(reading.expect("it stays listed")["worked_out"], json!(true));
                 assert!(heard.contains("is worked out for metal ore."), "{heard}");
             }
             Some(sign) => {
                 let (heat, pct) = truth.lode.heat(held);
                 let ask = &row["ask"];
                 order = format!("+tv/1 mine metals at={}:{held} go", at.addr);
-                let mut text = truth.lode.question(sign, core.odd_below, held);
-                if n == 0 {
-                    // The first question of all says that a pilot may leave.
-                    text = format!("{text} {}", truth.lode.first_text());
-                }
+                let question = truth.lode.question(sign, core.odd_below, held);
+                // The first question of all says that a pilot may leave.
+                let advice = (n == 0).then(|| truth.lode.first_text());
+                let text = [Some(question.as_str()), advice]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 assert_eq!(
                     ask,
                     &json!({
@@ -284,6 +312,10 @@ fn a_pocket_is_taken_core_by_core() {
                         "heat": heat,
                         "crush_pct": pct,
                         "text": text,
+                        "question": question,
+                        "advice": advice,
+                        "full": null,
+                        "depth_t": held,
                         "yes": order,
                     })
                 );
@@ -580,6 +612,368 @@ fn a_question_and_a_find_wait_for_the_pilot() {
         Some(ActKind::Recover),
         "home at last"
     );
+}
+
+const DAY: i64 = 86_400;
+
+/// Whether `tv` has started for home by itself at `at`, with a fire more for the ground to warm.
+fn home_by(rig: &mut Rig, tv: ObjId, at: i64) -> bool {
+    let mut tried = false;
+    let id = tv.0.to_string();
+    for at in [at, at + 60] {
+        let (_, queued) = advance_to(rig, at);
+        tried |= queued.iter().any(|submit| {
+            submit.parameters["by"] == "idle" && submit.parameters["tv"] == id.as_str()
+        });
+        land_quietly(rig, &queued);
+    }
+    let record = record_of(&mut rig.tw, tv).expect("the record");
+    match record.act {
+        Some(act) => {
+            assert_eq!(act.kind, ActKind::Recover);
+            assert_eq!(act.by, Some(tacsim::surface::plan::ActBy::Idle));
+            true
+        }
+        None => {
+            assert!(record.excursion.is_some(), "home before anybody looked");
+            assert!(!tried, "the tick asks for no return that is refused");
+            false
+        }
+    }
+}
+
+/// The instant of `tv`'s last act, from which it waits.
+fn rests_since(rig: &mut Rig, tv: ObjId) -> i64 {
+    record_of(&mut rig.tw, tv)
+        .and_then(|record| record.idle_since())
+        .expect("an act")
+}
+
+/// Rig 1 of `pilot` at `at` after one core, with ore left and a full battery.
+fn cored(rig: &mut Rig, pilot: ObjId, tv: ObjId, at: &Pick) {
+    launched(rig, pilot, 1, tv);
+    // A real drive, so that the rig's place outlives a restart.
+    let _ = act_go(
+        rig,
+        pilot,
+        &format!("+tv/1 drive {},{} go", at.stand.0, at.stand.1),
+    );
+    let _ = finish(rig, tv, pilot);
+    let _ = act_go(rig, pilot, "+tv/1 sound quiet go");
+    let _ = finish(rig, tv, pilot);
+    let _ = act_go(rig, pilot, "+tv/1 mine go");
+    let _ = cycle(rig, tv, pilot);
+    let _ = put_charge(rig, tv, 80_000);
+}
+
+/// One act of rig 1, finished.
+fn acted(rig: &mut Rig, pilot: ObjId, tv: ObjId, act: &str) {
+    let _ = act_go(rig, pilot, &format!("+tv/1 {act} go"));
+    let _ = finish(rig, tv, pilot);
+}
+
+/// A metal pocket of more than three cores that asks after its first one.
+fn asking(all: &[Pick], truth: &Truth) -> Pick {
+    pick(all, "ASKS", |p| {
+        let cores = truth.cores(p);
+        metal(p) && cores.len() > 3 && cores[0].sign.is_some()
+    })
+}
+
+/// **A scan or a sounding at the hole does not answer the question**, and the rig waits as long as
+/// before: 28 IC days from that act. A login tells the question for as long as it waits.
+#[test]
+fn a_scan_or_a_sounding_leaves_the_rig_waiting_for_the_answer() {
+    for act in ["scan", "sound"] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        let line = asked(&row);
+        acted(&mut rig, pilot, tv, act);
+        let since = rests_since(&mut rig, tv);
+        let waits = format!("Rig 1 waits for your answer at {}. {line}", at.addr);
+        for after in [DAY, DAY + 1_800, 2 * DAY, 27 * DAY, 28 * DAY - 600] {
+            assert!(
+                !home_by(&mut rig, tv, since + after),
+                "{act}: home {after} s after it, with the question open"
+            );
+            assert_eq!(back(&mut rig, pilot).matches(&waits).count(), 1);
+            let (row, _) = rig_frame(&mut rig, pilot);
+            assert_eq!(asked(&row), line, "{act}: the question stands");
+            // The map says the instant by which the tick goes.
+            assert_eq!(row["home_ic"], json!(since + 28 * DAY), "{act}");
+        }
+        assert!(home_by(&mut rig, tv, since + 28 * DAY), "{act}");
+        assert!(!back(&mut rig, pilot).contains("waits for your answer"));
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **The start holds to the tick's rule**: an idle return that reaches it a day after a scan, with the
+/// question open, is refused, and the one of a rig that nobody asks lands. The tick works the question out
+/// once in an IC hour.
+#[test]
+fn an_idle_return_is_refused_while_the_question_is_open() {
+    for asks in [true, false] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let all = picks(&mut rig.tw, AHUNA);
+        let at = asking(&all, &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if !asks {
+            let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+            to_cell(&mut rig, tv, far.stand);
+        }
+        let (_, queued) = command(&mut rig, pilot, "+tv/1 scan go");
+        land_all(&mut rig, &queued);
+        let _ = finish(&mut rig, tv, pilot);
+        let since = rests_since(&mut rig, tv);
+        let (_, tick) = advance_to(&mut rig, since + DAY + 30);
+        let record = record_of(&mut rig.tw, tv).expect("the record");
+        let ordinal = record.ordinal + 1;
+        let mut start = queued[0].clone();
+        start.parameters = json!({
+            "tv": tv.0.to_string(), "act": "recover", "ordinal": ordinal, "by": "idle",
+        });
+        start.key = tacsim::surface::act::idle_key(tv, ordinal).expect("a key");
+        let cached = tacsim::surface::tick::question_wait_for_tests(rig.tw.world(), tv);
+        if asks {
+            assert!(!tick.iter().any(|submit| submit.key == start.key));
+            let now = ic_now(&rig.tw);
+            assert!(
+                cached.is_some_and(|(of, until)| of == ordinal - 1 && until == now + 3_600),
+                "{cached:?} at {now}"
+            );
+            let refused = land(&mut rig, &start).expect_err("the pilot is asked");
+            assert!(refused.contains("not idle"), "{refused}");
+        } else {
+            assert_eq!(cached, None);
+            land(&mut rig, &start).expect("nobody is asked");
+        }
+        let act = record_of(&mut rig.tw, tv).and_then(|record| record.act);
+        assert_eq!(act.is_some(), !asks);
+    }
+}
+
+/// **The wait goes with the hole.** A rig that comes back to it from the ship is asked again and waits
+/// for 28 IC days; once it drives off, nothing is asked and it waits for one.
+#[test]
+fn a_rig_waits_at_the_hole_and_not_beside_it() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = asking(&all, &truth);
+    let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+    cored(&mut rig, pilot, tv, &at);
+    recovered(&mut rig, pilot, tv);
+    launched(&mut rig, pilot, 1, tv);
+    acted(
+        &mut rig,
+        pilot,
+        tv,
+        &format!("drive {},{}", at.stand.0, at.stand.1),
+    );
+    let since = rests_since(&mut rig, tv);
+    for days in [1, 20] {
+        assert!(!home_by(&mut rig, tv, since + days * DAY), "{days} days");
+    }
+    let _ = put_charge(&mut rig, tv, 80_000);
+    acted(
+        &mut rig,
+        pilot,
+        tv,
+        &format!("drive {},{}", far.stand.0, far.stand.1),
+    );
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(row["ask"], Value::Null);
+    let since = rests_since(&mut rig, tv);
+    assert!(!home_by(&mut rig, tv, since + DAY - 600));
+    assert!(home_by(&mut rig, tv, since + DAY));
+    no_refused_writes(&rig.tw);
+}
+
+/// **Another pilot's core ends the question, and with it the long wait**, at most an IC hour later
+/// when the rig waited already. A rig whose own last act was the core waits 28 IC days all the same,
+/// as it always did.
+#[test]
+fn another_pilots_core_ends_the_wait_of_a_rig_that_only_looked() {
+    for looked in [true, false] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if looked {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let since = rests_since(&mut rig, tv);
+        launched(&mut rig, rival, 1, rival_tvs[0]);
+        let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+        assert!(!home_by(&mut rig, tv, since + DAY), "asked");
+        let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+        let _ = cycle(&mut rig, rival_tvs[0], rival);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"]["yes"], Value::Null, "nothing to answer");
+        assert!(!back(&mut rig, pilot).contains("waits for your answer"));
+        assert_eq!(
+            home_by(&mut rig, tv, since + DAY + 3_660),
+            looked,
+            "an IC hour after the tick asked last; looked: {looked}"
+        );
+        if !looked {
+            assert!(!home_by(&mut rig, tv, since + 28 * DAY - 600));
+            assert!(home_by(&mut rig, tv, since + 28 * DAY));
+        }
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **While another pilot drills the hole there is nothing to answer**, so a rig whose day is over
+/// by then goes home.
+#[test]
+fn a_rig_does_not_wait_beside_another_pilots_drill() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+    let truth = Truth::of(&rig.tw);
+    let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+    cored(&mut rig, pilot, tv, &at);
+    acted(&mut rig, pilot, tv, "scan");
+    let since = rests_since(&mut rig, tv);
+    launched(&mut rig, rival, 1, rival_tvs[0]);
+    let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+    assert!(!home_by(&mut rig, tv, since + DAY - 300));
+    let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(
+        (&row["ask"]["text"], &row["ask"]["yes"]),
+        (&json!("Someone else has drilled here since."), &Value::Null)
+    );
+    assert!(home_by(&mut rig, tv, since + DAY));
+    assert!(run_of(&mut rig.tw, rival_tvs[0]).is_some(), "it drills yet");
+}
+
+/// **A restart forgets no question, and the switch ends it.** With the trial off nothing is asked: a
+/// rig that scanned last waits for a day. One whose last act was the core keeps its 28 IC days.
+#[test]
+fn a_restart_keeps_the_wait_and_the_switch_ends_it() {
+    for (lode, scanned, days) in [(true, true, 28), (false, true, 1), (false, false, 28)] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = asking(&picks(&mut rig.tw, AHUNA), &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if scanned {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let since = rests_since(&mut rig, tv);
+        let _ = to_ic(&mut rig, since + DAY - 600);
+        rig.roster.lode = lode;
+        // Nobody warms the ground: the first fires after the restart find it cold.
+        let mut rig = reboot(rig, &[pilot]);
+        if days > 1 {
+            assert!(!home_by(&mut rig, tv, since + DAY), "{lode} {scanned}");
+            assert!(!home_by(&mut rig, tv, since + days * DAY - 600));
+        }
+        warm(&mut rig, AHUNA);
+        assert!(
+            home_by(&mut rig, tv, since + days * DAY),
+            "{lode} {scanned}"
+        );
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **Without the geology key the rig's notes say whether there was a question**: the rig that took the core
+/// keeps its 28 IC days at the hole. The same pilot's other rig beside it, which was never asked, comes home
+/// after a day, and so does a rig that drove off the hole or whose hole another pilot has drilled since.
+#[test]
+fn a_restart_without_the_key_keeps_only_a_wait_that_was_asked() {
+    for (case, days) in [("asked", 28), ("drove off", 1), ("drilled since", 1)] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 2);
+        let (tv, other) = (tvs[0], tvs[1]);
+        let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+        let truth = Truth::of(&rig.tw);
+        let all = picks(&mut rig.tw, AHUNA);
+        let at = asking(&all, &truth);
+        cored(&mut rig, pilot, tv, &at);
+        if case == "drove off" {
+            let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+            let drive = format!("drive {},{}", far.stand.0, far.stand.1);
+            acted(&mut rig, pilot, tv, &drive);
+        }
+        if case == "drilled since" {
+            launched(&mut rig, rival, 1, rival_tvs[0]);
+            let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+            let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+            let _ = cycle(&mut rig, rival_tvs[0], rival);
+        }
+        acted(&mut rig, pilot, tv, "scan");
+        let since = rests_since(&mut rig, tv);
+        let mut beside = None;
+        if case == "asked" {
+            launched(&mut rig, pilot, 2, other);
+            let drive = format!("+tv/2 drive {},{} go", at.stand.0, at.stand.1);
+            let _ = act_go(&mut rig, pilot, &drive);
+            let _ = finish(&mut rig, other, pilot);
+            beside = Some(rests_since(&mut rig, other));
+        }
+        let _ = to_ic(&mut rig, since + DAY - 600);
+        rig.roster.keyless = true;
+        let mut rig = reboot(rig, &[pilot]);
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"], Value::Null, "{case}: nobody can be told it");
+        if let Some(beside) = beside {
+            assert!(!home_by(&mut rig, tv, since + DAY), "{case}");
+            assert!(home_by(&mut rig, other, beside + DAY), "never asked");
+        }
+        assert!(
+            !home_by(&mut rig, tv, since + days * DAY - 300),
+            "{case}: early"
+        );
+        assert!(home_by(&mut rig, tv, since + days * DAY), "{case}: late");
+        no_refused_writes(&rig.tw);
+    }
+}
+
+/// **The last core of a hole asks nothing**: the rig comes home after a day, and after a scan too.
+#[test]
+fn a_rig_at_a_hole_that_is_done_waits_for_a_day() {
+    for scanned in [false, true] {
+        let mut rig = trial();
+        let (pilot, _, tvs) = on_pad(&mut rig, 1);
+        let tv = tvs[0];
+        let truth = Truth::of(&rig.tw);
+        let at = pick(&picks(&mut rig.tw, AHUNA), "DONE", |p| {
+            metal(p) && truth.cores(p).len() == 2
+        });
+        cored(&mut rig, pilot, tv, &at);
+        let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+        let _ = cycle(&mut rig, tv, pilot);
+        let _ = put_charge(&mut rig, tv, 80_000);
+        if scanned {
+            acted(&mut rig, pilot, tv, "scan");
+        }
+        let (row, _) = rig_frame(&mut rig, pilot);
+        assert_eq!(row["ask"], Value::Null);
+        let since = rests_since(&mut rig, tv);
+        assert!(!home_by(&mut rig, tv, since + DAY - 600));
+        assert!(home_by(&mut rig, tv, since + DAY), "{scanned}");
+        no_refused_writes(&rig.tw);
+    }
 }
 
 /// **A sign holds until somebody drills there again.** Its pilot hears it with the odds at a login,
@@ -1275,10 +1669,263 @@ fn the_sample_of_the_echoes_is_the_servers() {
             _ => None,
         })
         .expect("the rig's status at the login");
-    assert_eq!(
-        (&status["rig"]["ask"], &status["rig"]["find"]),
-        (&row["ask"], &row["find"])
-    );
+    for key in ["ask", "find", "core", "home_ic"] {
+        assert!(!row[key].is_null(), "{key} in {row}");
+        assert_eq!(status["rig"][key], row[key], "{key}");
+    }
     let text = serde_json::to_string_pretty(&frame).expect("encodes") + "\n";
     bless("site_map_echoes.json", &text);
+    // What a client has while the player looks at the rig: the ground around it, and its status.
+    let drive = map_frame(
+        &mut rig,
+        pilot,
+        json!({ "view": "drive", "rig": 1, "family": "metals" }),
+    );
+    assert_eq!(drive["site"]["rigs"][0]["ask"], row["ask"]);
+    let sample = json!({ "ask": drive, "ask_status": status });
+    let text = serde_json::to_string_pretty(&sample).expect("encodes") + "\n";
+    bless("ground_trial.json", &text);
+}
+
+/// **A hopper with too little room for a core says so in a part of its own**, and the question stands.
+#[test]
+fn a_full_hopper_keeps_the_question_and_says_why_there_is_no_order() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = pick(&all, "FULL", |p| metal(p) && truth.cores(p).len() > 2);
+    launched(&mut rig, pilot, 1, tv);
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &at);
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+    let _ = cycle(&mut rig, tv, pilot);
+    let vault = hopper(&rig.tw, tv);
+    seed_pool(&mut rig, vault, "ice_ore", 8, LotId(9_001));
+    let (row, _) = rig_frame(&mut rig, pilot);
+    let ask = &row["ask"];
+    let part = |key: &str| ask[key].as_str().expect(key).to_owned();
+    assert_eq!(ask["yes"], Value::Null, "{ask}");
+    assert!(part("full").starts_with("The hopper has less than 3 t of room"));
+    assert_eq!(
+        part("text"),
+        [part("question"), part("advice"), part("full")].join(" ")
+    );
+}
+
+/// **What a client knows of an ordinary site**: which ores the pocket under the rig has for its reader,
+/// when the rig comes home, which pocket is worked out, and which blocks a plan may name. That last list
+/// is held to the plan's own compiler, letter by letter.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn the_map_says_what_the_reader_of_a_site_may_do_there() {
+    let mut rig = stocked();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    let tv = tvs[0];
+    let all = picks(&mut rig.tw, AHUNA);
+    let fair = fair7(&all);
+    let barren = pick(&all, "BARREN", |p| {
+        p.footing != Footing::Rock && p.families() == 0
+    });
+    let drive = |rig: &mut Rig| {
+        let args = json!({ "view": "drive", "rig": 1, "family": "metals" });
+        map_frame(rig, pilot, args)
+    };
+    let row_of = |frame: &Value, n: usize| frame["site"]["rigs"][n].clone();
+    let status = |rig: &mut Rig| {
+        crate::plans::disconnect(&mut rig.tw, pilot);
+        let events = rig.tw.connect(pilot);
+        let found = events.into_iter().find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == "tv.status" => Some(data),
+            _ => None,
+        });
+        found.expect("the rig's status at the login")
+    };
+    // On the ramp: the status has it out on this site, and the map has no cell for it yet.
+    let _ = act_go(&mut rig, pilot, "+tv/1 launch go");
+    let (_, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    let (ramp, ramp_status) = (drive(&mut rig), status(&mut rig));
+    assert_eq!(
+        (&ramp_status["rig"]["state"], &ramp_status["rig"]["site"]),
+        (&json!("out"), &json!(AHUNA))
+    );
+    for doing in [&row_of(&ramp, 0)["doing"], &ramp_status["rig"]["doing"]] {
+        assert_eq!(doing["kind"], json!("launch"));
+    }
+    assert_eq!(row_of(&ramp, 0)["cell"], Value::Null);
+    let _ = finish(&mut rig, tv, pilot);
+    // Nothing read: no list, and no block for a plan.
+    to_cell(&mut rig, tv, barren.stand);
+    let frame = drive(&mut rig);
+    assert_eq!(
+        row_of(&frame, 0)["ores"],
+        Value::Null,
+        "never the ground's truth"
+    );
+    assert_eq!(frame["site"]["read_blocks"], json!([]));
+    // The rig in the bay waits for nobody.
+    assert_eq!(
+        (&row_of(&frame, 1)["home_ic"], &row_of(&frame, 1)["ores"]),
+        (&Value::Null, &Value::Null)
+    );
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &barren);
+    assert_eq!(
+        row_of(&drive(&mut rig), 0)["ores"],
+        json!([]),
+        "read, and barren"
+    );
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &fair);
+    // A scan alone opens a block too.
+    let far = pick(&all, "ANOTHER BLOCK", |p| {
+        p.footing != Footing::Rock && p.letter() != fair.letter() && p.letter() != barren.letter()
+    });
+    to_cell(&mut rig, tv, far.stand);
+    let _ = act_go(&mut rig, pilot, "+tv/1 scan go");
+    let _ = finish(&mut rig, tv, pilot);
+    to_cell(&mut rig, tv, fair.stand);
+    let rest = drive(&mut rig);
+    let last = record_of(&mut rig.tw, tv).and_then(|record| record.last);
+    let home = last.expect("an outcome").at_ic + 86_400;
+    assert_eq!(
+        (&row_of(&rest, 0)["ores"], &row_of(&rest, 0)["home_ic"]),
+        (&json!(["metals"]), &json!(home))
+    );
+    let blocks: Vec<String> =
+        serde_json::from_value(rest["site"]["read_blocks"].clone()).expect("letters");
+    assert!(blocks.is_sorted() && blocks.len() > 1, "{blocks:?}");
+    for letter in 'A'..='P' {
+        let (out, queued) = command(&mut rig, pilot, &format!("+tv/1 plan {letter}"));
+        assert!(queued.is_empty());
+        let unread = out.contains(&format!("{letter}: You have no reading there."));
+        assert_ne!(
+            unread,
+            blocks.contains(&letter.to_string()),
+            "{letter}: {out}"
+        );
+    }
+    let whole = map_frame(
+        &mut rig,
+        pilot,
+        json!({ "view": "site", "family": "metals" }),
+    );
+    assert_eq!(whole["site"]["read_blocks"], rest["site"]["read_blocks"]);
+
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine metals go");
+    // The next fire tells the run: its pocket, its ore, and whether it stops.
+    let (_, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    let run = drive(&mut rig);
+    let run_status = status(&mut rig);
+    let told = &row_of(&run, 0)["run"];
+    assert_eq!(
+        (&told["addr"], &told["ore"], &told["stop"]),
+        (&json!(fair.addr), &json!("metal ore"), &json!(false)),
+        "{told}"
+    );
+    assert_eq!(run_status["rig"]["run"]["addr"], told["addr"]);
+    for key in [&row_of(&run, 0)["home_ic"], &run_status["rig"]["home_ic"]] {
+        assert_eq!(key, &Value::Null, "it works");
+    }
+    warm(&mut rig, AHUNA);
+    while run_of(&mut rig.tw, tv).is_some() {
+        let _ = cycle(&mut rig, tv, pilot);
+    }
+    let ended = drive(&mut rig);
+    let readings = ended["site"]["readings"].as_array().expect("readings");
+    for reading in readings {
+        let out = reading["target"] == fair.addr.as_str();
+        let said = reading.get("worked_out");
+        assert_eq!(said, out.then_some(&json!(true)), "{reading}");
+    }
+    // A live plan holds the rig, so nobody says that it comes home.
+    let next = readings
+        .iter()
+        .filter(|row| row.get("worked_out").is_none())
+        .filter_map(|row| row["target"].as_str())
+        .filter(|target| target.ends_with(|last: char| last.is_ascii_digit()))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(",");
+    let other = blocks
+        .iter()
+        .find(|letter| !next.contains(letter.as_str()))
+        .expect("a block with none of those pockets");
+    let line = format!("+tv/1 plan {next},{other} family=metals go");
+    let (out, queued) = command(&mut rig, pilot, &line);
+    land_all(&mut rig, &queued);
+    let plan = drive(&mut rig);
+    assert_eq!(
+        row_of(&plan, 0)["plan"]["state"],
+        json!("live"),
+        "{line}: {out}"
+    );
+    assert_eq!(row_of(&plan, 0)["home_ic"], Value::Null);
+    let sample = json!({
+        "ramp": ramp, "ramp_status": ramp_status, "rest": rest, "whole": whole, "run": run, "run_status": run_status, "ended": ended, "plan": plan,
+    });
+    let text = serde_json::to_string_pretty(&sample).expect("encodes") + "\n";
+    bless("ground_site.json", &text);
+}
+
+/// **A rig that never comes home by itself has no hour for it**: one that cannot drive lies there until
+/// it is towed, and one that a field crew works waits for them. The tick asks the same function.
+#[test]
+fn a_rig_that_never_comes_home_by_itself_says_no_hour() {
+    use tacsim::detachment::sortie::{FlightKey, OperationId, SurfaceCrew};
+    let mut rig = stocked();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    for (slot, tv) in [(1, tvs[0]), (2, tvs[1])] {
+        launched(&mut rig, pilot, slot, tv);
+    }
+    let home = |rig: &mut Rig, n: usize| {
+        let args = json!({ "view": "drive", "rig": 1, "family": "metals" });
+        map_frame(rig, pilot, args)["site"]["rigs"][n]["home_ic"].clone()
+    };
+    assert!(home(&mut rig, 0).is_i64() && home(&mut rig, 1).is_i64());
+    let mut crewed = record_of(&mut rig.tw, tvs[1]).expect("its record");
+    // The flight of the crew has the epoch of the hull, and no sortie of this pilot.
+    crewed.sortie = None;
+    crewed.field_crew = Some(Box::new(SurfaceCrew {
+        operation: OperationId {
+            organizer: pilot,
+            draft: mush_tactics::detachment::planning::PlanId(1),
+            activation: 1,
+        },
+        flight: FlightKey {
+            unit: tvs[1],
+            ordinal: 1,
+        },
+        operator: pilot,
+        principal: pilot,
+    }));
+    put_record(&mut rig, crewed);
+    let condition = mush_tactics::UnitMutationPlan::new(
+        vec![mush_tactics::UnitMutationOp::SetComponentCondition {
+            component: mush_tactics::unit::ComponentId::new("power").expect("an id"),
+            condition: mush_tactics::ConditionId::new("destroyed").expect("a condition"),
+        }],
+        None,
+        Some(SmolStr::new_static("test:no-power")),
+    )
+    .expect("a plan");
+    {
+        let mut out = mush_core::Outbox::new();
+        let engine = rig.tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: GOD,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(SmolStr::new(tacsim::NS)),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        mush_tactics::module::apply_plan(&mut ctx, tvs[0], &condition).expect("applied");
+    }
+    assert_eq!(
+        (home(&mut rig, 0), home(&mut rig, 1)),
+        (Value::Null, Value::Null)
+    );
 }

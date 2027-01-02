@@ -1886,13 +1886,10 @@ namespace TacSim.UI
                         _surface.AuthoritativeSiteCellX,
                         _surface.AuthoritativeSiteCellY,
                         (_surface.RoverHeadingDeg % 360f + 360f) % 360f);
-                    sb.AppendFormat("Hopper: <b>{0} / {1} t</b>  |  Battery: <b>{2}%</b>\n",
-                        _surface.HopperLoadedTonnes,
-                        _surface.HopperCapacityTonnes,
-                        _surface.ChargeWords);
-                    sb.AppendFormat("Ore Filter: <b>{0}</b>  |  Hold Free: <b>{1} t</b>\n\n",
+                    sb.AppendFormat("Hopper: <b>{0}</b>  |  Battery: <b>{1}</b>\n", _surface.HopperSaid, _surface.ChargeSaid);
+                    sb.AppendFormat("Ore Filter: <b>{0}</b>  |  Hold Free: <b>{1}</b>\n\n",
                         MushProtocol.EscapeUnityRichText(_surface.ActiveOreFamily.ToUpperInvariant()),
-                        _surface.HoldUnreservedTonnes);
+                        _surface.HoldUnreservedTonnes is { } room ? $"{room} t" : "unknown");
                     sb.Append(MushProtocol.EscapeUnityRichText(_surface.StatusSummaryLine));
                 }
                 else
