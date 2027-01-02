@@ -38,6 +38,9 @@ namespace TacSim.UI
         private const float TightPad = 7f, TightLeadGap = 4f;
         /// <summary>How long the line of one is bright whose act has just been done.</summary>
         internal const float FlashSeconds = 0.25f;
+        /// <summary>One with a line under its name: where the two stand, in one of <see cref="Double"/>.</summary>
+        internal const float Double = 34f;
+        private const float DoubleTop = 1f, DoubleLine = 18f, DoubleSecond = 18f, DoubleSecondLine = 13f;
         private readonly bool _isSlot;
         private readonly Text _second;
 
@@ -70,8 +73,9 @@ namespace TacSim.UI
         /// <param name="half">It shares its row with others of the same width: its words are smaller, stand nearer to its ends and in its middle.</param>
         /// <param name="isSlot">It has two rows: the key with the name, and <see cref="Second"/> under both. It takes its whole width, and nothing in it stands in the middle.</param>
         /// <param name="isTight">A slot among eight: smaller letters and less air.</param>
+        /// <param name="isDouble"><see cref="Second"/> stands under its name, smaller and in its middle, and the name alone stands in the middle of its height.</param>
         /// <param name="listens">It draws itself when the desk says that something changed. Without it the owner draws it with <see cref="Show(TacSimAct, float)"/>.</param>
-        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true, bool isSlot = false, bool isTight = false)
+        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true, bool isSlot = false, bool isTight = false, bool isDouble = false)
         {
             _desk = desk;
             _isSlot = isSlot;
@@ -99,11 +103,11 @@ namespace TacSim.UI
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
             _label = TacSimBarParts.Word(box, font, string.Empty, smallest || isTight ? 12 : small || half || isSlot ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
-            if (isSlot)
+            if (isSlot || isDouble)
             {
-                _second = TacSimBarParts.Word(box, font, string.Empty, isTight ? 11 : 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
+                _second = TacSimBarParts.Word(box, font, string.Empty, isTight || isDouble ? 11 : 12, FontStyle.Normal, isDouble ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
                 // The letters for figures are wider than there is room among eight.
-                if (!isTight) TacSimFonts.Wear(_second, TacSimFace.Number);
+                if (!isTight && !isDouble) TacSimFonts.Wear(_second, TacSimFace.Number);
             }
             _rule = TacSimBarParts.Box(box, "PriceRule").gameObject.AddComponent<Image>();
             _rule.raycastTarget = false;
@@ -150,8 +154,10 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>Under the name of a slot, in every state. Set it before <see cref="Show(TacSimAct)"/>.</summary>
+        /// <summary>Under the name of a slot, or of one with two lines, in every state. Set it before <see cref="Show(TacSimAct)"/>.</summary>
         internal string Second { get; set; } = string.Empty;
+        /// <summary>So much at the right end of a button with two lines is for a mark of its owner, such as that it opens a list: the name keeps off it.</summary>
+        internal float Trail { get; set; }
         internal float SecondWidth => _second == null || _second.text.Length == 0 ? 0f : Mathf.Ceil(_second.preferredWidth);
 
         /// <summary>Draws the ring of the keyboard around it.</summary>
@@ -407,7 +413,17 @@ namespace TacSim.UI
                 TacSimKitWords.Stand(_label.rectTransform, from + lead, SlotTop, forName, TacSimKitCap.Size);
                 TacSimKitWords.Stand(_second.rectTransform, _pad, SlotSecond, width - 2f * _pad, SlotSecondLine);
             }
-            else TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(from + lead, 0f), new Vector2(_pad + lead + forName, 0f));
+            else
+            {
+                bool hasSecond = _second != null && !string.IsNullOrEmpty(Second);
+                TacSimBarParts.Place(_label.rectTransform, Vector2.zero, Vector2.up, new Vector2(from + lead, hasSecond ? _height - DoubleTop - DoubleLine : 0f), new Vector2(_pad + lead + forName - Trail, hasSecond ? -DoubleTop : 0f));
+                if (_second != null)
+                {
+                    TacSimKitWords.Switch(_second, hasSecond);
+                    _second.text = Second ?? string.Empty;
+                    TacSimKitWords.Stand(_second.rectTransform, 0f, DoubleSecond, width, DoubleSecondLine);
+                }
+            }
             if (priced)
             {
                 float at = width - _pad - figure;

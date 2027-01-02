@@ -45,6 +45,14 @@ namespace TacSim.Tests
             return made;
         }
 
+        /// <summary>One in this place whatever has it, for a test of how the cards share their room.</summary>
+        internal static FightStandIn Over(TacSimHudController hud, TacSimFightPlace where)
+        {
+            var made = new FightStandIn(hud, where);
+            hud.Fight.Put(where, made);
+            return made;
+        }
+
         public void Draw(Rect at)
         {
             (At, Draws) = (at, Draws + 1);

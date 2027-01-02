@@ -20,7 +20,8 @@ namespace TacSim.UI
         private float _holdsUntil = float.MinValue;
 
         /// <param name="name">Its parts are `name_List`, `name_Beside` and `name_Panel`.</param>
-        internal TacSimKitSheet(RectTransform parent, string name, float radius)
+        /// <param name="isBare">Nothing beside the list takes a press, since what it lies over goes on, as a fight does. Its owner closes it, and Esc. For a moment after that only its own place takes the presses.</param>
+        internal TacSimKitSheet(RectTransform parent, string name, float radius, bool isBare = false)
         {
             _parent = parent;
             Root = TacSimBarParts.Box(parent, $"{name}_List");
@@ -33,7 +34,8 @@ namespace TacSim.UI
             frame.Gone = () => _isOpen = false;
             // First, so that the rows lie over it.
             var beside = TacSimBarParts.Box(Root, $"{name}_Beside");
-            TacSimBarParts.Place(beside, Vector2.up, Vector2.up, new Vector2(-Beyond, -Beyond), new Vector2(Beyond, Beyond));
+            if (isBare) TacSimBarParts.Place(beside, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            else TacSimBarParts.Place(beside, Vector2.up, Vector2.up, new Vector2(-Beyond, -Beyond), new Vector2(Beyond, Beyond));
             beside.gameObject.AddComponent<Image>().color = TacSimBarParts.Clear;
             var closes = beside.gameObject.AddComponent<Button>();
             closes.targetGraphic = beside.GetComponent<Image>();
@@ -132,10 +134,11 @@ namespace TacSim.UI
         /// <param name="name">Its parts are `name_List`, `name_Beside` and `name_Panel`, and each row is the name with its id behind it.</param>
         /// <param name="pick">It is closed when this is called.</param>
         /// <param name="countsAside">What stands at the right of a row is a count, in the face of the figures.</param>
-        internal TacSimKitMenu(RectTransform parent, string name, Font font, Action<string> pick, bool countsAside = false)
+        /// <param name="isBare">As of <see cref="TacSimKitSheet"/>.</param>
+        internal TacSimKitMenu(RectTransform parent, string name, Font font, Action<string> pick, bool countsAside = false, bool isBare = false)
         {
             (_name, _font, _pick, _countsAside) = (name, font, pick, countsAside);
-            _sheet = new TacSimKitSheet(parent, name, 4f);
+            _sheet = new TacSimKitSheet(parent, name, 4f, isBare);
             _sheet.OnLeft += () => OnLeft?.Invoke();
             _panel = _sheet.Panel;
         }
