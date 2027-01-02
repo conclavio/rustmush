@@ -36,7 +36,7 @@ namespace TacSim.UI
             _block = new TacSimKitBlock(into, Name, font, desk) { Foot = { SaysWhyNot = false } };
             (_mass, _volume) = (new TacSimKitMeter(_block.Root, font), new TacSimKitMeter(_block.Root, font));
             _pay = new TacSimKitButton(_block.Root, "CargoPayRent", font, desk, LineRow, ownLine: false, listens: false) { OnRaised = true };
-            _all = new TacSimKitButton(_block.Root, "CargoAllOut", font, desk, LineRow, ownLine: false, listens: false) { OnRaised = true };
+            _all = new TacSimKitButton(_block.Root, "CargoAllOut", font, desk, LineRow, ownLine: false, listens: false) { Fills = true, OnRaised = true };
             _foot = TacSimBarParts.Word(_block.Root, font, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, TacSimPalette.TextMuted);
             _foot.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(_foot);

@@ -339,6 +339,18 @@ namespace TacSim.Tests
             }, plays: false);
         }
 
+        /// <summary>Else the mouse that pressed its right end lies beside it for the second press.</summary>
+        [Test]
+        public void TheButtonForAllKeepsItsPlaceForTheSecondPress() => With("cargo-charter-locker", stage =>
+        {
+            (float, float) Place() => (Window(stage).Locker.All.Root.anchoredPosition.x, ((RectTransform)Window(stage).Locker.All.Button.transform).sizeDelta.x);
+            var before = Place();
+            Press(stage, TacSimCargoRows.AllOut);
+            Assert.AreEqual(TacSimKitState.Armed, Window(stage).Locker.All.State);
+            Assert.AreEqual(before, Place());
+            Assert.Greater(before.Item2, 0f);
+        }, plays: false);
+
         [Test]
         public void AllOfSuppliesAloneSaysNothingOfTheHoldOrOfASale() => With("cargo-charter-locker", stage =>
         {
