@@ -67,6 +67,7 @@ namespace TacSim.Arena
             if (IsArenaActive)
             {
                 EnsurePlayerRigSpawned(State.UnitType, State.Callsign, State.Party);
+                StandOnNewGround();
             }
             else if (IsSpectatorTheaterActive && ActiveReplayDoc != null)
             {
@@ -138,6 +139,7 @@ namespace TacSim.Arena
             if (d["odds_floor_permille"].Kind == JsonKind.Int || d["odds_floor_permille"].Kind == JsonKind.Float)
                 State.OddsFloorPercent = Mathf.Clamp((d.Int("odds_floor_permille", 0) + 9) / 10, 0, 100);
             if (d["sight_m"].Kind == JsonKind.Int || d["sight_m"].Kind == JsonKind.Float)
+                SightToldM = d["sight_m"].IsNumber ? d.Int("sight_m") : (int?)null;
                 State.SightMeters = Mathf.Clamp(d.Float("sight_m", 120f), 20f, 1200f);
             if (d["sensor_height_cm"].Kind == JsonKind.Int || d["sensor_height_cm"].Kind == JsonKind.Float)
                 State.SensorHeightM = Mathf.Clamp(d.Float("sensor_height_cm", 250f) * 0.01f, 1.2f, 8.0f);
@@ -810,6 +812,7 @@ namespace TacSim.Arena
                     if ((kind == "emcon_on" || kind == "emcon_off") && detailRadiusM > 1f)
                     {
                         State.EcmRadiusMeters = Mathf.Clamp(detailRadiusM, 20f, 500f);
+                        _jammerToldIn = State.MatchId;
                         SyncArenaTacticalVisuals();
                     }
 
@@ -833,31 +836,29 @@ namespace TacSim.Arena
                         if (_contactRigs.TryGetValue(tgtDesig, out var tgtRig) && tgtRig?.Root != null)
                         {
                             Vector3 tgtPt = tgtRig.Root.transform.position + Vector3.up * 1.6f;
-                            string secUp = (section ?? string.Empty).Replace("_", " ").Trim().ToUpperInvariant();
+                            string says = HitWords(kind, section, tgtDesig);
                             if (kind == "hit" || kind == "target_section_lost" || kind == "kill")
                                 tgtRig.TriggerHitFlash(isCrit: kind == "target_section_lost" || kind == "kill");
                             if (kind == "kill")
                             {
                                 SpawnImpactBurst(tgtPt, ArenaImpactKind.Kill);
-                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 4.8f, $"DESTROYED! {tgtDesig}", new Color(1.0f, 0.28f, 0.20f), 1.35f);
+                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 4.8f, says, UI.TacSimPalette.Text, 1.35f);
                             }
                             else if (kind == "target_section_lost")
                             {
                                 SpawnImpactBurst(tgtPt, ArenaImpactKind.SectionCrit);
-                                string critLbl = !string.IsNullOrEmpty(secUp) ? $"CRIT! {secUp}" : "CRIT!";
-                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 4.2f, critLbl, new Color(1.0f, 0.78f, 0.22f), 1.18f);
+                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 4.2f, says, UI.TacSimPalette.Text, 1.18f);
                             }
                             else if (kind == "hit")
                             {
                                 SpawnImpactBurst(tgtPt, ArenaImpactKind.Hit);
-                                string hitLbl = !string.IsNullOrEmpty(secUp) ? $"HIT! {secUp}" : "HIT!";
-                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 3.6f, hitLbl, new Color(0.50f, 1.0f, 0.72f), 1.0f);
+                                SpawnWorldCombatPopup(tgtPt + Vector3.up * 3.6f, says, UI.TacSimPalette.Text, 1.0f);
                             }
                             else if (kind == "miss")
                             {
                                 Vector3 missPt = tgtPt + tgtRig.Root.transform.right * 6.5f;
                                 SpawnImpactBurst(missPt, ArenaImpactKind.Miss);
-                                SpawnWorldCombatPopup(missPt + Vector3.up * 2.2f, "MISS", new Color(0.68f, 0.84f, 0.94f), 0.85f);
+                                SpawnWorldCombatPopup(missPt + Vector3.up * 2.2f, says, UI.TacSimPalette.TextOverWorld, 0.85f);
                             }
                             if (kind != "target_section_lost" && PlayerRig?.MuzzlePoint != null)
                             {
@@ -869,23 +870,8 @@ namespace TacSim.Arena
                     else if ((kind == "struck" || kind == "struck_spent" || kind == "section_lost" || kind == "destroyed") &&
                              PlayerRig?.Root != null)
                     {
-                        Vector3 ownPt = PlayerRig.Root.transform.position + Vector3.up * 1.8f;
-                        string secUp = (section ?? string.Empty).Replace("_", " ").Trim().ToUpperInvariant();
-                        if (kind == "destroyed")
-                        {
-                            SpawnImpactBurst(ownPt, ArenaImpactKind.Kill);
-                            SpawnWorldCombatPopup(ownPt + Vector3.up * 4.8f, "HULL DESTROYED!", new Color(1.0f, 0.22f, 0.18f), 1.35f);
-                        }
-                        else if (kind == "section_lost")
-                        {
-                            SpawnImpactBurst(ownPt, ArenaImpactKind.SectionCrit);
-                            SpawnWorldCombatPopup(ownPt + Vector3.up * 4.2f, !string.IsNullOrEmpty(secUp) ? $"LOST {secUp}!" : "SECTION LOST!", new Color(1.0f, 0.62f, 0.18f), 1.18f);
-                        }
-                        else
-                        {
-                            SpawnImpactBurst(ownPt, ArenaImpactKind.Hit);
-                            SpawnWorldCombatPopup(ownPt + Vector3.up * 3.5f, !string.IsNullOrEmpty(secUp) ? $"{secUp} HIT" : "HULL HIT", new Color(1.0f, 0.56f, 0.24f), 1.0f);
-                        }
+                        // The card of the own machine and the log have the words. Here only the burst is seen.
+                        SpawnImpactBurst(PlayerRig.Root.transform.position + Vector3.up * 1.8f, kind == "destroyed" ? ArenaImpactKind.Kill : kind == "section_lost" ? ArenaImpactKind.SectionCrit : ArenaImpactKind.Hit);
                     }
 
                     OnArenaNoticeReceived?.Invoke(parsedNotice);
@@ -939,49 +925,8 @@ namespace TacSim.Arena
             {
                 int reportDelta = bestDrop > 0 ? bestDrop : dInt;
                 OnPlayerArmorDamaged?.Invoke(bestFacet, reportDelta, internalHit);
+                // Who fired is not told, so no shot is drawn from anybody.
                 PlayerRig?.TriggerHitFlash(internalHit);
-                if (PlayerRig?.Root != null)
-                {
-                    Vector3 hullHit = PlayerRig.Root.transform.position + Vector3.up * 1.8f;
-                    Vector3 origin = hullHit + Vector3.up * 4.5f;
-                    SpawnedGroundVehicleRig shooterRig = null;
-                    if (TryGetLockedContact(out var lockedShooter) && lockedShooter != null &&
-                        !lockedShooter.IsWreck &&
-                        !TacSimGroundCombatTactics.IsFriendlyContact(lockedShooter) &&
-                        !TacSimGroundCombatTactics.IsNeutralContact(lockedShooter) &&
-                        _contactRigs.TryGetValue(lockedShooter.Designator, out var lockedRig) &&
-                        lockedRig?.Root != null)
-                    {
-                        shooterRig = lockedRig;
-                    }
-                    else if (State.Contacts != null)
-                    {
-                        float bestRange = float.PositiveInfinity;
-                        for (int ci = 0; ci < State.Contacts.Count; ci++)
-                        {
-                            var ct = State.Contacts[ci];
-                            if (ct == null || ct.IsWreck ||
-                                TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
-                                TacSimGroundCombatTactics.IsNeutralContact(ct) ||
-                                string.IsNullOrEmpty(ct.Designator))
-                                continue;
-                            if (_contactRigs.TryGetValue(ct.Designator, out var candRig) &&
-                                candRig?.Root != null &&
-                                ct.RangeM < bestRange)
-                            {
-                                bestRange = ct.RangeM;
-                                shooterRig = candRig;
-                            }
-                        }
-                    }
-                    if (shooterRig != null)
-                    {
-                        origin = shooterRig.MuzzlePoint != null
-                            ? shooterRig.MuzzlePoint.position
-                            : shooterRig.Root.transform.position + Vector3.up * 1.8f;
-                    }
-                    SpawnShotTracer(origin, hullHit, isLaser: false);
-                }
             }
         }
 

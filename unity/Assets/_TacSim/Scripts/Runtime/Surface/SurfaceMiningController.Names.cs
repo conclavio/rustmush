@@ -15,8 +15,6 @@ namespace TacSim.Surface
     {
         /// <summary>For tests, whose camera sees nothing: where a name stands, from the middle of the screen.</summary>
         internal Func<string, Rect> PlaceOfNameForTests;
-        /// <summary>The way from a name to a card. One that came back needs more of it than one that is there, so that none blinks at the edge of a card.</summary>
-        private const float Away = 4f, BackFrom = 10f;
 
         /// <summary>All the names in the view: first that of the step of the quest and that of the picked rig, and then the nearest.</summary>
         private IEnumerable<TextMeshPro> NamesInView(Vector3 eye)
@@ -38,15 +36,7 @@ namespace TacSim.Surface
         {
             var camera = Camera.main;
             if (camera == null && PlaceOfNameForTests == null) return;
-            var taken = new List<Rect>(covered ?? Array.Empty<Rect>());
-            foreach (var name in NamesInView(camera == null ? Vector3.zero : camera.transform.position))
-            {
-                if (PlaceOf(name) is not { } at) continue;
-                float more = name.enabled ? Away : BackFrom;
-                var wide = new Rect(at.x - more, at.y - more, at.width + 2f * more, at.height + 2f * more);
-                name.enabled = !taken.Exists(one => one.Overlaps(wide));
-                if (name.enabled) taken.Add(at);
-            }
+            UI.TacSimClearNames.Keep(NamesInView(camera == null ? Vector3.zero : camera.transform.position), PlaceOf, name => name.enabled, (name, isClear) => name.enabled = isClear, covered);
 
             // From the middle of the screen, as the parts of the HUD. Null behind the camera.
             Rect? PlaceOf(TextMeshPro name)

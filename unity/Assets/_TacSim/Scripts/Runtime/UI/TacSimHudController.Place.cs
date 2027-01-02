@@ -54,7 +54,7 @@ namespace TacSim.UI
         {
             bool isQuiet = HelmState.IsQuiet, walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !isQuiet && !HasMachine && !_placeIsHidden;
             if (_topStripPanel != null && _topStripPanel.activeSelf != sits) _topStripPanel.SetActive(sits);
-            _placeHeader?.SetShown(walks || (isQuiet || IsOnGround) && !_placeIsHidden);
+            _placeHeader?.SetShown(walks || (isQuiet || HasMachine) && !_placeIsHidden);
             DeckMap.SetShown(walks);
             ShipCard?.SetShown(isQuiet && !_placeIsHidden);
             UnitFrames?.ShowPlayer(!OnFoot && !isQuiet && !HasMachine);

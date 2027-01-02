@@ -556,7 +556,7 @@ namespace TacSim.Tests
                 control.Value.press();
                 CollectionAssert.IsEmpty(sent, control.Key + " must not fire on the first press");
                 CollectionAssert.AreEqual(new[] { id + " is neutral. Nothing was fired: press again to fire on them." }, said, control.Key);
-                Assert.AreEqual(said[0], coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual(string.Empty, coord.Hud.FloatingCallouts.LastShownText, "the line of the log and the card say it");
                 // The next frame of the same lock keeps the answer.
                 Frame(LockFrame(id, "neutral"));
                 control.Value.press();
@@ -1246,7 +1246,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B468_AReplayOfTheHoldMatchJustPlayedStartsWithANeutralZone()
+        public void B468_NeitherAFightNorItsReplaySaysWhoHoldsTheZone()
         {
             var hud = BuildHud(null, null);
             var arena = LiveArena();
@@ -1260,14 +1260,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(arena.IsDynamicObjectiveRingVisible);
                 Assert.AreEqual(owner, hud.Minimap.LastArenaMinimapHoldOwner);
             }
-            Color LabelColor() => _root.GetComponentsInChildren<TMPro.TextMeshPro>(true).Single(t => t.text.Contains("HOLD ZONE")).color;
-
             var blue = arena.State.Contacts.Single(c => c.Party == "B");
             arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace(@"""objective"": null",
                 $@"""objective"": {{ ""cell"": [{blue.CellX}, {blue.CellY}], ""letter"": ""B"", ""radius_cells"": 1 }}")));
             arena.SyncArenaTacticalVisuals();
-            ZoneIs("BLUE");
-            Color blueLabel = LabelColor();
+            ZoneIs("NEUTRAL");
 
             arena.ExitArena();
             arena.OnRequestArenaMapSubscribe += () => Assert.Fail("The ground of this match is there already");
@@ -1275,7 +1272,6 @@ namespace TacSim.Tests
                 .Replace(@"""fixture_yard""", @"""tacsim.arena.proving_ground""").Replace(@"""mode"": ""skirmish""", @"""mode"": ""hold""")));
             Assert.AreEqual(arena.State.MatchId, arena.ActiveReplayDoc.MatchId);
             ZoneIs("NEUTRAL");
-            Assert.AreNotEqual(blueLabel, LabelColor());
         }
     }
 }

@@ -82,13 +82,12 @@ namespace TacSim.Tests
                 arena.BuildArenaTerrain(null, null);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 42, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
-                    ""x_cm"": 12000, ""y_cm"": 12000, ""lock_designator"": ""B1"", ""lock_range_m"": 260, ""lock_percent"": 78,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 240, ""lock_designator"": ""B1"", ""lock_range_m"": 260, ""lock_percent"": 78,
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 260 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
                 Assert.IsTrue(arena.IsArenaRangeRingVisible, "Live arena player rig must render 3D tactical range ring");
-                Assert.IsTrue(arena.IsArenaLockBeamActive, "Locked arena contact must render 3D target lock laser line");
 
                 // 5. Pooled Floating Combat & Telemetry Callouts lifecycle
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();

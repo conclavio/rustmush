@@ -571,8 +571,6 @@ namespace TacSim.Arena
                 _playerMuzzleFlash.gameObject.SetActive(false);
             if (_lockedTargetGroundRing != null)
                 _lockedTargetGroundRing.enabled = false;
-            if (_weaponEnvelopeRing != null)
-                _weaponEnvelopeRing.enabled = false;
             if (_ecmJammerRing != null)
                 _ecmJammerRing.enabled = false;
             if (_driveWaypointRoot != null)
@@ -581,12 +579,8 @@ namespace TacSim.Arena
                 _driveCourseLine.enabled = false;
             if (_arenaRangeRing != null)
                 _arenaRangeRing.enabled = false;
-            if (_arenaLockBeam != null)
-                _arenaLockBeam.enabled = false;
             if (_playerHeadingLine != null)
                 _playerHeadingLine.enabled = false;
-            if (_playerTurretAimLine != null)
-                _playerTurretAimLine.enabled = false;
             if (_playerDustRoot != null)
                 _playerDustRoot.gameObject.SetActive(false);
             ClearActiveTracers();
@@ -653,14 +647,13 @@ namespace TacSim.Arena
             _playerMuzzleFlash = null;
             _playerMuzzleFlashRenderer = null;
             _playerMuzzleFlashUntil = -1f;
-            _weaponEnvelopeRing = null;
             _ecmJammerRing = null;
             _lockedTargetGroundRing = null;
             _driveWaypointRoot = null;
             _driveWaypointLabel = null;
             _driveCourseLine = null;
             _playerHeadingLine = null;
-            _playerTurretAimLine = null;
+            ForgetZoneFence();
             _arenaPerimeterLine = null;
             _arenaSunLight = null;
             BuiltRoadMarkerCount = 0;
@@ -732,17 +725,6 @@ namespace TacSim.Arena
             _arenaRangeRing.positionCount = 40;
             _arenaRangeRing.enabled = false;
 
-            var wpnEnvGo = new GameObject("ArenaPrimaryWeaponEnvelopeRing");
-            wpnEnvGo.transform.SetParent(_vfxRoot, false);
-            _weaponEnvelopeRing = wpnEnvGo.AddComponent<LineRenderer>();
-            _weaponEnvelopeRing.useWorldSpace = true;
-            _weaponEnvelopeRing.loop = true;
-            _weaponEnvelopeRing.startWidth = 0.30f;
-            _weaponEnvelopeRing.endWidth = 0.30f;
-            _weaponEnvelopeRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaWeaponEnvelopeMat", new Color(0.45f, 0.92f, 0.56f, 0.28f));
-            _weaponEnvelopeRing.positionCount = 40;
-            _weaponEnvelopeRing.enabled = false;
-
             var ecmRingGo = new GameObject("ArenaEcmJammerRing");
             ecmRingGo.transform.SetParent(_vfxRoot, false);
             _ecmJammerRing = ecmRingGo.AddComponent<LineRenderer>();
@@ -753,16 +735,6 @@ namespace TacSim.Arena
             _ecmJammerRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaEcmJammerMat", new Color(0.80f, 0.44f, 1.0f, 0.44f));
             _ecmJammerRing.positionCount = 36;
             _ecmJammerRing.enabled = false;
-
-            var lockGo = new GameObject("ArenaTargetLockBeam");
-            lockGo.transform.SetParent(_vfxRoot, false);
-            _arenaLockBeam = lockGo.AddComponent<LineRenderer>();
-            _arenaLockBeam.useWorldSpace = true;
-            _arenaLockBeam.positionCount = 2;
-            _arenaLockBeam.startWidth = 0.24f;
-            _arenaLockBeam.endWidth = 0.16f;
-            _arenaLockBeam.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaLockBeamMat", new Color(1.0f, 0.32f, 0.20f, 0.65f));
-            _arenaLockBeam.enabled = false;
 
             var lockRingGo = new GameObject("ArenaLockedTargetGroundRing");
             lockRingGo.transform.SetParent(_vfxRoot, false);
@@ -834,16 +806,6 @@ namespace TacSim.Arena
             _playerHeadingLine.endWidth = 0.10f;
             _playerHeadingLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaHullHeadingMat", new Color(0.24f, 0.94f, 0.78f, 0.62f));
             _playerHeadingLine.enabled = false;
-
-            var aimGo = new GameObject("ArenaPlayerTurretAimLine");
-            aimGo.transform.SetParent(_vfxRoot, false);
-            _playerTurretAimLine = aimGo.AddComponent<LineRenderer>();
-            _playerTurretAimLine.useWorldSpace = true;
-            _playerTurretAimLine.positionCount = 10;
-            _playerTurretAimLine.startWidth = 0.22f;
-            _playerTurretAimLine.endWidth = 0.08f;
-            _playerTurretAimLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaTurretAimMat", new Color(1.0f, 0.80f, 0.26f, 0.68f));
-            _playerTurretAimLine.enabled = false;
 
             ActiveBiomeLighting = TacSimArenaEnvironmentBuilder.ResolveBiomeLighting(TerrainGrid.Biome);
 
@@ -988,8 +950,6 @@ namespace TacSim.Arena
                 _playerMuzzleFlash.gameObject.SetActive(false);
             if (_lockedTargetGroundRing != null)
                 _lockedTargetGroundRing.enabled = false;
-            if (_weaponEnvelopeRing != null)
-                _weaponEnvelopeRing.enabled = false;
             if (_ecmJammerRing != null)
                 _ecmJammerRing.enabled = false;
             if (_driveWaypointRoot != null)
@@ -998,12 +958,8 @@ namespace TacSim.Arena
                 _driveCourseLine.enabled = false;
             if (_arenaRangeRing != null)
                 _arenaRangeRing.enabled = false;
-            if (_arenaLockBeam != null)
-                _arenaLockBeam.enabled = false;
             if (_playerHeadingLine != null)
                 _playerHeadingLine.enabled = false;
-            if (_playerTurretAimLine != null)
-                _playerTurretAimLine.enabled = false;
             if (_playerDustRoot != null)
                 _playerDustRoot.gameObject.SetActive(false);
             // The ground stays for a replay of this match, which draws every unit itself (B-467).

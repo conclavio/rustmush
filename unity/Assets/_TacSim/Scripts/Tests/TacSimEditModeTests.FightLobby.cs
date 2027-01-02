@@ -1565,7 +1565,7 @@ namespace TacSim.Tests
                 var arena = coord.ArenaStage;
                 arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
 
-                // 1. Incoming damage tracer while locked onto friendly R2 must originate from hostile B1, never friendly R2
+                // 1. An own plate is hit while a friend is locked and a hostile one is in sight
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 190, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": false, ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
@@ -1585,7 +1585,6 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                Assert.IsTrue(arena.TryGetContactWorldPosition("R2", out UnityEngine.Vector3 allyPos));
                 Assert.IsTrue(arena.TryGetContactWorldPosition("B1", out UnityEngine.Vector3 foePos));
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -1606,10 +1605,7 @@ namespace TacSim.Tests
                         { ""designator"": ""B1"", ""cell"": [30, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 200, ""bearing_deg"": 90 }
                     ]
                 }"));
-                Assert.Greater(arena.ActiveShotTracerCount, 0);
-                float distToFoe = UnityEngine.Vector3.Distance(arena.LastShotTracerStartWorldForTests, foePos);
-                float distToAlly = UnityEngine.Vector3.Distance(arena.LastShotTracerStartWorldForTests, allyPos);
-                Assert.Less(distToFoe, distToAlly, "Incoming hit tracer must come from hostile B1, not locked friendly R2");
+                Assert.AreEqual(0, arena.ActiveShotTracerCount, "nobody told who fired, so no shot comes from anybody");
 
                 // 2. ExitArena clears active tracers, pooled impacts, and tactical overlays
                 arena.SpawnImpactBurst(foePos, TacSim.Arena.ArenaImpactKind.Hit);
@@ -1617,7 +1613,6 @@ namespace TacSim.Tests
                 arena.ExitArena();
                 Assert.AreEqual(0, arena.ActiveShotTracerCount, "ExitArena must destroy active shot tracers");
                 Assert.AreEqual(0, arena.ActiveImpactBurstCount, "ExitArena must deactivate pooled impact bursts");
-                Assert.IsFalse(arena.IsArenaLockBeamActive, "ExitArena must disable 3D lock beam");
                 Assert.IsFalse(arena.IsArenaRangeRingVisible, "ExitArena must disable 3D sensor range ring");
 
                 // 3. Zero-duration replay ignores StepReplaySpeed(+1), and SeekReplayMs clears stale replay impacts

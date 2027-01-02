@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
@@ -18,8 +19,6 @@ namespace TacSim.Arena
         public bool IsLockedTargetGroundRingVisible => _lockedTargetGroundRing != null && _lockedTargetGroundRing.enabled;
         public bool IsDriveWaypointBeaconVisible => _driveWaypointRoot != null && _driveWaypointRoot.gameObject.activeSelf;
         public bool IsDriveCourseLineVisible => _driveCourseLine != null && _driveCourseLine.enabled;
-        public Color LastTurretAimLineColorForTests => _playerTurretAimLine != null ? _playerTurretAimLine.startColor : Color.clear;
-        public Color LastArenaLockBeamColorForTests => _arenaLockBeam != null ? _arenaLockBeam.startColor : Color.clear;
         public Color LastLockedTargetRingColorForTests => _lockedTargetGroundRing != null ? _lockedTargetGroundRing.startColor : Color.clear;
 
         public bool TryGetContactWorldPosition(string designator, out Vector3 worldPos)
@@ -108,7 +107,7 @@ namespace TacSim.Arena
             bearingDeg = rangeM > 0.5f ? (((Mathf.Atan2(dx, dz) * Mathf.Rad2Deg) % 360f) + 360f) % 360f : State.HeadingDeg;
             return true;
         }
-        public bool IsDynamicObjectiveRingVisible => _dynamicObjectiveRoot != null && _dynamicObjectiveRoot.gameObject.activeSelf;
+        public bool IsDynamicObjectiveRingVisible => IsZoneFenced || _dynamicObjectiveRoot != null && _dynamicObjectiveRoot.gameObject.activeSelf;
         public bool IsPlayerDustPlumeActive => _playerDustRoot != null && _playerDustRoot.gameObject.activeSelf;
         private Transform _dynamicObjectiveRoot;
         private Transform _dynamicObjectiveRing;
@@ -131,48 +130,27 @@ namespace TacSim.Arena
         private Transform _radarPulseRing;
         private float _radarPulseScale = -1f;
         private LineRenderer _arenaRangeRing;
-        private LineRenderer _weaponEnvelopeRing;
         private LineRenderer _ecmJammerRing;
-        private LineRenderer _arenaLockBeam;
         private LineRenderer _lockedTargetGroundRing;
         private Transform _driveWaypointRoot;
         private TextMeshPro _driveWaypointLabel;
         private LineRenderer _driveCourseLine;
         private LineRenderer _playerHeadingLine;
-        private LineRenderer _playerTurretAimLine;
         private LineRenderer _arenaPerimeterLine;
         private Light _arenaSunLight;
 
-        public bool IsArenaLockBeamActive => _arenaLockBeam != null && _arenaLockBeam.enabled;
         public bool IsArenaRangeRingVisible => _arenaRangeRing != null && _arenaRangeRing.enabled;
-        public bool IsWeaponEnvelopeRingVisible => _weaponEnvelopeRing != null && _weaponEnvelopeRing.enabled;
-        public Color WeaponEnvelopeRingColorForTests => _weaponEnvelopeRing != null ? _weaponEnvelopeRing.startColor : Color.clear;
         public bool IsEcmJammerRingVisible => _ecmJammerRing != null && _ecmJammerRing.enabled;
         public bool IsPlayerHeadingLineVisible => _playerHeadingLine != null && _playerHeadingLine.enabled;
-        public bool IsPlayerTurretAimLineVisible => _playerTurretAimLine != null && _playerTurretAimLine.enabled;
-        public float LastTurretAimLineYawDeg { get; private set; }
         public string ActiveHoldZoneVisualOwner { get; private set; } = "NEUTRAL";
         public int ActiveImpactBurstCount { get; private set; }
         public int ActiveWorldPopupCount { get; private set; }
         public string LastWorldPopupText { get; private set; } = string.Empty;
         public ArenaImpactKind LastImpactKind { get; private set; }
 
-        public string GetContactNameplateTextForTests(string designator)
-        {
-            if (TryGetContactRig(designator, out var rig) && rig?.Billboard?.NameplateText != null)
-                return rig.Billboard.NameplateText.text;
-            return string.Empty;
-        }
+        /// <summary>Nothing of the older words over a unit is seen in a fight: the screen of the fight has the names.</summary>
+        internal bool HasOldWordsOver(string designator) => TryGetContactRig(designator, out var rig) && rig.Billboard != null && rig.Billboard.gameObject.activeSelf;
 
-        public float GetContactHealthBarFillFracForTests(string designator)
-        {
-            return TryGetContactRig(designator, out var rig) && rig != null ? rig.CurrentHealthBarFillFrac : -1f;
-        }
-
-        public bool IsContactHealthBarVisibleForTests(string designator)
-        {
-            return TryGetContactRig(designator, out var rig) && rig != null && rig.IsHealthBarVisible;
-        }
 
         public string GetKeySpotLabelForTests(string letter)
         {
@@ -196,6 +174,8 @@ namespace TacSim.Arena
             public int CellY;
             public Vector3 WorldPos;
             public TextMeshPro Label;
+            public GameObject Root;
+            public MeshRenderer Pole;
         }
 
         private sealed class PooledImpactBurst
@@ -261,7 +241,8 @@ namespace TacSim.Arena
                 pillar.transform.localScale = new Vector3(1.4f, 14f, 1.4f);
                 var pc = pillar.GetComponent<Collider>();
                 if (pc != null) { if (Application.isPlaying) Destroy(pc); else DestroyImmediate(pc); }
-                pillar.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"SpotBeam_{sp.Letter}", new Color(col.r, col.g, col.b, 0.42f));
+                var pole = pillar.GetComponent<MeshRenderer>();
+                pole.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"SpotBeam_{sp.Letter}", new Color(col.r, col.g, col.b, 0.42f));
 
                 var bbGo = new GameObject("SpotLabel");
                 bbGo.transform.SetParent(spotRoot.transform, false);
@@ -288,9 +269,12 @@ namespace TacSim.Arena
                     CellX = sp.CellX,
                     CellY = sp.CellY,
                     WorldPos = worldPos,
-                    Label = tmp
+                    Label = tmp,
+                    Root = spotRoot,
+                    Pole = pole
                 });
             }
+            _markersAreOfFight = null;
         }
 
         private void BuildDynamicObjectiveBeacon()
@@ -399,6 +383,7 @@ namespace TacSim.Arena
             Vector3 wp = ArenaStageOrigin + ArenaWorldMetersToLocalPos(State.Xm, State.Zm);
             string safeCallsign = MushProtocol.EscapeUnityRichText(callsign);
             PlayerRig = TacSimVehicleVisualFactory.SpawnArenaCombatUnit(Catalog, _unitsRoot, unitType, $"{safeCallsign} [YOU]", party, wp, State.HeadingDeg);
+            QuietRig(PlayerRig);
             _desiredLiveHeadingDeg = State.HeadingDeg;
         }
 
@@ -409,7 +394,6 @@ namespace TacSim.Arena
             Vector3 worldPos = ArenaStageOrigin + localPos;
 
             string safeDesig = MushProtocol.EscapeUnityRichText(cs.Designator);
-            string safeClass = MushProtocol.EscapeUnityRichText(cs.ClassLabel);
             // The paint is chosen when the unit is built, so a contact that changes side is built again.
             if (_contactRigs.TryGetValue(cs.Designator, out var rig) && rig?.Root != null && rig.TeamPartyCode != cs.Party)
             {
@@ -421,6 +405,7 @@ namespace TacSim.Arena
             {
                 rig = TacSimVehicleVisualFactory.SpawnArenaCombatUnit(Catalog, _unitsRoot, cs.UnitType, safeDesig, cs.Party, worldPos, cs.FacingDeg);
                 rig.Root.name = $"ArenaContact_{cs.Designator}";
+                QuietRig(rig);
                 _contactRigs[cs.Designator] = rig;
             }
             else
@@ -447,45 +432,6 @@ namespace TacSim.Arena
                         contactAimYaw = Mathf.Atan2(toOwn.x, toOwn.z) * Mathf.Rad2Deg;
                 }
                 rig.UpdateArticulation(0.16f, 0f, contactAimYaw);
-            }
-            if (rig.Billboard?.NameplateText != null)
-            {
-                bool locked = string.Equals(State.LockedDesignator, cs.Designator, StringComparison.OrdinalIgnoreCase);
-                string lockMark = locked
-                    ? (isFriendly
-                        ? "<color=#66CCFF>>> ALLY LOCK <<</color>\n"
-                        : (isNeutral ? "<color=#B0D4EA>>> NEUTRAL LOCK <<</color>\n" : "<color=#FFEE44>>> LOCKED <<</color>\n"))
-                    : string.Empty;
-                var sb = new System.Text.StringBuilder(72);
-                sb.Append(lockMark).Append(safeDesig).Append(" [").Append(safeClass).Append("] ").Append((int)cs.RangeM).Append('m');
-                if (cs.IsWreck)
-                {
-                    sb.Append(" <color=#FF6666>[WRECK]</color>");
-                }
-                else
-                {
-                    if (!isNonHostile && cs.HitOddsPct > 0)
-                    {
-                        string oddsHex = cs.HitOddsPct >= 70 ? "#55FF88" : (cs.HitOddsPct >= 40 ? "#FFCC44" : "#FF6655");
-                        sb.Append(" · <color=").Append(oddsHex).Append('>').Append(cs.HitOddsPct).Append("%</color>");
-                    }
-                    if (!string.IsNullOrEmpty(cs.Aspect))
-                    {
-                        string aspUp = MushProtocol.EscapeUnityRichText(cs.Aspect.Replace("_", " ").Trim().ToUpperInvariant());
-                        if (!isNonHostile && string.Equals(cs.Aspect, "rear", StringComparison.OrdinalIgnoreCase))
-                            sb.Append(" · <color=#FFDD55>").Append(aspUp).Append("</color>");
-                        else
-                            sb.Append(" · ").Append(aspUp);
-                    }
-                    string hw = (cs.HealthWord ?? string.Empty).Trim().ToLowerInvariant();
-                    if (hw == "crippled" || hw == "critical")
-                        sb.Append(" <color=#FF5544>[CRIT]</color>");
-                    else if (hw == "scarred" || hw == "damaged")
-                        sb.Append(" <color=#FFAA44>[SCAR]</color>");
-                    if (cs.Moving)
-                        sb.Append(" <color=#66DDFF>▶</color>");
-                }
-                rig.Billboard.NameplateText.text = sb.ToString();
             }
         }
 
@@ -542,7 +488,6 @@ namespace TacSim.Arena
                         ? "damaged"
                         : "intact";
             PlayerRig.SetDamageState(ownHealthWord, State.IsWreck);
-            PlayerRig.SetHealthBarFraction((minArmor + State.InternalsPct) / 200f, visible: !State.IsWreck);
             PlayerRig.SetOperationalBeacon(State.Overheated, State.Immobile, State.IsWreck);
 
             float? aimYaw = null;
@@ -625,8 +570,12 @@ namespace TacSim.Arena
         private void PlaceObjectiveBeacon(bool show, int cellX, int cellY, int radiusCells, string letter)
         {
             if (_dynamicObjectiveRoot == null || TerrainGrid == null) return;
-            if (_dynamicObjectiveRoot.gameObject.activeSelf != show)
-                _dynamicObjectiveRoot.gameObject.SetActive(show);
+            // In a fight the zone is a square on the ground, in its true size, and its words are those of the screen.
+            bool isBeacon = show && !IsArenaActive;
+            if (_dynamicObjectiveRoot.gameObject.activeSelf != isBeacon)
+                _dynamicObjectiveRoot.gameObject.SetActive(isBeacon);
+            FenceZone(show && IsArenaActive, cellX, cellY, radiusCells);
+            MarkersFor(IsArenaActive);
             if (!show) return;
             _dynamicObjectiveRoot.position = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(cellX, cellY, 0f);
             if (_dynamicObjectiveRing != null)
@@ -646,19 +595,15 @@ namespace TacSim.Arena
             if (PlayerRig?.Root == null || TerrainGrid == null || State == null || State.IsWreck)
             {
                 if (_arenaRangeRing != null) _arenaRangeRing.enabled = false;
-                if (_arenaLockBeam != null) _arenaLockBeam.enabled = false;
                 if (_lockedTargetGroundRing != null) _lockedTargetGroundRing.enabled = false;
                 if (_driveWaypointRoot != null) _driveWaypointRoot.gameObject.SetActive(false);
                 if (_driveCourseLine != null) _driveCourseLine.enabled = false;
                 if (_playerHeadingLine != null) _playerHeadingLine.enabled = false;
-                if (_playerTurretAimLine != null) _playerTurretAimLine.enabled = false;
-                if (_weaponEnvelopeRing != null) _weaponEnvelopeRing.enabled = false;
                 if (_ecmJammerRing != null) _ecmJammerRing.enabled = false;
                 return;
             }
 
             Vector3 ownPos = PlayerRig.Root.transform.position;
-            SyncKeySpotBeaconsAndHoldZoneTint(ownPos);
 
             if (_playerHeadingLine != null)
             {
@@ -684,69 +629,19 @@ namespace TacSim.Arena
                 }
             }
 
-            if (_playerTurretAimLine != null)
-            {
-                if (!ShowArenaTacticalRings || IsUnarmedHull)
-                {
-                    _playerTurretAimLine.enabled = false;
-                }
-                else
-                {
-                    float aimYawDeg = PlayerRig.TurretPivot != null
-                        ? PlayerRig.TurretPivot.eulerAngles.y
-                        : PlayerRig.Root.transform.eulerAngles.y;
-                    LastTurretAimLineYawDeg = ((aimYawDeg % 360f) + 360f) % 360f;
-                    float aimRad = aimYawDeg * Mathf.Deg2Rad;
-                    Vector3 aimFwd = new Vector3(Mathf.Sin(aimRad), 0f, Mathf.Cos(aimRad));
-                    ArenaContactState aimLockedCt = null;
-                    bool hasLiveAimLock = TryGetLockedContact(out aimLockedCt) && !aimLockedCt.IsWreck;
-                    bool aimLockedFriendly = hasLiveAimLock && TacSimGroundCombatTactics.IsFriendlyContact(aimLockedCt);
-                    bool aimLockedNeutral = hasLiveAimLock && !aimLockedFriendly && TacSimGroundCombatTactics.IsNeutralContact(aimLockedCt);
-                    Color aimCol = aimLockedFriendly
-                        ? new Color(0.38f, 0.80f, 1.0f, 0.68f)
-                        : (aimLockedNeutral
-                            ? new Color(0.68f, 0.84f, 0.94f, 0.64f)
-                            : (hasLiveAimLock
-                                ? new Color(1.0f, 0.44f, 0.22f, 0.72f)
-                                : new Color(1.0f, 0.82f, 0.28f, 0.56f)));
-                    _playerTurretAimLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        aimLockedFriendly ? "ArenaTurretAimAllyMat" : (aimLockedNeutral ? "ArenaTurretAimNeutralMat" : "ArenaTurretAimMat"),
-                        aimLockedFriendly
-                            ? new Color(0.38f, 0.80f, 1.0f, 0.68f)
-                            : (aimLockedNeutral ? new Color(0.68f, 0.84f, 0.94f, 0.64f) : new Color(1.0f, 0.80f, 0.26f, 0.68f)));
-                    _playerTurretAimLine.startColor = aimCol;
-                    _playerTurretAimLine.endColor = aimCol;
-                    const int AimPts = 10;
-                    _playerTurretAimLine.positionCount = AimPts;
-                    for (int i = 0; i < AimPts; i++)
-                    {
-                        float dist = Mathf.Lerp(3.8f, 34.0f, i / (float)(AimPts - 1));
-                        float wx = ownPos.x + aimFwd.x * dist;
-                        float wz = ownPos.z + aimFwd.z * dist;
-                        float wy = ArenaStageOrigin.y + TerrainGrid.SampleElevationMeters(wx - ArenaStageOrigin.x, wz - ArenaStageOrigin.z) + 0.72f;
-                        _playerTurretAimLine.SetPosition(i, new Vector3(wx, wy, wz));
-                    }
-                    _playerTurretAimLine.enabled = true;
-                }
-            }
-
             if (_arenaRangeRing != null)
             {
-                if (!ShowArenaTacticalRings)
+                // A machine without a sight has no ring, and nobody knows how far one sees that the server did not tell of.
+                if (!ShowArenaTacticalRings || !(SightToldM > 0))
                 {
                     _arenaRangeRing.enabled = false;
                 }
                 else
                 {
-                    const int Segs = 40;
-                    float rangeRadiusM = Mathf.Clamp(State.SightMeters > 10f ? State.SightMeters : 120f, 24f, 450f);
-                    Color ringCol = string.Equals(State.Scope, "hostile", StringComparison.OrdinalIgnoreCase)
-                        ? new Color(1.0f, 0.34f, 0.24f, 0.42f)
-                        : (string.Equals(State.Scope, "unidentified", StringComparison.OrdinalIgnoreCase)
-                            ? new Color(1.0f, 0.78f, 0.24f, 0.38f)
-                            : new Color(0.24f, 0.86f, 0.96f, 0.32f));
-                    _arenaRangeRing.startColor = ringCol;
-                    _arenaRangeRing.endColor = ringCol;
+                    const int Segs = 96;
+                    float rangeRadiusM = SightToldM.Value;
+                    _arenaRangeRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaSightQuiet", SightInk);
+                    _arenaRangeRing.startColor = _arenaRangeRing.endColor = SightInk;
                     _arenaRangeRing.positionCount = Segs;
                     for (int i = 0; i < Segs; i++)
                     {
@@ -760,52 +655,12 @@ namespace TacSim.Arena
                 }
             }
 
-            if (_weaponEnvelopeRing != null)
-            {
-                var ringWpn = TacSimGroundCombatTactics.PickActiveDisplayWeapon(State.Weapons);
-                if (ringWpn == null || ringWpn.MaxRangeM <= 15f)
-                {
-                    if (TryGetPrimaryWeaponGunnery(out var fallbackWpn) && fallbackWpn.MaxRangeM > 15f)
-                        ringWpn = fallbackWpn;
-                }
-                if (ShowArenaTacticalRings && !IsUnarmedHull && ringWpn != null && ringWpn.MaxRangeM > 15f)
-                {
-                    const int WpnSegs = 40;
-                    float wpnRadiusM = Mathf.Clamp(ringWpn.MaxRangeM, 18f, 520f);
-                    bool ringDry = ringWpn.RoundsMax > 0 && ringWpn.Rounds <= 0;
-                    Color wCol = (ringDry || State.Overheated)
-                        ? new Color(0.94f, 0.28f, 0.24f, 0.24f)
-                        : (IsPowerNotOnline
-                            ? new Color(0.95f, 0.72f, 0.24f, 0.22f)
-                            : (ringWpn.Ready
-                                ? new Color(0.45f, 0.94f, 0.56f, 0.30f)
-                                : new Color(0.95f, 0.78f, 0.28f, 0.24f)));
-                    _weaponEnvelopeRing.startColor = wCol;
-                    _weaponEnvelopeRing.endColor = wCol;
-                    _weaponEnvelopeRing.positionCount = WpnSegs;
-                    for (int i = 0; i < WpnSegs; i++)
-                    {
-                        float ang = (i / (float)WpnSegs) * Mathf.PI * 2f;
-                        float wx = ownPos.x + Mathf.Cos(ang) * wpnRadiusM;
-                        float wz = ownPos.z + Mathf.Sin(ang) * wpnRadiusM;
-                        float wy = ArenaStageOrigin.y + TerrainGrid.SampleElevationMeters(wx - ArenaStageOrigin.x, wz - ArenaStageOrigin.z) + 0.50f;
-                        _weaponEnvelopeRing.SetPosition(i, new Vector3(wx, wy, wz));
-                    }
-                    _weaponEnvelopeRing.enabled = true;
-                }
-                else
-                {
-                    _weaponEnvelopeRing.enabled = false;
-                }
-            }
-
             if (_ecmJammerRing != null)
             {
-                if (ShowArenaTacticalRings && !IsPowerNotOnline && State.IsEcmJammingActive)
+                if (ShowArenaTacticalRings && !IsPowerNotOnline && State.IsEcmJammingActive && _jammerToldIn == State.MatchId)
                 {
                     const int EcmSegs = 36;
-                    float pulse = 1.0f + 0.03f * Mathf.Sin(Time.unscaledTime * 4.5f);
-                    float ecmRadiusM = Mathf.Clamp(State.EcmRadiusMeters, 20f, 500f) * pulse;
+                    float ecmRadiusM = State.EcmRadiusMeters;
                     Color eCol = new Color(0.80f, 0.44f, 1.0f, 0.44f);
                     _ecmJammerRing.startColor = eCol;
                     _ecmJammerRing.endColor = eCol;
@@ -842,64 +697,19 @@ namespace TacSim.Arena
                 tgtLocalForIntel.x,
                 tgtLocalForIntel.z);
 
-            bool lockedIsFriendly = hasLiveLock && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
-            bool lockedIsNeutral = hasLiveLock && !lockedIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
-
-            if (_arenaLockBeam != null)
-            {
-                if (hasLiveLock && !IsPowerNotOnline && !IsUnarmedHull && !AreAllArenaWeaponsDry())
-                {
-                    Color beamCol = lockedIsFriendly
-                        ? (CurrentTerrainIntel.IsLineOfSightObstructed
-                            ? new Color(0.36f, 0.74f, 0.92f, 0.44f)
-                            : new Color(0.36f, 0.82f, 1.0f, 0.72f))
-                        : (lockedIsNeutral
-                            ? (CurrentTerrainIntel.IsLineOfSightObstructed
-                                ? new Color(0.60f, 0.74f, 0.84f, 0.44f)
-                                : new Color(0.68f, 0.84f, 0.94f, 0.68f))
-                            : (CurrentTerrainIntel.IsLineOfSightObstructed
-                                ? new Color(1.0f, 0.72f, 0.20f, 0.42f)
-                                : new Color(1.0f, 0.30f, 0.20f, 0.72f)));
-                    _arenaLockBeam.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        lockedIsFriendly ? "ArenaLockBeamAllyMat" : (lockedIsNeutral ? "ArenaLockBeamNeutralMat" : "ArenaLockBeamMat"),
-                        lockedIsFriendly
-                            ? new Color(0.36f, 0.82f, 1.0f, 0.68f)
-                            : (lockedIsNeutral ? new Color(0.68f, 0.84f, 0.94f, 0.66f) : new Color(1.0f, 0.32f, 0.20f, 0.65f)));
-                    _arenaLockBeam.startColor = beamCol;
-                    _arenaLockBeam.endColor = beamCol;
-                    _arenaLockBeam.SetPosition(0, ownPos + Vector3.up * 2.4f);
-                    _arenaLockBeam.SetPosition(1, targetPos);
-                    _arenaLockBeam.enabled = true;
-                }
-                else
-                {
-                    _arenaLockBeam.enabled = false;
-                }
-            }
-
             if (_lockedTargetGroundRing != null)
             {
                 if (hasLiveLock)
                 {
-                    Color ringCol = lockedIsFriendly
-                        ? new Color(0.36f, 0.82f, 1.0f, 0.85f)
-                        : (lockedIsNeutral
-                            ? new Color(0.68f, 0.84f, 0.94f, 0.82f)
-                            : new Color(1.0f, 0.72f, 0.18f, 0.82f));
-                    _lockedTargetGroundRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        lockedIsFriendly ? "ArenaLockGroundRingAllyMat" : (lockedIsNeutral ? "ArenaLockGroundRingNeutralMat" : "ArenaLockGroundRingMat"),
-                        ringCol);
-                    _lockedTargetGroundRing.startColor = ringCol;
-                    _lockedTargetGroundRing.endColor = ringCol;
-                    const int LockSegs = 28;
-                    float pulse = 5.6f + Mathf.Sin(Time.unscaledTime * 5.2f) * 0.65f;
-                    float rotOff = Time.unscaledTime * 1.4f;
+                    _lockedTargetGroundRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("ArenaLockGroundRingQuiet", LockInk);
+                    _lockedTargetGroundRing.startColor = _lockedTargetGroundRing.endColor = LockInk;
+                    const int LockSegs = 40;
                     _lockedTargetGroundRing.positionCount = LockSegs;
                     for (int i = 0; i < LockSegs; i++)
                     {
-                        float ang = rotOff + (i / (float)LockSegs) * Mathf.PI * 2f;
-                        float wx = targetPos.x + Mathf.Cos(ang) * pulse;
-                        float wz = targetPos.z + Mathf.Sin(ang) * pulse;
+                        float ang = (i / (float)LockSegs) * Mathf.PI * 2f;
+                        float wx = targetPos.x + Mathf.Cos(ang) * LockRingM;
+                        float wz = targetPos.z + Mathf.Sin(ang) * LockRingM;
                         float wy = ArenaStageOrigin.y + TerrainGrid.SampleElevationMeters(wx - ArenaStageOrigin.x, wz - ArenaStageOrigin.z) + 0.55f;
                         _lockedTargetGroundRing.SetPosition(i, new Vector3(wx, wy, wz));
                     }
@@ -913,25 +723,19 @@ namespace TacSim.Arena
 
             if (_driveWaypointRoot != null && _driveCourseLine != null)
             {
-                bool showWp = State.HasDriveWaypoint && !State.Immobile && !IsPowerNotOnline;
-                if (showWp)
+                var goal = GoalInView;
+                if (goal is { } cell)
                 {
-                    Vector3 wpLocal = TerrainGrid.SiteCellToLocalPos(State.DriveWaypointCellX, State.DriveWaypointCellY, 0f);
-                    Vector3 wpWorld = ArenaStageOrigin + wpLocal;
-                    Vector2 flatDelta = new Vector2(wpWorld.x - ownPos.x, wpWorld.z - ownPos.z);
-                    if (flatDelta.magnitude < 14f && string.IsNullOrEmpty(State.MotorGoal))
+                    Vector3 wpWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(cell.X, cell.Y, 0f);
+                    if (new Vector2(wpWorld.x - ownPos.x, wpWorld.z - ownPos.z).magnitude < 14f && !State.HasMotorGoalCell)
                     {
                         State.HasDriveWaypoint = false;
-                        showWp = false;
+                        goal = null;
                     }
                     else
                     {
                         _driveWaypointRoot.position = wpWorld;
-                        if (_driveWaypointLabel != null)
-                            _driveWaypointLabel.text = !string.IsNullOrEmpty(State.DriveWaypointLabel)
-                                ? $"WAYPOINT {State.DriveWaypointLabel}"
-                                : "DRIVE WAYPOINT";
-                        const int CoursePts = 12;
+                        const int CoursePts = 24;
                         _driveCourseLine.positionCount = CoursePts;
                         for (int i = 0; i < CoursePts; i++)
                         {
@@ -943,6 +747,8 @@ namespace TacSim.Arena
                         }
                     }
                 }
+                bool showWp = goal != null;
+                if (_driveWaypointLabel != null && _driveWaypointLabel.gameObject.activeSelf) _driveWaypointLabel.gameObject.SetActive(false);
                 if (_driveWaypointRoot.gameObject.activeSelf != showWp)
                     _driveWaypointRoot.gameObject.SetActive(showWp);
                 _driveCourseLine.enabled = showWp;
@@ -978,81 +784,156 @@ namespace TacSim.Arena
                 _dynamicObjectiveLabel.color = holdColor;
         }
 
-        private void SyncKeySpotBeaconsAndHoldZoneTint(Vector3 ownPos)
+        // ---- The quiet view of a fight -----------------------------------------------------------------------
+
+        /// <summary>How far the machine sees, as the server told it: 0 for one without a sight, or null.</summary>
+        internal int? SightToldM { get; private set; }
+        /// <summary>In which match the server told how far the own jammer reaches.</summary>
+        private ulong? _jammerToldIn;
+        internal const float LockRingM = 5.6f;
+        /// <summary>
+        /// The ring under the lock is the only one under a unit. It is light, whoever it is: the mark beside the name says that. The material of all of these adds its color
+        /// to what is behind it and knows no alpha, so a faint one is dark.
+        /// </summary>
+        internal static readonly Color LockInk = new Color(0.80f, 0.84f, 0.88f), SightInk = new Color(0.17f, 0.19f, 0.22f);
+        private static readonly Color FenceInk = new Color(0.55f, 0.58f, 0.62f), FenceFill = new Color(0.030f, 0.033f, 0.037f), PoleInk = new Color(0.24f, 0.27f, 0.31f);
+
+        /// <summary>A unit of a fight has no words, no bar for its health and no disk in the color of its side: the names of the screen say what was told.</summary>
+        private static void QuietRig(SpawnedGroundVehicleRig rig)
         {
-            if (TerrainGrid == null || State == null) return;
+            if (rig?.Billboard != null) rig.Billboard.gameObject.SetActive(false);
+            if (rig?.GroundIffRingRenderer != null) rig.GroundIffRingRenderer.enabled = false;
+        }
 
-            // The server sends no score. The zone takes the color of the units that this pilot sees in it.
-            Vector3 holdCenterWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-            float holdRadiusM = Mathf.Max(15f, State.ObjectiveRadiusCells * TerrainGrid.CellSizeM);
-
-            string owner = "NEUTRAL";
-            if (State.HasDynamicObjective)
+        /// <summary>A hit at the target in the words of the log: `Hit: turret`, `Turret destroyed`, `BA destroyed` or `Miss`.</summary>
+        internal static string HitWords(string kind, string section, string name)
+        {
+            string part = MushProtocol.EscapeUnityRichText(TacSimFightWords.Inside(section));
+            return kind switch
             {
-                int redIn = 0;
-                int blueIn = 0;
-                float rSq = holdRadiusM * holdRadiusM;
+                "kill" => $"{MushProtocol.EscapeUnityRichText(name)} destroyed",
+                "target_section_lost" => part.Length == 0 ? "Part destroyed" : $"{char.ToUpperInvariant(part[0])}{part.Substring(1)} destroyed",
+                "miss" => "Miss",
+                _ => part.Length == 0 ? "Hit" : $"Hit: {part}",
+            };
+        }
 
-                if (!State.IsWreck)
-                {
-                    float odx = ownPos.x - holdCenterWorld.x;
-                    float odz = ownPos.z - holdCenterWorld.z;
-                    if (odx * odx + odz * odz <= rSq)
-                    {
-                        if (string.Equals(State.Party, "R", StringComparison.OrdinalIgnoreCase)) redIn++;
-                        else if (string.Equals(State.Party, "B", StringComparison.OrdinalIgnoreCase)) blueIn++;
-                    }
-                }
+        /// <summary>Where the machine drives to: as the server tells it, or as it was ordered here a moment ago.</summary>
+        internal (int X, int Y)? GoalInView => State == null || State.IsWreck || State.Immobile || IsPowerNotOnline ? null
+            : State.HasMotorGoalCell && State.MotorOutcome.Length == 0 ? (State.MotorGoalCellX, State.MotorGoalCellY)
+            : State.HasDriveWaypoint ? (State.DriveWaypointCellX, State.DriveWaypointCellY) : ((int, int)?)null;
 
-                for (int i = 0; i < State.Contacts.Count; i++)
-                {
-                    var ct = State.Contacts[i];
-                    if (ct.IsWreck || ct.CellX < 0) continue;
-                    Vector3 ctWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(ct.CellX, ct.CellY, 0f);
-                    float cdx = ctWorld.x - holdCenterWorld.x;
-                    float cdz = ctWorld.z - holdCenterWorld.z;
-                    if (cdx * cdx + cdz * cdz <= rSq)
-                    {
-                        if (string.Equals(ct.Party, "R", StringComparison.OrdinalIgnoreCase)) redIn++;
-                        else if (string.Equals(ct.Party, "B", StringComparison.OrdinalIgnoreCase)) blueIn++;
-                    }
-                }
+        /// <summary>Where a cell of the arena is in the view, so far over the ground, or null without a ground.</summary>
+        internal Vector3? InView((int X, int Y) cell, float up) => TerrainGrid == null ? (Vector3?)null : ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(cell.X, cell.Y, up);
 
-                if (redIn > 0 && blueIn > 0) owner = "CONTESTED";
-                else if (redIn > 0) owner = "RED";
-                else if (blueIn > 0) owner = "BLUE";
-            }
+        /// <summary>Where the name of a contact stands, over its machine, or null for one that is not in the view.</summary>
+        internal Vector3? OverContact(string designator) => TryGetContactRig(designator, out var rig) && rig.Root.activeSelf ? rig.Root.transform.position + Vector3.up * (rig.IsBiped ? 7f : 4.6f) : (Vector3?)null;
 
-            PaintHoldZone(owner);
+        /// <summary>A new ground took everything that stood on the last one. The next frame comes only when something changes, so what is known stands there again at once.</summary>
+        private void StandOnNewGround()
+        {
+            foreach (var contact in State.Contacts)
+                if (contact != null && contact.CellX >= 0 && contact.CellY >= 0) SyncLiveContact3DRig(contact);
+            SyncArenaTacticalVisuals();
+        }
 
-            string ownerSuffix = owner != "NEUTRAL" ? $" [{owner}]" : string.Empty;
+        private bool? _markersAreOfFight;
 
-            for (int i = 0; i < _keySpotBeacons.Count; i++)
+        /// <summary>
+        /// The poles of the named places. In a fight they have no words of their own, and those of a ground that only stands in for the real one are not there. In a
+        /// replay they are as they were.
+        /// </summary>
+        private void MarkersFor(bool fight)
+        {
+            bool isReal = !fight || GroundTold != null && (ulong)GroundTold.Match == State.MatchId;
+            foreach (var spot in _keySpotBeacons)
+                if (spot.Root != null && spot.Root.activeSelf != isReal) spot.Root.SetActive(isReal);
+            if (_markersAreOfFight == fight) return;
+            _markersAreOfFight = fight;
+            if (_propsRoot != null && _propsRoot.Find(TacSimArenaEnvironmentBuilder.RoadMarkersName) is { } posts && posts.GetComponent<MeshRenderer>() is { } caps) caps.sharedMaterial = TacSimArenaEnvironmentBuilder.RoadMarkers(fight);
+            foreach (var spot in _keySpotBeacons)
             {
-                var b = _keySpotBeacons[i];
-                float dx = b.WorldPos.x - ownPos.x;
-                float dz = b.WorldPos.z - ownPos.z;
-                int distM = Mathf.RoundToInt(Mathf.Sqrt(dx * dx + dz * dz));
-
-                if (b.Label != null)
-                {
-                    b.Label.text = $"[{b.Letter}] {b.DisplayName} · {distM}m";
-                }
+                if (spot.Label != null) spot.Label.gameObject.SetActive(!fight);
+                if (spot.Pole != null) spot.Pole.sharedMaterial = fight ? UrpMaterialFactory.GetHologramUnlit("SpotPoleQuiet", PoleInk) : UrpMaterialFactory.GetHologramUnlit($"SpotBeam_{spot.Letter}", new Color(0.35f, 0.90f, 1.0f, 0.42f));
             }
+        }
 
-            if (State.HasDynamicObjective && _dynamicObjectiveRoot != null && _dynamicObjectiveRoot.gameObject.activeSelf)
+        internal const string FenceName = "HoldZoneFence";
+        private LineRenderer _fence;
+        private MeshRenderer _fenceFill;
+        private (int X, int Y, int Radius)? _fenced;
+
+        internal bool IsZoneFenced => _fence != null && _fence.gameObject.activeSelf;
+        /// <summary>The corners and edges of the fence as it stands, in the view.</summary>
+        internal IReadOnlyList<Vector3> FenceEdge { get; private set; } = Array.Empty<Vector3>();
+
+        /// <summary>The ground is built anew, and what stood on it is gone.</summary>
+        private void ForgetZoneFence() => (_fence, _fenceFill, _fenced) = (null, null, null);
+
+        /// <summary>
+        /// The zone that has to be held, on the ground: the middle cell and so many to each side, which is what the server counts. Who holds it is not told, so it has
+        /// one color.
+        /// </summary>
+        private void FenceZone(bool show, int cellX, int cellY, int radius)
+        {
+            if (_fence == null)
             {
-                float dx = holdCenterWorld.x - ownPos.x;
-                float dz = holdCenterWorld.z - ownPos.z;
-                int distM = Mathf.RoundToInt(Mathf.Sqrt(dx * dx + dz * dz));
-                if (_dynamicObjectiveLabel != null)
-                {
-                    string baseTxt = !string.IsNullOrEmpty(State.ObjectiveLetter)
-                        ? $"[{State.ObjectiveLetter}] HOLD ZONE"
-                        : "HOLD OBJECTIVE";
-                    _dynamicObjectiveLabel.text = $"{baseTxt} · {distM}m{ownerSuffix}";
-                }
+                if (!show || _beaconsRoot == null) return;
+                var go = new GameObject(FenceName);
+                go.transform.SetParent(_beaconsRoot, false);
+                _fence = go.AddComponent<LineRenderer>();
+                (_fence.useWorldSpace, _fence.loop, _fence.startWidth, _fence.endWidth) = (true, true, 0.8f, 0.8f);
+                _fence.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoldZoneFence", FenceInk);
+                _fence.startColor = _fence.endColor = FenceInk;
+                _fence.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var fill = new GameObject("HoldZoneFill", typeof(MeshFilter), typeof(MeshRenderer));
+                fill.transform.SetParent(go.transform, false);
+                _fenceFill = fill.GetComponent<MeshRenderer>();
+                _fenceFill.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _fenceFill.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoldZoneFill", FenceFill);
             }
+            if (_fence.gameObject.activeSelf != show) _fence.gameObject.SetActive(show);
+            if (!show || _fenced == (cellX, cellY, radius)) return;
+            _fenced = (cellX, cellY, radius);
+            float cell = TerrainGrid.CellSizeM / Mathf.Max(1, TerrainGrid.SpanCells);
+            int side = 2 * radius + 1;
+            var corner = TerrainGrid.SiteCellToLocalPos(cellX, cellY, 0f) - new Vector3(side * cell / 2f, 0f, side * cell / 2f);
+            Vector3 On(int x, int y, float up)
+            {
+                float east = corner.x + x * cell, north = corner.z + y * cell;
+                return ArenaStageOrigin + new Vector3(east, TerrainGrid.SampleElevationMeters(east, north) + up, north);
+            }
+            var edge = new List<Vector3>();
+            for (int i = 0; i < side; i++) edge.Add(On(i, 0, 0.9f));
+            for (int i = 0; i < side; i++) edge.Add(On(side, i, 0.9f));
+            for (int i = side; i > 0; i--) edge.Add(On(i, side, 0.9f));
+            for (int i = side; i > 0; i--) edge.Add(On(0, i, 0.9f));
+            FenceEdge = edge;
+            _fence.positionCount = edge.Count;
+            _fence.SetPositions(edge.ToArray());
+
+            var points = new List<Vector3>();
+            var faces = new List<int>();
+            for (int y = 0; y <= side; y++)
+                for (int x = 0; x <= side; x++)
+                {
+                    points.Add(On(x, y, 0.35f));
+                    if (x == side || y == side) continue;
+                    int at = y * (side + 1) + x;
+                    faces.AddRange(new[] { at, at + side + 1, at + 1, at + 1, at + side + 1, at + side + 2 });
+                }
+            var mesh = new Mesh { name = "HoldZoneFill" };
+            mesh.SetVertices(points);
+            mesh.SetTriangles(faces, 0);
+            mesh.RecalculateBounds();
+            var filter = _fenceFill.GetComponent<MeshFilter>();
+            if (filter.sharedMesh != null)
+            {
+                if (Application.isPlaying) Destroy(filter.sharedMesh);
+                else DestroyImmediate(filter.sharedMesh);
+            }
+            filter.sharedMesh = mesh;
+            _fenceFill.transform.position = Vector3.zero;
         }
 
         private void TriggerPlayerMuzzleFlash(bool isLaser)

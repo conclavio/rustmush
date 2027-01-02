@@ -579,6 +579,12 @@ namespace TacSim.UI
         /// <summary>The quiet helm stands: the marks and the reticle are for a ship that somebody flies.</summary>
         internal bool StepsBack { get; set; }
 
+        /// <summary>
+        /// A fight on the ground has all of it on cards of its own, but for what happens in the view itself: the mark of a hit in the middle, the edge at the side from
+        /// which an own plate was hit, and the cross while the optics are in. None of them has words.
+        /// </summary>
+        internal bool OnlyHits { get; set; }
+
         public void SyncBrackets(TacSimActiveStage stage, Camera cam, bool hideForOverlay = false, int arenaOpticsZoomLevel = 0, bool arenaCupolaView = false)
         {
             if (_layerRect == null) return;
@@ -593,7 +599,8 @@ namespace TacSim.UI
                 if (_arenaArmorWidget != null) _arenaArmorWidget.SetActive(false);
                 if (_arenaCompassWidget != null) _arenaCompassWidget.SetActive(false);
                 if (_arenaCritBannerRoot != null) _arenaCritBannerRoot.SetActive(false);
-                if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(false);
+                if (_arenaOpticsReticleRoot != null) _arenaOpticsReticleRoot.SetActive(OnlyHits && !hideForOverlay && arenaOpticsZoomLevel > 0);
+                if (OnlyHits) LeaveTheCross();
                 return;
             }
 
@@ -2131,6 +2138,24 @@ namespace TacSim.UI
             SetRect(_arenaCritBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
             _arenaCritBannerRoot.SetActive(false);
         }
+
+        private static readonly Color CrossInk = new Color(0.90f, 0.93f, 0.96f, 0.70f);
+
+        /// <summary>Of the older sight only the four strokes around the middle stay: no frame, no marks for a drop, no words.</summary>
+        private void LeaveTheCross()
+        {
+            for (int i = 0; i < _opticsFrameStrokes.Count; i++)
+            {
+                bool isCross = i >= CrossFrom && i < CrossFrom + CrossStrokes;
+                _opticsFrameStrokes[i].gameObject.SetActive(isCross);
+                if (isCross) _opticsFrameStrokes[i].color = CrossInk;
+            }
+            foreach (var words in new[] { _opticsModeLabel, _opticsWeaponStatusLabel }) words?.gameObject.SetActive(false);
+            _opticsRangefinderBg?.gameObject.SetActive(false);
+        }
+
+        /// <summary>Among the strokes of the sight, in the order in which they are made.</summary>
+        private const int CrossFrom = 8, CrossStrokes = 4;
 
         private void SyncArenaCriticalBanner()
         {

@@ -57,6 +57,10 @@ namespace TacSim.Arena
         public const int MaxWallInstances = 420;
         public const int MaxWaterQuads = 4096;
         public const int MaxRoadMarkers = 240;
+        internal const string RoadMarkersName = "ArenaRoadMarkersBatch";
+
+        /// <summary>The caps of the posts beside a road. Amber is for the quest alone, so in a fight they are gray.</summary>
+        internal static Material RoadMarkers(bool isFight) => isFight ? UrpMaterialFactory.GetOpaque("ArenaRoadMarkerQuiet", new Color(0.62f, 0.67f, 0.73f), 0.45f, 0.30f) : UrpMaterialFactory.GetOpaque("ArenaRoadMarker", new Color(0.95f, 0.72f, 0.22f), 0.45f, 0.30f);
 
         private sealed class MeshBuilder
         {
@@ -483,7 +487,7 @@ namespace TacSim.Arena
             rocks.FinalizeToChild(propsRoot, "ArenaRockCoverBatch", UrpMaterialFactory.GetOpaque("ArenaRockCover", rockBase, 0.20f, 0.08f));
             walls.FinalizeToChild(propsRoot, "ArenaBunkerWallBatch", UrpMaterialFactory.GetOpaque("ArenaBunkerWall", wallBase, 0.28f, 0.35f));
             water.FinalizeToChild(propsRoot, "ArenaWaterSurfaceBatch", UrpMaterialFactory.GetArmourglass("ArenaWaterSurface", new Color(0.12f, 0.40f, 0.62f, 0.54f)));
-            roadMarkers.FinalizeToChild(propsRoot, "ArenaRoadMarkersBatch", UrpMaterialFactory.GetOpaque("ArenaRoadMarker", bollardCap, 0.45f, 0.30f));
+            roadMarkers.FinalizeToChild(propsRoot, RoadMarkersName, RoadMarkers(false));
 
             return summary;
         }
