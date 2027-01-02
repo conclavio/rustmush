@@ -129,19 +129,13 @@ namespace TacSim.Tests
             stage.Server.Frames["port.trade"]["ship"].MergeObjectDelta(ship);
         }
 
-        // ---- The sheet, the mail, the charts and the minds --------------------------------------------------
+        // ---- The sheet (its pictures are in `ScreenPictures.Dossier*.cs`), the mail, the charts and the minds ------
 
         private static ScreenPicture Sheet(string id, string tab, string at, string words) =>
             new ScreenPicture { Id = id, At = $"sheet {at}", Words = words, Go = tab == null ? Ways(Named("Nav_Sheet")) : Ways(Named("Nav_Sheet"), Press(tab)) };
 
         private static readonly ScreenPicture[] Screens =
         {
-            Sheet("sheet-pilot", null, "Pilot", "PILOT: Ann"),
-            Sheet("sheet-ship", "SHIP & CARGO", "ShipCargo", "ACTIVE SAILING PLAN & BERTH REGISTRY"),
-            Sheet("sheet-space-fit", "SPACE TACTICAL FIT", "SpaceFit", "HELD LOCK / TARGET"),
-            Sheet("sheet-ground", "GROUND & ARENA RIGS", "GroundArena", "OOC SIMULATOR COMBAT RIG"),
-            Sheet("unit-sections", "SHEET & CHASSIS", "RulesetAndUnit", "SECTIONS & FACETS"),
-            new ScreenPicture { Id = "avatar-hair", At = "sheet Pilot", Words = "HAIRSTYLE", Go = Ways(Named("Nav_Sheet")) },
             new ScreenPicture { Id = "mail-inbox", At = "squad Mail", Words = "FOLDER: INBOX (3)", Go = Ways(Named("Nav_Social"), Press("MAIL")) },
             new ScreenPicture { Id = "mail-sent", At = "squad Mail", Words = "FOLDER: SENT", Go = Ways(Named("Nav_Social"), Press("MAIL"), Press("SENT")) },
             new ScreenPicture
@@ -230,7 +224,6 @@ namespace TacSim.Tests
                 stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
             }),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
-            new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
         };
 
         private static JsonNode NoRows() => JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
@@ -326,7 +319,8 @@ namespace TacSim.Tests
             .Concat(ChartSkyPictures()).Concat(ChartPlacesPictures()).Concat(ChartBeltsPictures())
             .Concat(DeparturePictures()).Concat(PlanPictures()).Concat(RunsPictures()).Concat(NightPictures())
             .Concat(HelmPictures()).Concat(HelmBerthPictures()).Concat(HelmVoyagePictures())
-            .Concat(GroundPictures()).Concat(GroundFootPictures()).Concat(GroundRightPictures()).Concat(GroundCardPictures()).ToArray();
+            .Concat(GroundPictures()).Concat(GroundFootPictures()).Concat(GroundRightPictures()).Concat(GroundCardPictures())
+            .Concat(DossierPilotPictures()).Concat(DossierShipPictures()).Concat(DossierRestPictures()).ToArray();
     }
 }
 #endif
