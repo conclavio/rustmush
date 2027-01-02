@@ -702,7 +702,7 @@ unknown and never 0. `TacSimFightState` says what stands, `TacSimFightWords` has
 - **The main gun is the cannon, or else the first gun that is left.** That is the rule of the server for a bare `FIRE`. A gun that was shot off keeps its slot and reads `lost`, and the word `Space` moves on.
 - **A neutral is asked about once** for all that fires. The sentence stands over the row of the target for 8 seconds, and any control that fires is the answer. The lock is found by its id, here and on the cards.
 - **A second press** is asked for `Exit`, `Concede`, `Abort the match`, and for a lock on a friend or a neutral that a typed rule would fire at. `Exit` says what follows by the place. A first press holds no shot back. What
-  the player types goes out at once.
+  the player types goes out at once. The menu says the same for the whole game: aboard a ship the match ends or goes on without the player, and elsewhere the mind takes the machine.
 - **The card of a squad stands only for who may order somebody** (`command` of the feed), so never aboard a ship. `Concede` stands in the center for who leads (`leads`), and aboard for every pilot.
 - **An open field is no match:** no time, no `Concede`, and `Exit` is off, since the server refuses it there.
 - **A large ground comes in windows.** When the machine nears an edge of what is loaded, the next one is asked for without a word. What is not loaded has stripes.

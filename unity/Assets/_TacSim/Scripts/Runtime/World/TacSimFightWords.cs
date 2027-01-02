@@ -8,6 +8,7 @@ namespace TacSim.World
     /// <summary>Every sentence of the client in a fight. What the server says stands whole and is not formed here.</summary>
     internal static class TacSimFightWords
     {
+        internal const string QuitsToMind = "Your unit goes to its mind; BOARD takes it back.", QuitsOthers = "The match goes on without you.", QuitsAndEnds = "The match ends.", QuitsPod = "You cannot come back into this match.";
         internal const string AskingForMap = "Asking for the map.", CannotMove = "The machine cannot move.", NoTarget = "No target.", AllLost = "All guns are lost.", NoGuns = "This machine has no guns.",
             PowerOff = "Power is off.", PowerStarting = "Power is coming up.", PowerOffLong = "Power is off. A thermal sight finds a cold machine only from close by.", NoSensors = "A wreck has no sensors.",
             NotToldApart = "Not told apart yet. Keep it in sight.", NoReading = "No reading yet. Drive closer.", NotReadable = "The squad cannot be read, so no order can be given.", BuiltInMind = "This machine flies its built-in mind.",

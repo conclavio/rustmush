@@ -230,6 +230,12 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// What becomes of the match when the player leaves the game now. Aboard a ship the server takes whoever goes out of the pod, and ends the match of the last one.
+        /// Elsewhere the mind of the machine flies on.
+        /// </summary>
+        internal string FateOfUnit => State.Where != TacSimFightWhere.Bay ? TacSimFightWords.QuitsToMind : Frame?.ShipSim?.Others switch { true => TacSimFightWords.QuitsOthers, false => TacSimFightWords.QuitsAndEnds, _ => TacSimFightWords.QuitsPod };
+
         /// <summary>Under `Exit`, while it stands at rest.</summary>
         internal string ExitMeans => State.Where == TacSimFightWhere.Bay && Frame?.ShipSim?.Others == false ? "ends it" : "for good";
 
