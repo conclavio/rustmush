@@ -802,6 +802,9 @@ The owner can overrule each.
 | All | `Space` under the cannon | It goes to the next gun when the cannon is shot off | That is the gun that the server fires then |
 | 16a-3 | The zone to hold as a ring | A square, on the map and on the ground | The server asks for a square |
 | 16a-5 | `Fire by rule` | It sends the rule alone. The line says `Holding fire, 3 rules wait` while the fire is held | It took back the player's own `Hold fire` before |
+| All | A hostile contact as a red diamond | A red triangle that points down. One that is not told apart has a broken ring, a friend a dot, a neutral one a square and a wreck a cross | The diamond is the quest's, and each side can be told without its color |
+| All | The places as square keys | Round pills | No key drives there |
+| 16a-4 | `intact` in green for each part, over a whole bar | `mostly whole`, `damaged`, `badly damaged`, `destroyed`, over three steps | The reading has four grades and no percent |
 | 16a | The sides in red and blue | The words `red team` and `blue team`. Red is hostile, with a mark for each side | Red had two meanings |
 | None | | An open field has the same screen, without a match, without `Concede` and with `Exit` off | The server sends the same feed there, and no board says a word about it |
 | 16b-1 | The squad aboard a ship | It stands in the center alone, and only for who may order somebody | The server lets nobody order aboard |
