@@ -27,16 +27,6 @@ namespace TacSim.UI
         /// <summary>Call it after the command, which asks for the board again.</summary>
         private void NoteTradeSent(string sends) => _boundTradeState?.NoteTradeSent(sends);
 
-        /// <summary>A sale goes out on one press, and once: until the board has been read again its button does nothing. The cargo window sells here too.</summary>
-        private void Sell(MarketListingRow bid, int quantity, bool sellAll)
-        {
-            string sends = TacSimTradeAndShipState.SellCommandFor(bid, quantity, sellAll);
-            if (IsTradeOut(sends)) return;
-            OnMarketSellRequested?.Invoke(bid, quantity, sellAll);
-            NoteTradeSent(sends);
-            RefreshTradeTerminal();
-        }
-
         /// <summary>
         /// Buys on the second press. The first one shows the total (Q-53-7). Several purchases go out in turn.
         /// </summary>

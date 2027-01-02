@@ -56,7 +56,7 @@ namespace TacSim.UI
         /// </summary>
         private void FollowOwnListings(PortFeedStore feeds) => _ownListings.Follow(
             IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Exchange && Exchange.View == TacSimTradeView.Wanted && _boundTradeState is { } trade &&
-            (trade.HoldStock.Any() || trade.LockerStock.Any()), feeds);
+            (trade.HoldStock.Any() || trade.LockerStock.Any()) || Cargo is { NeedsReasons: true }, feeds);
 
         /// <summary>Null while nobody told. When it could not be read the sale stands, and the server answers it.</summary>
         private bool? IsOwnBid(ulong listing)

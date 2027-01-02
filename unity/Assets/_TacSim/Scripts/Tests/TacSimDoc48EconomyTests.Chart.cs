@@ -13,7 +13,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimDoc48EconomyTests
     {
         [Test]
-        public void WaveC_ShipDossierHoldCrateBar_DockedTurnaround_AndSolarMapPreflightDrawer()
+        public void WaveC_PayoutOfADestination_AndSolarMapPreflightDrawer()
         {
             PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new UnityEngine.GameObject("WaveCShipDossierAndMapPreflightTest");
@@ -23,11 +23,6 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
-
-                var turnaroundCmds = new List<string>();
-                hud.InventoryModal.OnTurnaroundCommandsRequested += cmds => turnaroundCmds.AddRange(cmds);
-                string openedSystem = null;
-                hud.InventoryModal.OnOpenShipSystemRequested += s => openedSystem = s;
 
                 var mapTurnaroundCmds = new List<string>();
                 hud.SolarMap.OnTurnaroundCommandsRequested += cmds => mapTurnaroundCmds.AddRange(cmds);
@@ -70,28 +65,11 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // 1. Visual Hold Bay Crate Bar shows 2 clickable crates and selects Carbon Ore on click
-                hud.InventoryModal.SetOpen(true);
-                Assert.AreEqual(2, hud.InventoryModal.HoldCrateSegmentCount);
-                StringAssert.Contains("15.0/100t", hud.InventoryModal.HoldCrateBarSnapshot);
-                Assert.IsTrue(hud.InventoryModal.ClickHoldCrateSegment(1));
-                Assert.AreEqual("carbon_ore", hud.InventoryModal.SelectedGoodId);
-
-                // 2. 1-Click Docked Turnaround computes fuel (+60t to 80t) & stores (+28d to 30d) atomic buys
-                StringAssert.Contains("TURNAROUND:", hud.InventoryModal.TurnaroundStatusSnapshot);
-                Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
-                Assert.AreEqual(0, turnaroundCmds.Count, "the first press shows the total");
-                Assert.IsNotNull(FindButton(rootGo.transform, "CONFIRM (1140.00cr)"));
-                Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
-                Assert.AreEqual(2, turnaroundCmds.Count);
-                Assert.AreEqual("+market/buy #501=60 go max=72000", turnaroundCmds[0]);
-                Assert.AreEqual("+market/buy #502=28 go max=42000", turnaroundCmds[1]);
-
-                // 3. Bulletin-aware destination payout uses live Stickney bulletin bid (310cr/t * 10t = 3100cr; Review B-139: unquoted carbon_ore is not fabricated from static fallback when live bulletins exist)
+                // 1. Bulletin-aware destination payout uses live Stickney bulletin bid (310cr/t * 10t = 3100cr; Review B-139: unquoted carbon_ore is not fabricated from static fallback when live bulletins exist)
                 Assert.IsTrue(trade.TryEstimateDestinationCargoPayout("stickney", out var payout));
                 Assert.AreEqual(310000L, payout.EstimatedGrossMinor);
 
-                // 4. Solar Map 3-icon Preflight Drawer shows shortfall for Stickney route (50t fuel, 5d stores) & inline turnaround buys exact route deficit (+30t fuel, +3d stores)
+                // 2. Solar Map 3-icon Preflight Drawer shows shortfall for Stickney route (50t fuel, 5d stores) & inline turnaround buys exact route deficit (+30t fuel, +3d stores)
                 hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""chart"": {
                         ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
@@ -123,12 +101,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, mapTurnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=30 go max=36000", mapTurnaroundCmds[0]);
                 Assert.AreEqual("+market/buy #502=3 go max=4500", mapTurnaroundCmds[1]);
-
-                // 5. Ship systems quick link raises OnOpenShipSystemRequested
-                var worksQuickBtn = FindButton(rootGo.transform, "WORKS / YARD");
-                Assert.IsNotNull(worksQuickBtn);
-                worksQuickBtn.onClick.Invoke();
-                Assert.AreEqual("industry", openedSystem);
             }
             finally
             {

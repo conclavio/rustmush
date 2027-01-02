@@ -92,11 +92,9 @@ namespace TacSim.World
                 {
                     Good = good, Name = TacSimTradeWords.NameOf(trade, lot.GoodId, lot.Label, isAsset: false), Unit = lot.Unit,
                     Aboard = lot.Quantity, GoingOut = Math.Min(lot.Quantity, lot.HandingOverQuantity), Free = lot.SellableQuantity,
-                    CostMinor = lot.UnitCostMinor, IsPart = TacSimTradeAndShipState.IsPartGood(good), IsFind = TacSimReference.IsFind(good),
+                    IsPart = TacSimTradeAndShipState.IsPartGood(good), IsFind = TacSimReference.IsFind(good),
                 };
-                if (row.CostMinor == null) row.CostWords = trade.NoCostWords(lot) is var words && words == TacSimFeedWords.Unknown ? "not known" : words;
-                else if (lot.CostSource == "mined") row.CostWords = "mined";
-                row.IsPartlyMined = row.CostMinor != null && lot.CostSource == "mixed";
+                (row.CostMinor, row.CostWords, row.IsPartlyMined) = CostOf(trade, lot);
                 row.IsSold = row.GoingOut == row.Aboard;
                 row.IsSealed = row.Free == 0 && !row.IsSold && !row.IsPart;
                 if (wants != null && wants.TryGetValue(good, out var want)) (row.Quest, row.QuestPort) = (want.Note, want.Port);
@@ -107,6 +105,16 @@ namespace TacSim.World
                 rows.Add(row);
             }
             return rows;
+        }
+
+        /// <summary>
+        /// What a unit of a lot cost, or null while that is not known, the words that stand in place of a figure, or null, and whether a part was mined and
+        /// the figure is the average of all. Every window that shows a lot asks here, so that it reads the same in all of them.
+        /// </summary>
+        internal static (long? UnitMinor, string Words, bool IsPartlyMined) CostOf(TacSimTradeAndShipState trade, HoldCargoLot lot)
+        {
+            if (!(lot.UnitCostMinor is { } cost)) return (null, trade.NoCostWords(lot) is var words && words == TacSimFeedWords.Unknown ? "not known" : words, false);
+            return (cost, lot.CostSource == "mined" ? "mined" : null, lot.CostSource == "mixed");
         }
 
         private static void Price(TacSimTradeAndShipState trade, HoldCargoLot lot, TacSimHoldRow row)

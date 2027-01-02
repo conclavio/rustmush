@@ -118,7 +118,7 @@ namespace TacSim.Tests
             room.Arrange(Wide, false);
             Assert.IsTrue(stage.Hud.Minimap.IsBesideWindow);
             stage.Hud.TryCloseTopmostModal();
-            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Hud.CharacterSheet.SetOpen(true);
             room.Arrange(Wide, false);
             Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow, "there is room for both");
             Assert.AreEqual(stage.Hud.Minimap.CornerPlace(Wide), room.Place(map, Wide));
@@ -161,7 +161,7 @@ namespace TacSim.Tests
         public void AtTheHelmNoStripIsCoveredInHalf() => With("space-bridge", (stage, room) =>
         {
             foreach (string name in new[] { "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar" }) room.Named(name).gameObject.SetActive(true);
-            foreach (var toggle in new Action[] { stage.Hud.InventoryModal.ToggleOpen, stage.Hud.SocialModal.ToggleOpen, stage.Hud.KeybindHelp.ToggleOpen })
+            foreach (var toggle in new Action[] { stage.Hud.Cargo.ToggleOpen, stage.Hud.SocialModal.ToggleOpen, stage.Hud.KeybindHelp.ToggleOpen })
             {
                 toggle();
                 room.Arrange(Smallest, false);

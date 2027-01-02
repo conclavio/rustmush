@@ -12,12 +12,124 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] CargoPictures() => new[]
         {
-            new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Named("Nav_Cargo")) },
-            new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
-            new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
-            new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
+            CargoWindow("cargo-hold", "1 GOOD", stage => FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, FullHoldFeed.Held("metals", 3, 20_000))),
+            CargoWindow("cargo-hold-full", "1 t takes 0.4 m³.", stage =>
+            {
+                FullHold(stage);
+                stage.Server.Frames["port.trade"]["ship"]["stowage"]["items"][0]["note"] = JsonNode.FromString("Ore as it comes out of the ground. A works makes concentrate of it.");
+            }, stage => stage.Hud.Cargo.Bar.PressOf("CargoHold_metal_ore").onClick.Invoke()),
+            CargoWindow("cargo-charter", FullHoldFeed.StaysAboard, stage =>
+            {
+                FullHold(stage);
+                var ship = stage.Server.Frames["port.trade"]["ship"];
+                ship["class"] = JsonNode.FromString("Dray-P");
+                ship["stowage"]["cargo_limit_l"] = JsonNode.FromLong(103_200);
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 86, FullHoldFeed.Held("metals", 35, 20_000), FullHoldFeed.Held("metal_ore", 51, 0, source: "mined"));
+                Supplies(stage, 78, 117);
+            }),
+            CargoWindow("cargo-locker", "No locker open here", stage =>
+            {
+                IsOwn(stage);
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, FullHoldFeed.Held("metals", 3, 20_000));
+                Supplies(stage, 20, 40);
+            }),
+            CargoWindow("cargo-own", "Room for 3 t", OwnShip, stage => stage.Hud.Cargo.SetAmount("cargo:in:volatiles", 10)),
+            CargoWindow("cargo-many", "12 GOODS", stage =>
+            {
+                IsOwn(stage);
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 220, FullHoldFeed.TwelveLots().Append(FullHoldFeed.Held("ammo_he_105", 4, 15_000)).Where(lot => lot.Str("good") != "star_iron_ore").ToArray());
+                stage.Server.Frames["port.trade"]["ship"]["stowage"]["cargo_limit_l"] = JsonNode.FromLong(200_000);
+                Supplies(stage, 62, 80);
+                LockerHas(stage);
+            }),
+            CargoWindow("cargo-charter-locker", "On a charter they stay there until they are sold", stage =>
+            {
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 86, FullHoldFeed.Held("metal_ore", 51, 0, source: "mined"));
+                Supplies(stage, 60, 90);
+                LockerHas(stage, FullHoldFeed.Held("metals", 5, 20_000), FullHoldFeed.Held("propellant", 8, 4_000));
+            }, PressesCargo("cargo:out:metals")),
+            CargoWindow("cargo-aboard", "You are aboard: goods are moved and sold from the port.", stage =>
+            {
+                OwnShip(stage);
+                FullHoldFeed.StepAboard(stage.Server.Frames["port.trade"]);
+            }, room: "bridge"),
+            CargoWindow("cargo-under-way", "Under way: the hold can be read", AtSeaWithCargo, room: "underWay"),
+            CargoWindow("cargo-cleared", "is cleared to sail, so its hold is closed.", stage =>
+            {
+                OwnShip(stage);
+                stage.Server.Frames["port.trade"]["ship"]["voyage"] = JsonNode.Parse(@"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}");
+            }),
+            CargoWindow("cargo-no-ship", "You have no ship here.", stage =>
+            {
+                stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
+                LockerHas(stage, FullHoldFeed.Held("metals", 10, 20_000), FullHoldFeed.Held("provisions", 120, 1_000));
+            }),
+            CargoWindow("cargo-rent", "You owe 32 cr of rent for this locker.", stage =>
+            {
+                OwnShip(stage);
+                stage.Server.Frames["port.trade"]["locker"]["arrears_minor"] = JsonNode.FromLong(3_200);
+            }),
+            CargoWindow("cargo-empty", "The hold is empty.", stage =>
+            {
+                IsOwn(stage);
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100);
+                Supplies(stage, 80, 120);
+                LockerHas(stage);
+            }),
+            CargoWindow("cargo-pilot", "You may fly the Salt Moth, but not trade from its hold.", stage =>
+            {
+                OwnShip(stage);
+                var hull = stage.Server.Frames["port.fleet"]["hulls"]["rows"][0];
+                hull["hull_id"] = stage.Server.Frames["port.trade"]["ship"]["hull_id"].Clone();
+                hull["may_trade_hold"] = JsonNode.FromBool(false);
+            }),
             Sale("trade-wanted-locker", "Sell 6 from the locker", PersonsBuy, WholePort, Lot(25), stage => stage.Hud.Exchange.Pick(TacSimTradeView.Wanted)),
         };
+
+        private static ScreenPicture CargoWindow(string id, string words, Action<ScreenStage> before, Action<ScreenStage> then = null, string room = "exchange") => new ScreenPicture
+        {
+            Id = id, At = "hold", Words = words, Room = room, Before = before, Go = then == null ? Ways(Named("Nav_Cargo")) : Ways(Named("Nav_Cargo"), then),
+        };
+
+        private static Action<ScreenStage> PressesCargo(string act) => stage =>
+        {
+            ScreenStage.AMoment();
+            stage.Hud.Cargo.ButtonOf(act).Button.onClick.Invoke();
+        };
+
+        private static void Supplies(ScreenStage stage, int tonnes, int crewDays)
+        {
+            var stowage = stage.Server.Frames["port.trade"]["ship"]["stowage"];
+            stowage["tank_kg"] = JsonNode.FromLong(tonnes * 1000L);
+            stowage["stores_days"] = JsonNode.FromLong(crewDays);
+            stowage["supplies"] = JsonNode.NewArray();
+            stowage["supplies"].Add(FullHoldFeed.Held("propellant", tonnes, 4_000));
+            stowage["supplies"].Add(FullHoldFeed.Held("provisions", crewDays, 1_000));
+        }
+
+        /// <summary>
+        /// Board 13-2: the player's own ship and a locker that is nearly full. 5 t of the fittings are sold, a haul holds 3 t of the concentrate, and a
+        /// listing holds the alloy in the locker.
+        /// </summary>
+        private static void OwnShip(ScreenStage stage)
+        {
+            IsOwn(stage);
+            FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, FullHoldFeed.Held("metal_ore", 18, 0, source: "mined"), FullHoldFeed.Held("volatiles", 30, 9_800), FullHoldFeed.Held("industrial_parts", 14, 51_000, goingOut: 5),
+                FullHoldFeed.Held("metals", 7, 20_000, loose: 4));
+            Supplies(stage, 62, 90);
+            LockerHas(stage, FullHoldFeed.Held("carbon_ore", 10, null, source: "mined"), FullHoldFeed.Held("structural_alloys", 6, 45_000, loose: 0), FullHoldFeed.Held("provisions", 120, 1_000));
+            stage.Server.Frames["port.finance"]["my_listings"]["rows"].Add(JsonNode.Parse(@"{""id"":90,""side"":""ask"",""good"":""structural_alloys"",""good_label"":""structural alloy stock"",""is_open"":true,""is_personal"":true,""venue"":""ceres"",""port"":""ceres_port"",
+                ""port_name"":""Ceres Freeport"",""quantity"":6,""unit_price_minor"":50000,""price_text"":""500.00cr"",""can_withdraw"":true}"));
+        }
+
+        private static void AtSeaWithCargo(ScreenStage stage)
+        {
+            stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth.");
+            var trade = stage.Server.Frames["port.trade"];
+            FullHoldFeed.Load(trade, 86, FullHoldFeed.Held("metals", 35, 20_000), FullHoldFeed.Held("metal_ore", 28, 700, source: "mixed"));
+            Supplies(stage, 3, 7);
+            foreach (string key in new[] { "venue", "port_name", "locker", "aboard_docked_port" }) trade[key] = JsonNode.Null;
+        }
 
         /// <summary>The ship is the player's own, so that goods can go both ways.</summary>
         private static void IsOwn(ScreenStage stage)

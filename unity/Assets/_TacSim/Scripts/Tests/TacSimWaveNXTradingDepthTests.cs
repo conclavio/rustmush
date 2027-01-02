@@ -14,7 +14,6 @@ namespace TacSim.Tests
         private GameObject _root;
         private TacSimHudController _hud;
         private TacSimEconomyPanels _panels;
-        private TacSimInventoryModal _inventory;
         private TacSimTradeAndShipState _trade;
         private readonly List<string> _dispatched = new List<string>();
 
@@ -91,10 +90,6 @@ namespace TacSim.Tests
             _hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
             _panels = _hud.EconomyPanels;
 
-            _inventory = _root.AddComponent<TacSimInventoryModal>();
-            _inventory.BuildModal(_root.transform, null);
-            _inventory.BindTradeState(_trade);
-            _inventory.OnTransferCommandRequested += cmd => _dispatched.Add(cmd);
         }
 
         [TearDown]
@@ -162,7 +157,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void PanelsAndLocker_DispatchLiveBuyBid_LotOperations_Directory_AndDirectLockerSell()
+        public void Panels_DispatchLiveBuyBid_LotOperations_AndDirectory()
         {
             // 1. Player Buy Bid composer: live escrow preview + 2-click armed confirm
             _panels.SetPersonalBidDraftForTests("metal_ore", 10, 80m, days: 5, privateTo: "Sera", marketVenue: "ceres");
@@ -197,14 +192,6 @@ namespace TacSim.Tests
             _dispatched.Clear();
             Assert.IsTrue(_panels.TriggerListingShowForTests("901"));
             Assert.AreEqual("+market/show 901", _dispatched[0]);
-
-            // 4. Direct Sell from Port Locker (`+market/sell 77=all from=202`) in Inventory Modal
-            _inventory.SetLockerViewOpen(true);
-            _inventory.RefreshContents();
-            _dispatched.Clear();
-            Assert.IsTrue(_inventory.TriggerLockerDirectSellForTests("metals"));
-            Assert.AreEqual(1, _dispatched.Count);
-            Assert.AreEqual("+market/sell 77=all from=202", _dispatched[0]);
         }
     }
 }

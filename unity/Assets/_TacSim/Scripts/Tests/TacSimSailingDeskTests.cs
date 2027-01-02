@@ -299,7 +299,6 @@ namespace TacSim.Tests
             ("the plan on the chart", game => Raise(game.Hud.SolarMap, "OnOpenSailingPlanRequested", string.Empty), TacSimSailingPage.Plan, null),
             ("the ground chart", game => Raise(game.Hud.GroundChart, "OnOpenSailingPlanRequested", "isidis"), TacSimSailingPage.Departure, "isidis"),
             ("the sheet", game => Raise(game.Hud.CharacterSheet, "OnOpenSailingPlanRequested"), TacSimSailingPage.Plan, null),
-            ("the cargo window", game => Raise(game.Hud.InventoryModal, "OnPlotCourseRequested", "isidis"), TacSimSailingPage.Departure, "isidis"),
             ("the dockmaster", game => typeof(TacSimGameCoordinator).GetMethod("OpenServiceDeskModal", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(game, new object[] { "desk:dockmaster" }), TacSimSailingPage.Departure, null),
             ("a port in the trade views", game => game.Hud.PlanTripTo("isidis"), TacSimSailingPage.Departure, "isidis"),
         };

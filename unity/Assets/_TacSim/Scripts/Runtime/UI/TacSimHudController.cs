@@ -68,7 +68,6 @@ namespace TacSim.UI
         public event Action<bool> OnComposingChanged;
         public event Action OnRefreshTradeRequested;
         public event Action<ulong> OnLoadMoreTradeRequested;
-        public event Action<MarketListingRow, int, bool> OnMarketSellRequested;
         public event Action<CameraRigMode> OnCameraModeRequested;
         public event Action OnStandFromHelmRequested;
         public event Action OnCycleTargetRequested;
@@ -102,7 +101,6 @@ namespace TacSim.UI
         public TacSimUnitFrames UnitFrames { get; private set; }
         public TacSimTacticalMinimap Minimap { get; private set; }
         public TacSimCharacterSheet CharacterSheet { get; private set; }
-        public TacSimInventoryModal InventoryModal { get; private set; }
         public TacSimTacticalBrackets TacticalBrackets { get; private set; }
         public TacSimOpsDirectory OpsDirectory { get; private set; }
         public TacSimFloatingCallouts FloatingCallouts { get; private set; }
@@ -153,7 +151,7 @@ namespace TacSim.UI
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
             (CharacterSheet != null && CharacterSheet.IsOpen) ||
-            (InventoryModal != null && InventoryModal.IsOpen) ||
+            (Cargo != null && Cargo.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (KeybindHelp != null && KeybindHelp.IsOpen) ||
@@ -168,7 +166,7 @@ namespace TacSim.UI
         /// <summary>Whether a window is open that compares prices or shows the locker.</summary>
         public bool ShowsPrices =>
             IsTradePanelOpen ||
-            (InventoryModal != null && InventoryModal.IsOpen) ||
+            (Cargo != null && Cargo.IsOpen) ||
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
             (CharacterSheet != null && CharacterSheet.IsOpen) ||
@@ -203,12 +201,13 @@ namespace TacSim.UI
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             FollowOwnListings(feeds);
+            Cargo?.FollowFeeds(feeds);
             // The runs of the Exchange go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange);
             PlanDraft.Tick();
             FollowHelmState();
             // Both charts add a departure behind the plan, and the one of the sky says whether it leaves at once.
-            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls) || HelmState.IsQuiet, feeds);
+            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (GroundChart?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls) || HelmState.IsQuiet || Cargo is { NeedsHulls: true }, feeds);
             if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing)
             {
                 _drawLegsAt = Time.unscaledTime + 1f;
@@ -234,6 +233,7 @@ namespace TacSim.UI
             BookedPassenger.Read();
             FollowCharterOnQuickBar();
             if (IsTradePanelOpen) RefreshTradeTerminal();
+            Cargo?.Redraw();
             TouchHelm();
             Panels.Redraw();
         }
@@ -513,7 +513,7 @@ namespace TacSim.UI
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
             CharacterSheet?.ResetSessionState();
-            InventoryModal?.ResetSessionState();
+            Cargo?.Reset();
             OpsDirectory?.ResetSessionState();
             CommandPalette?.ResetSessionState();
             KeybindHelp?.ResetSessionState();
@@ -589,9 +589,7 @@ namespace TacSim.UI
             CharacterSheet = gameObject.GetComponent<TacSimCharacterSheet>() ?? gameObject.AddComponent<TacSimCharacterSheet>();
             CharacterSheet.BuildModal(_hudRoot.transform, _uiFont);
 
-            InventoryModal = gameObject.GetComponent<TacSimInventoryModal>() ?? gameObject.AddComponent<TacSimInventoryModal>();
-            InventoryModal.BuildModal(_hudRoot.transform, _uiFont);
-            InventoryModal.OnSellRequested += Sell;
+            BuildCargo();
 
             OpsDirectory = gameObject.GetComponent<TacSimOpsDirectory>() ?? gameObject.AddComponent<TacSimOpsDirectory>();
             OpsDirectory.BuildUi(_hudRoot.transform, _uiFont);
@@ -1024,6 +1022,7 @@ namespace TacSim.UI
                 // The line with the hold and the tank stays in sight over a panel, on foot and at the quiet helm.
                 Panels.Follow(OnFoot || HelmState.IsQuiet);
                 FollowTerminal();
+                Cargo.Follow();
                 SolarMap?.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.SidePanel = Panels.Shown?.Root;
@@ -1376,9 +1375,9 @@ namespace TacSim.UI
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
-                ((InventoryModal != null && InventoryModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.I)))
+                ((Cargo != null && Cargo.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.I)))
             {
-                WindowStack?.Press("InventoryManifestModal", InventoryModal.ToggleOpen);
+                WindowStack?.Press(TacSimCargoWindow.Name, Cargo.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.N) && !IsTextInputFocused &&
@@ -1631,6 +1630,7 @@ namespace TacSim.UI
         private void HandleBoundTradeStateChanged()
         {
             RefreshTradeTerminal();
+            Cargo?.Redraw();
             RefreshJournalBadge();
             FollowHelmState();
             TouchHelm();
@@ -1655,10 +1655,9 @@ namespace TacSim.UI
             SolarMap?.BindTradeState(state);
             OpsDirectory?.BindTradeState(state);
             CharacterSheet?.BindTradeState(state);
-            InventoryModal?.BindTradeState(state);
             if (_boundTradeState != null)
             {
-                _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, InventoryModal?.BatchQueue, GroundChart?.BatchQueue);
+                _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, Cargo?.Queue, GroundChart?.BatchQueue);
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }
@@ -1674,7 +1673,6 @@ namespace TacSim.UI
             SolarMap?.BindSpaceStage(space);
             GroundChart?.BindSpaceStage(space);
             QuestJournal?.BindSpaceStage(space);
-            InventoryModal?.BindSpaceStage(space);
             if (_lastQuickActionSeated.HasValue)
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
         }

@@ -18,7 +18,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Opens the cargo window over the terminal, which stays open behind it.</summary>
-        internal void OpenCargoWindow() => InventoryModal?.SetOpen(true);
+        internal void OpenCargoWindow() => Cargo?.SetOpen(true);
 
         /// <summary>Asks for the ship alone, with what is in her hold.</summary>
         internal void ReadHoldAgain() => BatchQueue.Feeds?.Refresh("port.trade", "ship");

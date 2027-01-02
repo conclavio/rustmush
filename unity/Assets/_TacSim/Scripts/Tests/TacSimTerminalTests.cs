@@ -189,7 +189,7 @@ namespace TacSim.Tests
         {
             Color Behind() => Part<Image>(stage, TacSimWindowRoom.Shield).color;
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
-            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Hud.CharacterSheet.SetOpen(true);
             Frame(stage);
             Assert.AreEqual(Color.clear, Behind(), "the other windows get that with their own cuts");
             stage.Hud.TryCloseTopmostModal();
@@ -395,8 +395,8 @@ namespace TacSim.Tests
             var twice = new TacSimSecondPress(() => hud.Terminal.IsSeen);
             foreach (var (open, name) in new (Action, string)[]
             {
-                (() => hud.InventoryModal.SetOpen(true), "the cargo"), (() => hud.CharacterSheet.SetOpen(true), "the sheet"), (() => hud.QuestJournal.SetOpen(true), "a side panel"), (hud.OpenMinds, "the minds"),
-                (() => { hud.QuestJournal.SetOpen(true); hud.InventoryModal.SetOpen(true); }, "the cargo over a side panel"),
+                (() => hud.Cargo.SetOpen(true), "the cargo"), (() => hud.CharacterSheet.SetOpen(true), "the sheet"), (() => hud.QuestJournal.SetOpen(true), "a side panel"), (hud.OpenMinds, "the minds"),
+                (() => { hud.QuestJournal.SetOpen(true); hud.Cargo.SetOpen(true); }, "the cargo over a side panel"),
             })
             {
                 foreach (var screen in new[] { Board, Wide })
@@ -462,7 +462,7 @@ namespace TacSim.Tests
         public void TheKeysOfTheQuickBarDoNothingMeanwhile() => With("trade-exchange", stage =>
         {
             Assert.IsTrue(stage.Hud.HoldsControls);
-            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Hud.Cargo.SetOpen(true);
             Assert.IsTrue(stage.Hud.HoldsControls);
         });
 

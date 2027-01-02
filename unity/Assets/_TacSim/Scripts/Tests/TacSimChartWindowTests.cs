@@ -128,11 +128,11 @@ namespace TacSim.Tests
             hud.WindowStack.Follow();
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
             Assert.IsTrue(hud.SolarMap.Chart.IsSeen);
-            hud.InventoryModal.SetOpen(true);
+            hud.CharacterSheet.SetOpen(true);
             hud.WindowStack.Follow();
             Assert.AreEqual(0f, Behind().a);
             Assert.IsTrue(hud.SolarMap.IsOpen && !hud.SolarMap.Chart.IsSeen);
-            hud.InventoryModal.SetOpen(false);
+            hud.CharacterSheet.SetOpen(false);
             hud.WindowStack.Follow();
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
             Assert.IsTrue(hud.SolarMap.Chart.IsSeen);
@@ -354,11 +354,11 @@ namespace TacSim.Tests
             var act = new TacSimAct { Id = "chart:depart", Label = "Undock", Command = "+ship/undock stickney", Names = "leaves for Stickney Yards at once" };
             map.Desk.Press(act);
             Assert.IsTrue(map.Desk.IsArmed(act));
-            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Hud.Cargo.SetOpen(true);
             stage.Hud.WindowStack.Follow();
             stage.Hud.Room.Arrange(new Vector2(1600f, 900f), false);
             Assert.IsFalse(map.Desk.IsArmed(act), "a first press does not live on under another window");
-            stage.Hud.InventoryModal.SetOpen(false);
+            stage.Hud.Cargo.SetOpen(false);
             stage.Hud.Room.Arrange(new Vector2(1600f, 900f), false);
             TacSimSecondPress.DropWaiting();
             map.Desk.Press(act);
