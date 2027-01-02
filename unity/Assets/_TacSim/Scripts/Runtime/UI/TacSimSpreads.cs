@@ -333,7 +333,7 @@ namespace TacSim.UI
 
         private static string Counted(long count, string one) => $"{count.ToString(CultureInfo.InvariantCulture)} {one}{(count == 1 ? string.Empty : "s")}";
 
-        private static string Old(double seconds)
+        internal static string Old(double seconds)
         {
             long minutes = (long)(seconds / 60.0), hours = minutes / 60L;
             return minutes < 1L ? "less than a minute old" : $"{(hours < 1L ? Counted(minutes, "minute") : hours < 48L ? Counted(hours, "hour") : Counted(hours / 24L, "day"))} old";

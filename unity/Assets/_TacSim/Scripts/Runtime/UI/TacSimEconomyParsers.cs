@@ -182,7 +182,7 @@ namespace TacSim.UI
         {
             string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
-            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
+            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_.]+$")) return string.Empty;
             long minor = UnitPriceMinor(priceCredits);
             if (TotalMinor(quantity, priceCredits) <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);

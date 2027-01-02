@@ -15,7 +15,7 @@ namespace TacSim.UI
     {
         internal const string Aboard = "Aboard", Other = "Other goods", NoPrice = "no price yet";
 
-        private const string Minerals = "Minerals and finds";
+        internal const string Minerals = "Minerals and finds";
         private static readonly (string Head, string[] Goods)[] Groups =
         {
             ("Ice and fuel", new[] { "propellant", "volatiles" }),
@@ -33,9 +33,11 @@ namespace TacSim.UI
         {
             foreach (var (head, goods) in Groups)
                 if (Array.IndexOf(goods, good) >= 0) return head;
-            // Cases of a mineral, and what somebody has lost out there: stowed as ore, and not counted in tonnes.
-            return Ref.Text("goods", good, "stowage") == "stow.ore" && Ref.Text("goods", good, "unit") != "t" ? Minerals : Other;
+            return IsMineralOrFind(good) ? Minerals : Other;
         }
+
+        /// <summary>Cases of a mineral, and what somebody has lost out there: stowed as ore, and not counted in tonnes.</summary>
+        internal static bool IsMineralOrFind(string good) => Ref.Text("goods", good, "stowage") == "stow.ore" && Ref.Text("goods", good, "unit") != "t";
 
         /// <param name="isBuy">For an order to buy. Else for one that sells, where the goods aboard come first.</param>
         /// <param name="port">Where the order would run, or null when nobody can name it.</param>
