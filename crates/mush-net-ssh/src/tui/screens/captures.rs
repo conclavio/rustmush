@@ -402,7 +402,6 @@ fn screens() -> Vec<Capture> {
             it.can_draw_pictures();
             it.press(b"\x1bc");
             it.press(b"v");
-            it.press(b"v");
         })
         .room("underWay")
         .before(helm_waits),
