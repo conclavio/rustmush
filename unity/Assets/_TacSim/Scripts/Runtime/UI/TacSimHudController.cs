@@ -183,10 +183,12 @@ namespace TacSim.UI
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
             bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Prices;
-            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices ? ActiveTradeTab : (TradeTerminalTab?)null);
+            bool isJobs = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld;
+            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices && !isJobs ? ActiveTradeTab : (TradeTerminalTab?)null);
             Works?.FollowFeeds(isWorks, feeds);
             Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
             Prices?.FollowFeeds(isPrices, feeds);
+            Jobs?.FollowFeeds(isJobs, feeds);
             CharacterSheet?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
@@ -231,6 +233,7 @@ namespace TacSim.UI
             Works?.Read();
             Money?.Read();
             Prices?.Read();
+            Jobs?.Read();
             GroundChart?.ReadFeeds();
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
@@ -514,6 +517,7 @@ namespace TacSim.UI
             Works?.Reset();
             Money?.Reset();
             Prices?.Reset();
+            Jobs?.Reset();
             _tradeHelp?.Forget();
             Exchange?.Reset();
 

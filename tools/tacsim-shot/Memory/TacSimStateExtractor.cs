@@ -367,7 +367,11 @@ public static partial class TacSimStateExtractor
     private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong hudInst, string? tab)
     {
         ulong works = tab == "Industry" ? reader.ReadObjectFieldPtr(hudInst, "<Works>k__BackingField") : 0;
-        ulong desk = tab == "Money" ? reader.ReadObjectFieldPtr(hudInst, "<Money>k__BackingField") : tab == "Prices" ? reader.ReadObjectFieldPtr(hudInst, "<Prices>k__BackingField") : 0;
+        // The older body of the jobs stands until each section has its page.
+        ulong econ = tab == "Jobs" ? reader.ReadObjectFieldPtr(hudInst, "<EconomyPanels>k__BackingField") : 0;
+        bool oldJobs = MonoMemoryReader.IsValidPtr(econ) && reader.IsUnityGameObjectFieldActive(econ, "<JobsTabBody>k__BackingField");
+        ulong desk = tab == "Money" ? reader.ReadObjectFieldPtr(hudInst, "<Money>k__BackingField") : tab == "Prices" ? reader.ReadObjectFieldPtr(hudInst, "<Prices>k__BackingField")
+            : tab == "Jobs" && !oldJobs ? reader.ReadObjectFieldPtr(hudInst, "<Jobs>k__BackingField") : 0;
         string? section = MonoMemoryReader.IsValidPtr(works) ? reader.ReadStringField(works, "<OpenSection>k__BackingField")
             : MonoMemoryReader.IsValidPtr(desk) ? reader.ReadStringField(desk, "<OpenSection>k__BackingField") : null;
         return section is { Length: > 0 } ? [section] : [];

@@ -220,6 +220,8 @@ namespace TacSim.UI
                 Money.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Prices)
                 Prices.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld)
+                Jobs.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Jobs)
                 EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
         }

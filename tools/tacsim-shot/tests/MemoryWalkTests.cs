@@ -39,13 +39,15 @@ public sealed class MemoryWalkTests
 
     [TestCase(0, "")]
     [TestCase(1, "Lots")]
-    [TestCase(2, "")]
+    [TestCase(2, "InHand")]
+    [TestCase(2, "", true)]
     [TestCase(3, "Operations")]
     [TestCase(5, "Debts")]
-    public void TheSectionOfTheOpenTab_IsRead(int tab, string open)
+    public void TheSectionOfTheOpenTab_IsRead(int tab, string open, bool oldJobs = false)
     {
         var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, Works = new TacSimWorksTab { OpenSection = "Operations" },
-            Money = new TacSimDeskTab { OpenSection = "Debts" }, Prices = new TacSimDeskTab { OpenSection = "Lots" } };
+            Money = new TacSimDeskTab { OpenSection = "Debts" }, Prices = new TacSimDeskTab { OpenSection = "Lots" },
+            Jobs = new TacSimDeskTab { OpenSection = "InHand" }, EconomyPanels = new TacSimEconomyPanels { JobsTabBody = new GameObject { activeSelf = oldJobs } } };
         var trade = Modal(Read(new FakeMonoHeap(), hud), "trade_terminal");
         string subs = trade.Extra == null ? "" : string.Join(",", (List<string>)trade.Extra["openSubPanels"]!);
         Assert.That(subs, Is.EqualTo(open));

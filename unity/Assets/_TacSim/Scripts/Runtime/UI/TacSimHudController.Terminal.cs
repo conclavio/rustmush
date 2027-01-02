@@ -72,6 +72,7 @@ namespace TacSim.UI
                 case TradeTerminalTab.Industry: return Works.Leaves();
                 case TradeTerminalTab.Money: return Money.Leaves();
                 case TradeTerminalTab.Prices: return Prices.Leaves();
+                case TradeTerminalTab.Jobs when !IsJobsOld: return Jobs.Leaves();
                 default: return Exchange.LeavesList();
             }
         }
@@ -81,6 +82,7 @@ namespace TacSim.UI
             Works?.Leaves();
             Money?.Leaves();
             Prices?.Leaves();
+            Jobs?.Leaves();
         }
 
         /// <summary>She has left, and the sailing desk would stand before the view of it.</summary>
@@ -118,14 +120,15 @@ namespace TacSim.UI
         private void ShowTradeBody()
         {
             bool isHelp = _tradeHelp != null && _tradeHelp.IsOpen;
-            void Show(GameObject body, TradeTerminalTab tab)
+            void Show(GameObject body, TradeTerminalTab tab, bool stands = true)
             {
-                bool on = tab == ActiveTradeTab && !isHelp;
+                bool on = tab == ActiveTradeTab && stands && !isHelp;
                 if (body != null && body.activeSelf != on) body.SetActive(on);
             }
             Show(_exchangeTabBody, TradeTerminalTab.Exchange);
             Show(Prices?.Body.gameObject, TradeTerminalTab.Prices);
-            Show(EconomyPanels?.JobsTabBody, TradeTerminalTab.Jobs);
+            Show(EconomyPanels?.JobsTabBody, TradeTerminalTab.Jobs, IsJobsOld);
+            Show(Jobs?.Body.gameObject, TradeTerminalTab.Jobs, !IsJobsOld);
             Show(Works?.Body.gameObject, TradeTerminalTab.Industry);
             Show(Money?.Body.gameObject, TradeTerminalTab.Money);
             Show(_sailingTabBody, TradeTerminalTab.Sailing);
@@ -271,7 +274,7 @@ namespace TacSim.UI
             RefreshEconomyPanelsQuestGuidance();
             ShowTradeBody();
 
-            if (tab == TradeTerminalTab.Jobs)
+            if (tab == TradeTerminalTab.Jobs && IsJobsOld)
             {
                 EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab], opens: true);
                 EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
@@ -298,7 +301,7 @@ namespace TacSim.UI
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
             // The strips of a tab are drawn while it is the open one. Another tab draws its own when it opens (`SwitchTradeTerminalTab`).
-            if (ActiveTradeTab == TradeTerminalTab.Jobs) EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
+            if (ActiveTradeTab == TradeTerminalTab.Jobs && IsJobsOld) EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
                 _lastQuickActionSeated.HasValue)
@@ -351,13 +354,14 @@ namespace TacSim.UI
             else if (ActiveTradeTab == TradeTerminalTab.Industry) Works.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Money) Money.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Prices) Prices.Draw();
+            else if (ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld) Jobs.Draw();
         }
 
         private void DrawTerminalHead()
         {
             if (Terminal == null) return;
             Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, NeedOfTheShip, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen,
-                canRefresh: ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry || ActiveTradeTab == TradeTerminalTab.Money || ActiveTradeTab == TradeTerminalTab.Prices);
+                canRefresh: ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry || ActiveTradeTab == TradeTerminalTab.Money || ActiveTradeTab == TradeTerminalTab.Prices || ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld);
         }
 
         /// <summary>How much of the good of the quest is aboard (<see cref="TradeStowageQuestSummarySnapshot"/>).</summary>
@@ -385,6 +389,7 @@ namespace TacSim.UI
             BuildSailingTab();
             BuildWorksTab();
             BuildPricesTab();
+            BuildJobsTab();
             BuildMoneyTab();
             Terminal.OnCredits = () => OpenMoney();
 

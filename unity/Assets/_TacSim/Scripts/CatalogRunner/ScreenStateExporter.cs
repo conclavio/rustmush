@@ -283,7 +283,7 @@ namespace TacSim.Tests
 
         private static List<string> OpenTradeSubPanels(TacSimHudController hud, string tab)
         {
-            string section = tab == "Money" ? hud.Money.OpenSection : tab == "Prices" ? hud.Prices.OpenSection : tab == "Industry" ? hud.Works.OpenSection : null;
+            string section = tab == "Money" ? hud.Money.OpenSection : tab == "Prices" ? hud.Prices.OpenSection : tab == "Industry" ? hud.Works.OpenSection : tab == "Jobs" && hud.Jobs.Stands ? hud.Jobs.OpenSection : null;
             return section == null ? new List<string>() : new List<string> { section };
         }
 

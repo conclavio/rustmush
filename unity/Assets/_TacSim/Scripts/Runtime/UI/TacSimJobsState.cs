@@ -1,0 +1,213 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using TacSim.Core;
+using TacSim.Net;
+using UnityEngine;
+
+namespace TacSim.UI
+{
+    /// <summary>
+    /// All that the tab Jobs &amp; crew reads, and the only place that asks for it. The board, the jobs in hand and the passengers come when the tab opens, whichever
+    /// section it opens on, since the sidebar counts them. The rest is asked for only while its section, or the form that needs it, is on the screen.
+    /// </summary>
+    internal sealed class TacSimJobsState
+    {
+        internal const string JobsFeed = "port.jobs", FleetFeed = "port.fleet", OperationsFeed = "port.operations";
+        private const string BoardOf = "board", WorkOf = "work", ForHireOf = "crew_for_hire", CrewOf = "crew", PassengersOf = "passengers", SalvageOf = "salvage", UsedHullsOf = "used_hulls";
+        private const string HullsOf = "hulls", RigsOf = "rigs", AccountsOf = "accounts", AssetsOf = "assets", PartiesOf = "parties", VenueKey = "venue", KindKey = "kind";
+        private static readonly JsonNode WithFinished = JsonNode.Parse(@"{""include_completed_passengers"":true}");
+
+        private readonly TacSimHudController _hud;
+        private readonly PortFeedPane _board = new PortFeedPane(JobsFeed, BoardOf), _work = new PortFeedPane(JobsFeed, WorkOf), _people = new PortFeedPane(JobsFeed, ForHireOf, CrewOf);
+        private readonly PortFeedPane _passengers = new PortFeedPane(FleetFeed, PassengersOf), _finished = new PortFeedPane(FleetFeed, PassengersOf);
+        private readonly PortFeedPane _salvage = new PortFeedPane(OperationsFeed, SalvageOf, UsedHullsOf);
+        // What the lists of a form offer.
+        private readonly PortFeedPane _ships = new PortFeedPane(FleetFeed, HullsOf), _rigs = new PortFeedPane(OperationsFeed, RigsOf);
+        private readonly PortFeedPane _money = new PortFeedPane(TacSimMarketBooks.Feed, AccountsOf, AssetsOf), _party = new PortFeedPane(TacSimSquadFeeds.PartyFeed, PartiesOf);
+        /// <summary>When each answer was first seen.</summary>
+        private readonly ConditionalWeakTable<JsonNode, object> _readAt = new ConditionalWeakTable<JsonNode, object>();
+        private PortFeedStore _feeds;
+        /// <summary>The parameters of the board, or null for all jobs of the port here. A pane compares them by reference, so they are made once for each pick.</summary>
+        private JsonNode _asks;
+        /// <summary>The port where the player was last.</summary>
+        private string _port;
+
+        /// <param name="tab">Its events drive this: nobody else has to.</param>
+        internal TacSimJobsState(TacSimHudController hud, TacSimDeskTab tab)
+        {
+            _hud = hud;
+            tab.OnFollow += () => Follow(tab.IsOpen, Enum.TryParse(tab.OpenSection, out TacSimJobsSection open) ? open : TacSimJobsSection.Board, tab.Feeds);
+            tab.OnRead += Read;
+            tab.OnAsk += () => AskAgain();
+            tab.OnRoom += RoomChanged;
+            tab.OnReset += Reset;
+        }
+
+        // ---- The answers ------------------------------------------------------------------------------------------------
+
+        /// <summary>The board that is picked with <see cref="Venue"/> and <see cref="Kind"/>, and never the answer of another pick. That of the port which the player has just left is none either.</summary>
+        internal PortSectionView Board
+        {
+            get
+            {
+                var view = _feeds?.View(JobsFeed, BoardOf, _asks) ?? PortSectionView.Loading;
+                bool isLeft = Venue == null && _port != null && view.Old && view.Trouble == null && view.Data?[VenueKey].Kind == JsonKind.String && view.Data.Str(VenueKey) != _port;
+                return isLeft ? PortSectionView.Loading : view;
+            }
+        }
+        /// <summary>The jobs that the player posted or took.</summary>
+        internal PortSectionView Work => _work.View(WorkOf);
+        /// <summary>The people for hire in the room, and those whom the player has hired. One question has both.</summary>
+        internal PortSectionView ForHire => _people.View(ForHireOf);
+        internal PortSectionView Crew => _people.View(CrewOf);
+        /// <summary>The passages that go on, and the same with those that are over. The second is asked for with <see cref="ShowsFinished"/>.</summary>
+        internal PortSectionView Passengers => _passengers.View(PassengersOf);
+        internal PortSectionView Finished => _finished.View(PassengersOf);
+        /// <summary>The section `salvage`. Its rows are in the list `custody` in it. The hulls for sale come with the same question.</summary>
+        internal PortSectionView Salvage => _salvage.View(SalvageOf);
+        internal PortSectionView UsedHulls => _salvage.View(UsedHullsOf);
+        /// <summary>For the lists of a form: the ships, the leased and the own rigs, the accounts, the things of the player, and the party.</summary>
+        internal PortSectionView Ships => _ships.View(HullsOf);
+        internal PortSectionView Rigs => _rigs.View(RigsOf);
+        internal PortSectionView Accounts => _money.View(AccountsOf);
+        internal PortSectionView Assets => _money.View(AssetsOf);
+        internal PortSectionView Parties => _party.View(PartiesOf);
+
+        /// <summary>The last board with the jobs of all kinds at the port that is picked, or null before its answer. It stays while only one kind is asked for.</summary>
+        internal JsonNode Whole { get; private set; }
+
+        /// <summary>How many real seconds ago this answer came. Everything that counts down begins there.</summary>
+        internal double PassedOf(PortSectionView view) => view.Frame == null ? 0d : Math.Max(0d, Time.unscaledTime - (float)_readAt.GetValue(view.Frame, _ => Time.unscaledTime));
+
+        // ---- What is picked ---------------------------------------------------------------------------------------------
+
+        /// <summary>The port whose board is read, or null for the one where the player stands.</summary>
+        internal string Venue { get; private set; }
+        /// <summary>The one kind of job that the server is asked for, or null for all.</summary>
+        internal string Kind { get; private set; }
+        /// <summary>Hides the jobs that the player cannot take. The server is not asked for that.</summary>
+        internal bool OnlyMine { get; set; }
+        /// <summary>The passages that are over are shown too. They are another question.</summary>
+        internal bool ShowsFinished { get; set; }
+        /// <summary>The form that lies open. It counts only in its own section.</summary>
+        internal TacSimJobsForm Form { get; set; }
+
+        /// <summary>Picks a board. It is asked for at once while the tab is open, and else when it opens.</summary>
+        /// <param name="venue">A port, or null for the one where the player stands.</param>
+        /// <param name="kind">Such as `survey`, or null for all.</param>
+        internal void Ask(string venue, string kind)
+        {
+            (venue, kind) = (string.IsNullOrEmpty(venue) ? null : venue, string.IsNullOrEmpty(kind) ? null : kind);
+            if (venue == Venue && kind == Kind) return;
+            if (venue != Venue) Whole = null;
+            (Venue, Kind, _asks) = (venue, kind, null);
+            if (venue != null || kind != null) _asks = JsonNode.NewObject();
+            if (venue != null) _asks[VenueKey] = JsonNode.FromString(venue);
+            if (kind != null) _asks[KindKey] = JsonNode.FromString(kind);
+            _board.Follow(_board.IsShown, _feeds, _asks);
+            KeepWhole();
+        }
+
+        // ---- The sidebar ------------------------------------------------------------------------------------------------
+
+        /// <summary>How much is in a section, or null: nobody has said it, a record cannot be read, or there is nothing to count. It is never 0 for that.</summary>
+        internal int? CountOf(TacSimJobsSection section)
+        {
+            switch (section)
+            {
+                case TacSimJobsSection.Board:
+                    var board = Kind == null ? Board.Data : Whole;
+                    // Away from every market the list is empty, and no board was read.
+                    return board != null && board[VenueKey].Kind == JsonKind.String ? TotalOf(board) : null;
+                case TacSimJobsSection.InHand: return TotalOf(Work.Data);
+                case TacSimJobsSection.Passengers: return TotalOf(Passengers.Data);
+                default: return null;
+            }
+        }
+
+        private static int? TotalOf(JsonNode list) => list == null || !list["total"].IsNumber || list.Bool("record_unreadable") ? (int?)null : (int)list.Long("total");
+
+        // ---- The feeds --------------------------------------------------------------------------------------------------
+
+        private PortFeedPane[] Panes => new[] { _board, _work, _people, _passengers, _finished, _salvage, _ships, _rigs, _money, _party };
+
+        private static TacSimJobsSection SectionOf(TacSimJobsForm form) => form == TacSimJobsForm.Haul || form == TacSimJobsForm.Escort ? TacSimJobsSection.Post : TacSimJobsSection.Salvage;
+
+        /// <summary>In every frame, also while the tab is closed: then it asks for nothing.</summary>
+        internal void Follow(bool isOpen, TacSimJobsSection section, PortFeedStore feeds)
+        {
+            _feeds = feeds;
+            FollowThePort();
+            bool Is(TacSimJobsSection one) => isOpen && section == one;
+            _board.Follow(isOpen, feeds, _asks);
+            _work.Follow(isOpen, feeds);
+            _passengers.Follow(isOpen, feeds);
+            _finished.Follow(ShowsFinished && Is(TacSimJobsSection.Passengers), feeds, WithFinished);
+            _people.Follow(Is(TacSimJobsSection.Crew), feeds);
+            _salvage.Follow(Is(TacSimJobsSection.Salvage), feeds);
+            var form = Form != TacSimJobsForm.None && Is(SectionOf(Form)) ? Form : TacSimJobsForm.None;
+            _ships.Follow(form == TacSimJobsForm.Escort || form == TacSimJobsForm.Authorize || form == TacSimJobsForm.Retrieval, feeds);
+            _rigs.Follow(form == TacSimJobsForm.Escort || form == TacSimJobsForm.Authorize, feeds);
+            // A haul and an escort can be posted for an organization, and somebody of one can be named.
+            _money.Follow(form != TacSimJobsForm.None && form != TacSimJobsForm.Evidence, feeds);
+            _party.Follow(form == TacSimJobsForm.Authorize || form == TacSimJobsForm.Evidence, feeds);
+        }
+
+        /// <summary>At another port the board is that of the player's port again. A walk in the same one leaves the pick.</summary>
+        private void FollowThePort()
+        {
+            string here = _hud.Trade?.ActiveVenue;
+            if (string.IsNullOrEmpty(here) || here == _port) return;
+            bool isFirst = _port == null;
+            _port = here;
+            if (isFirst) return;
+            Ask(null, Kind);
+            Whole = null;
+            _board.Refresh();
+        }
+
+        private void Read()
+        {
+            foreach (var view in new[] { Board, Work, ForHire, Passengers, Finished, Salvage }) PassedOf(view);
+            KeepWhole();
+        }
+
+        private void KeepWhole()
+        {
+            // One that is asked for anew can be that of the port that the player has left.
+            if (Kind == null && Board is { Data: { } board, Old: false }) Whole = board;
+        }
+
+        /// <summary>What a person or a hull can do goes by the place, and no hint says it. None tells of the board either.</summary>
+        private void RoomChanged() => AskAgain(TacSimJobsSection.Board, TacSimJobsSection.Crew, TacSimJobsSection.Passengers, TacSimJobsSection.Salvage);
+
+        /// <summary>Asks the server again for what these sections show, as far as it is on the screen. Without one for all of it.</summary>
+        internal void AskAgain(params TacSimJobsSection[] of)
+        {
+            bool all = of.Length == 0;
+            foreach (var pane in Panes)
+                if (pane.IsShown && (all || Array.IndexOf(of, SectionOf(pane)) >= 0)) pane.Refresh();
+        }
+
+        private TacSimJobsSection? SectionOf(PortFeedPane pane) => pane == _board ? TacSimJobsSection.Board : pane == _work ? TacSimJobsSection.InHand : pane == _people ? TacSimJobsSection.Crew
+            : pane == _passengers || pane == _finished ? TacSimJobsSection.Passengers : pane == _salvage ? TacSimJobsSection.Salvage : (TacSimJobsSection?)null;
+
+        /// <summary>An act is done when the section that has its row was read again, and it is off while that one may be out of date. After it the board and these sections are asked for anew.</summary>
+        /// <param name="view">The answer that has the row of the act.</param>
+        internal TacSimAct Wire(TacSimAct act, Func<PortSectionView> view, params TacSimJobsSection[] changes)
+        {
+            var of = new List<TacSimJobsSection>(changes) { TacSimJobsSection.Board }.ToArray();
+            (act.Reads, act.After) = (view, () => AskAgain(of));
+            act.WaitForNews(view());
+            return act;
+        }
+
+        /// <summary>Another character plays, and finds nothing of the last one.</summary>
+        internal void Reset()
+        {
+            Ask(null, null);
+            (OnlyMine, ShowsFinished, Form, Whole, _port) = (false, false, TacSimJobsForm.None, null, null);
+        }
+    }
+}

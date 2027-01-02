@@ -1088,6 +1088,7 @@ namespace TacSim.Core
                 Hud?.Works?.Sent(line);
                 Hud?.Money?.Sent(line);
                 Hud?.Prices?.Sent(line);
+                Hud?.Jobs?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -2639,6 +2640,7 @@ namespace TacSim.Core
             Hud?.Works?.AskAgain();
             Hud?.Money?.AskAgain();
             Hud?.Prices?.AskAgain();
+            Hud?.Jobs?.AskAgain();
             Hud?.EconomyPanels?.RefreshJobs();
         }
 
@@ -3463,6 +3465,7 @@ namespace TacSim.Core
             Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
             Hud?.Money?.ApplyRoom(rv.Id);
             Hud?.Prices?.ApplyRoom(rv.Id);
+            Hud?.Jobs?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -4191,6 +4194,7 @@ namespace TacSim.Core
                 Hud.Works?.Hear(line);
                 Hud.Money?.Hear(line);
                 Hud.Prices?.Hear(line);
+                Hud.Jobs?.Hear(line);
             }
             if (!playerText && !unasked)
             {
