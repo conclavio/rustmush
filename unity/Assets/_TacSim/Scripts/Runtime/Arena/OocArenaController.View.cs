@@ -39,6 +39,7 @@ namespace TacSim.Arena
                     var ct = State.Contacts[i];
                     if (string.Equals(ct.Designator, key, StringComparison.OrdinalIgnoreCase))
                     {
+                        if (ct.CellX < 0 || ct.CellY < 0) return false;
                         worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(ct.CellX, ct.CellY, 2.6f);
                         return true;
                     }
@@ -1006,7 +1007,7 @@ namespace TacSim.Arena
                 for (int i = 0; i < State.Contacts.Count; i++)
                 {
                     var ct = State.Contacts[i];
-                    if (ct.IsWreck) continue;
+                    if (ct.IsWreck || ct.CellX < 0) continue;
                     Vector3 ctWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(ct.CellX, ct.CellY, 0f);
                     float cdx = ctWorld.x - holdCenterWorld.x;
                     float cdz = ctWorld.z - holdCenterWorld.z;

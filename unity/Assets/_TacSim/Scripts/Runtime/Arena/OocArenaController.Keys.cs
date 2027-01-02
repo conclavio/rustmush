@@ -28,20 +28,36 @@ namespace TacSim.Arena
             return false;
         }
 
-        /// <summary>The neutral lock that the pilot was asked about. The answer stands until that lock ends.</summary>
+        /// <summary>The neutral lock that the pilot was asked about, since when, and whether the answer was given. It stands until that lock ends.</summary>
         private string _neutralAsked = string.Empty;
+        private float _neutralSince;
+        private bool _neutralGiven;
 
-        /// <summary>The locked contact as "match:designator" while it reads neutral, else empty.</summary>
+        private void ForgetNeutral() => (_neutralAsked, _neutralSince, _neutralGiven) = (string.Empty, 0f, false);
+
+        /// <summary>What is left of the time in which a second press fires at a neutral, from 1 down to 0, or null while nothing is asked.</summary>
+        internal float? NeutralAskLeft
+        {
+            get
+            {
+                if (_neutralAsked.Length == 0 || _neutralGiven || NeutralLockKey() != _neutralAsked) return null;
+                float left = 1f - (Time.unscaledTime - _neutralSince) / TacSim.UI.TacSimSecondPress.WindowSeconds;
+                return left > 0f ? left : (float?)null;
+            }
+        }
+
+        /// <summary>The locked contact while it reads neutral, as its match and its id, which stays when `X3` becomes `BA`. Else empty.</summary>
         private string NeutralLockKey() =>
             TryGetLockedContact(out var ct) && !ct.IsWreck && !TacSimGroundCombatTactics.IsFriendlyContact(ct) &&
             TacSimGroundCombatTactics.IsNeutralContact(ct)
-                ? $"{State.MatchId}:{ct.Designator}"
+                ? $"{State.MatchId}:{(State.LockId.Length > 0 ? State.LockId : ct.Designator)}"
                 : string.Empty;
 
         /// <summary>
         /// Whether a fire control may send its order now (B-115, Q-53-14), asked once for each press. The first
-        /// press on a neutral answers with one line that names the relation, and the next one fires. A friendly or
-        /// a wreck is refused with the reason. The web's `CockpitStore.fireHeldBack` holds the same rule.
+        /// press on a neutral answers with one line that names the relation, and the next one within 8 s fires. After
+        /// that this lock is not asked about again. A friendly or a wreck is refused with the reason. The web's
+        /// `CockpitStore.fireHeldBack` holds the same rule, without the end of the question.
         /// </summary>
         public bool MayFireAtLock()
         {
@@ -49,17 +65,24 @@ namespace TacSim.Arena
             string neutral = NeutralLockKey();
             string line;
             if (ct.IsWreck)
-                line = $"{ct.Designator} is a wreck. Nothing was fired.";
+                line = TacSimFightWords.IsWreck(ct.Designator);
             else if (TacSimGroundCombatTactics.IsFriendlyContact(ct))
-                line = $"{ct.Designator} is friendly. Nothing was fired.";
-            else if (neutral != _neutralAsked)
+                line = TacSimFightWords.IsFriend(ct.Designator);
+            else if (neutral.Length == 0)
             {
-                _neutralAsked = neutral;
-                if (neutral.Length == 0) return true;
-                line = $"{ct.Designator} is neutral. Nothing was fired: press again to fire on them.";
+                ForgetNeutral();
+                return true;
+            }
+            else if (neutral == _neutralAsked && (_neutralGiven || NeutralAskLeft != null))
+            {
+                _neutralGiven = true;
+                return true;
             }
             else
-                return true;
+            {
+                (_neutralAsked, _neutralSince, _neutralGiven) = (neutral, Time.unscaledTime, false);
+                line = TacSimFightWords.IsNeutral(ct.Designator);
+            }
             OnFireHeldBack?.Invoke(line);
             return false;
         }
@@ -785,6 +808,7 @@ namespace TacSim.Arena
         private void StepLiveClientInterpolationAndHelm(float dt)
         {
             long nowMs = CurrentHelmClockMs();
+            AskForGround();
             int turnDir = 0;
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;

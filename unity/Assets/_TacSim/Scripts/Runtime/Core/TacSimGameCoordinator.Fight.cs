@@ -115,10 +115,14 @@ namespace TacSim.Core
                     Hud?.Overlays?.ShowArenaLobbyModal(false);
                     _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                     BindCameraToArenaRig();
-                    string arenaTitle = (_isAboardShip || ArenaStage.IsShipSimBay)
+                    string arenaTitle = IsInOpenField
+                        ? $"OPEN FIELD {ArenaStage.OpenField} — {ArenaStage.OpenFieldSite.ToUpperInvariant()} — {ArenaStage.State.Callsign}"
+                        : (_isAboardShip || ArenaStage.IsShipSimBay)
                         ? $"ONBOARD SIMULATOR — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]"
                         : $"OOC SIMULATOR ARENA — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]";
-                    string arenaSub = (_isAboardShip || ArenaStage.IsShipSimBay)
+                    string arenaSub = IsInOpenField
+                        ? "WASD: Drive | LMB: Lock | SPACE: Fire"
+                        : (_isAboardShip || ArenaStage.IsShipSimBay)
                         ? $"ENGINEERING SIM BAY · WASD: Drive | LMB: Lock | SPACE: Fire | EXIT: Step Out"
                         : $"LIVE MATCH #{ArenaStage.State.MatchId} | WASD: Drive | LMB: Lock | SPACE: Fire";
                     Hud.UpdateTopBar(arenaTitle, arenaSub);
@@ -302,11 +306,18 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>What the room says of the place of the machine, once it has come.</summary>
+        private TacSimFightRoom FightRoom => _lastRoomView == null ? TacSimFightRoom.Unknown
+            : _lastRoomView.TacSim != null && (_lastRoomView.TacSim.SimInPod || _lastRoomView.TacSim.HasShipSim || _lastRoomView.TacSim.Mode == "simulator") ? TacSimFightRoom.Simulator : TacSimFightRoom.Elsewhere;
+
+        /// <summary>The machine stands on a site of the world. There is no pod to step out of, and the server says so.</summary>
+        private bool IsInOpenField => ArenaStage != null && ArenaStage.OpenField != null;
+
         private void HandleArenaCockpitVerb(string verb)
         {
             if (ArenaStage == null) return;
             ArenaStage.ExecuteCockpitAction(verb);
-            if (string.Equals(verb?.Trim(), "exit", StringComparison.OrdinalIgnoreCase) && ArenaStage.IsArenaActive)
+            if (!IsInOpenField && string.Equals(verb?.Trim(), "exit", StringComparison.OrdinalIgnoreCase) && ArenaStage.IsArenaActive)
                 ArenaStage.ExitArena();
 
             if (!ArenaStage.IsArenaActive)

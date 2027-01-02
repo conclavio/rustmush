@@ -33,6 +33,26 @@ namespace TacSim.Arena
         private float _lateLeadM;
         private long? _toldSecondsLeft;
 
+        /// <summary>The ground as the server told it, or null. What the view draws until then is not in it.</summary>
+        internal TacSimFightMapData GroundTold { get; private set; }
+        private readonly TacSimFightMapAsks _mapAsks = new TacSimFightMapAsks();
+        /// <summary>The number of the open field where the machine stands, out in the world, or null in a simulator. And the name of its site.</summary>
+        internal int? OpenField { get; private set; }
+        internal string OpenFieldSite { get; private set; } = string.Empty;
+        /// <summary>The whole frame of the cockpit, for the screen of a fight.</summary>
+        internal event Action<JsonNode> OnFightFrame;
+        internal event Action OnGroundTold;
+
+        /// <summary>With each frame and in each picture: the ground is asked for until it is there, and again when the machine nears the edge of a window.</summary>
+        private void AskForGround()
+        {
+            if (!IsArenaActive || State.MatchId == 0) return;
+            var cell = TerrainGrid == null ? ((int, int)?)null : (Mathf.FloorToInt(State.Xm / TacSimFightMapData.MetersOfCell), Mathf.FloorToInt(State.Zm / TacSimFightMapData.MetersOfCell));
+            if (!_mapAsks.IsDue((long)State.MatchId, cell, GroundTold, Time.unscaledTime)) return;
+            CachedMapMatchId = State.MatchId;
+            OnRequestArenaMapSubscribe?.Invoke();
+        }
+
         public void ApplyLiveArenaMap(JsonNode mapData)
         {
             if (mapData == null || !mapData.IsObject) return;
@@ -40,7 +60,9 @@ namespace TacSim.Arena
             if (!mapData.Bool("seated", true) && !allowSpectatorMap) return;
             var decoded = TacSimTerrainDecoder.DecodeArenaMapFrame(mapData);
             if (decoded == null) return;
+            bool isNews = GroundTold?.Match != mapData.Long("match");
             CachedMapMatchId = (ulong)Math.Max(0L, mapData.Long("match", 0));
+            GroundTold = TacSimFightMapData.Read(mapData);
             BuildArenaTerrain(Catalog, decoded);
             if (IsArenaActive)
             {
@@ -50,6 +72,9 @@ namespace TacSim.Arena
             {
                 SyncReplay3DRigs(immediate: true);
             }
+            OnGroundTold?.Invoke();
+            // Each window of a large ground is another answer. The player is told of the first one.
+            if (!isNews) return;
             string safeDisplay = MushProtocol.EscapeUnityRichText(decoded.DisplayName);
             OnArenaCombatLog?.Invoke($"The ground of <b>{safeDisplay}</b> is loaded: {decoded.Width} by {decoded.Height}, {decoded.KeySpots.Count} key spots.");
         }
@@ -92,11 +117,9 @@ namespace TacSim.Arena
             {
                 BuildArenaTerrain(Catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
             }
-            if (matchId != 0 && matchId != CachedMapMatchId)
-            {
-                CachedMapMatchId = matchId;
-                OnRequestArenaMapSubscribe?.Invoke();
-            }
+            AskForGround();
+            OpenField = d["campaign"].IsObject ? Math.Max(0, d["campaign"].Int("field", 0)) : (int?)null;
+            OpenFieldSite = OpenField == null ? string.Empty : MushProtocol.EscapeUnityRichText(d["campaign"].Str("site", string.Empty));
 
             string prevUnitType = State.UnitType;
             string prevParty = State.Party;
@@ -381,10 +404,16 @@ namespace TacSim.Arena
                 State.HeatMax = Mathf.Max(1, heatObj.Int("max", 1000));
                 State.Overheated = heatObj.Bool("overheated", false);
             }
+            else if (d.ContainsKey("heat"))
+            {
+                // This machine has no heat. An older figure is not of it.
+                (State.Heat, State.HeatMax, State.Overheated) = (0, 1000, false);
+            }
 
             ParseSectionsIntoState(d["sections"].AsArray());
 
             State.LockedDesignator = d.Str("lock_designator", string.Empty);
+            State.LockId = d.Str("lock", string.Empty);
             State.LockRangeM = d.Float("lock_range_m", 0f);
             State.LockHitPercent = d.Int("lock_percent", 0);
             State.WeaponsFree = d.Bool("weapons_free", true);
@@ -553,12 +582,13 @@ namespace TacSim.Arena
                 for (int i = 0; i < cCap; i++)
                 {
                     var c = cArr[i];
+                    // Nobody can place it: it is on the list, and on no map and not in the view.
                     var cellArr = c["cell"].AsArray();
-                    if (cellArr == null || cellArr.Count < 2) continue;
+                    bool isPlaced = cellArr != null && cellArr.Count >= 2;
 
                     string rawDesig = c.Str("designator", $"C{i + 1}");
                     string desig = MushProtocol.TryValidateSafeCommandToken(rawDesig, out string safeDesig) ? safeDesig : $"C{i + 1}";
-                    activeDesignators.Add(desig);
+                    if (isPlaced) activeDesignators.Add(desig);
                     float bearingDeg = c.Float("bearing_deg", 0f);
                     var cs = new ArenaContactState
                     {
@@ -569,8 +599,8 @@ namespace TacSim.Arena
                         Party = c.Str("party", c.Bool("friendly", false) ? State.Party : "?"),
                         Relation = c.Str("relation", c.Bool("friendly", false) ? "friendly" : "hostile"),
                         Friendly = c.Bool("friendly", false),
-                        CellX = cellArr[0].AsInt(128),
-                        CellY = cellArr[1].AsInt(128),
+                        CellX = isPlaced ? cellArr[0].AsInt(128) : -1,
+                        CellY = isPlaced ? cellArr[1].AsInt(128) : -1,
                         RangeM = c.Float("range_m", 0f),
                         BearingDeg = bearingDeg,
                         FacingDeg = ParseFacingWordOrDeg(c["facing"], bearingDeg),
@@ -606,7 +636,7 @@ namespace TacSim.Arena
                         else if (cs.Party == "B") blueVisibleAlive++;
                     }
                     State.Contacts.Add(cs);
-                    SyncLiveContact3DRig(cs);
+                    if (isPlaced) SyncLiveContact3DRig(cs);
                 }
             }
             State.RedAliveCount = redVisibleAlive;
@@ -863,13 +893,10 @@ namespace TacSim.Arena
                 if (fresh.Count > 0) OnNoticesRead?.Invoke(fresh);
             }
 
-            if (NeutralLockKey() != _neutralAsked) _neutralAsked = string.Empty;
+            // Another lock, or a neutral one that has turned hostile: the question is about this one alone.
+            if (NeutralLockKey() != _neutralAsked) ForgetNeutral();
 
-            if (State.Power == "offline")
-            {
-                OnLiveCockpitVerbRequested?.Invoke("startup");
-            }
-
+            OnFightFrame?.Invoke(d);
             OnArenaStateUpdated?.Invoke();
         }
 

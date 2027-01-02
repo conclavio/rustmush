@@ -371,6 +371,8 @@ namespace TacSim.Arena
         public int InternalsPct = 100;
 
         public string LockedDesignator = string.Empty;
+        /// <summary>The id of the locked contact. It stays when the contact gets another name.</summary>
+        public string LockId = string.Empty;
         public float LockRangeM;
         public int LockHitPercent;
 
@@ -594,7 +596,9 @@ namespace TacSim.Arena
             LiveLobbyMatchState = "idle";
             LiveLobbySlotSummary = string.Empty;
             State = new ArenaCockpitState();
-            _neutralAsked = string.Empty;
+            ForgetNeutral();
+            _mapAsks.Forget();
+            GroundTold = null;
 
             ClearContactRigs();
             ClearReplayRigs();

@@ -1159,6 +1159,7 @@ namespace TacSim.UI
                 for (int i = 0; i < st.Contacts.Count; i++)
                 {
                     var ct = st.Contacts[i];
+                    if (ct.CellX < 0) continue;
                     Vector2 uv = CellToUv(ct.CellX + 0.5f, ct.CellY + 0.5f);
                     if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
                     string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
