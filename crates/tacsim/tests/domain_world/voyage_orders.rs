@@ -116,7 +116,7 @@ fn hold_all(rig: &mut Rig, who: ObjId, apart: &[&str]) -> Vec<String> {
 }
 
 /// The person `name`, put in the airlock of `hull`.
-fn aboard(rig: &mut Rig, hull: ObjId, name: &str) -> ObjId {
+pub(super) fn aboard(rig: &mut Rig, hull: ObjId, name: &str) -> ObjId {
     let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
         .and_then(|view| view.airlock())
         .expect("her airlock");

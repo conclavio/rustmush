@@ -15,7 +15,7 @@ namespace TacSim.Tests
         private static readonly string[] Orders =
         {
             "+helm/station", "+helm/emcon", "+helm/decouple", "+helm/dock", "+helm/heading", "+helm/roll", "+helm/guidance",
-            "+helm/thrust", "+helm/thrust 0", "+helm/burn", "+helm/autopilot", "+helm/approach", "+helm/match", "+helm/repair",
+            "+helm/thrust", "+helm/thrust 0", "+helm/burn", "+helm/autopilot", "+helm/approach", "+helm/resume", "+helm/match", "+helm/repair",
             "+helm/coolant", "+helm/submit", "+helm/run", "+helm/tow", "+helm/tow release", "+helm/dock abort", "+mine/ping",
             "+mine/stake", "+mine/contest", "+mine/laser", "+mine/drones", "+tac/scan", "+tac/lock", "+tac/lock off",
             "+tac/hail", "+tac/beam", "+tac/torp", "+tac/railgun", "+tac/pdc", "+tac/decoy"

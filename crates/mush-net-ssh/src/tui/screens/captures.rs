@@ -193,6 +193,24 @@ fn replay(it: &mut Stage) {
     it.push("arena.map", fixture("cockpit/arena_map.json"));
 }
 
+/// The helm beside a ship that is out of the fight, while the voyage waits.
+fn helm_waits(it: &mut Stage) {
+    let mut holotank = fixture("space/space_holotank.json");
+    holotank["torpedoes"] = json!([]);
+    for contact in holotank["contacts"].as_array_mut().expect("contacts") {
+        if contact["you"] != true {
+            contact["id"] = json!("raider.14.1");
+            contact["kind"] = json!("derelict");
+            contact["label"] = json!("Belt Raider");
+            contact["locked"] = json!(false);
+        }
+    }
+    let frames = &mut it.server.frames;
+    frames.insert("space.holotank".into(), holotank);
+    let cockpit = fixture("space/space_cockpit_waiting.json");
+    frames.insert("space.cockpit".into(), cockpit);
+}
+
 fn helm(it: &mut Stage, names: &[&str]) {
     for name in names {
         let frame = fixture(&format!("space/space_{name}.json"));
@@ -380,6 +398,13 @@ fn screens() -> Vec<Capture> {
         })
         .room("underWay")
         .before(|it| helm(it, &["cockpit", "holotank"])),
+        shot("space-waiting", "The voyage goes on in", |it| {
+            it.can_draw_pictures();
+            it.press(b"\x1bc");
+            it.press(b"v");
+        })
+        .room("underWay")
+        .before(helm_waits),
         shot("space-docking", "Docking", |it| {
             it.can_draw_pictures();
             it.press(b"\x1bc");

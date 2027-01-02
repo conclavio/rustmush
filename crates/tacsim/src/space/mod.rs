@@ -32,6 +32,7 @@ pub(crate) mod throttle;
 pub mod tick;
 pub mod view;
 pub mod weapons;
+pub mod wreck_wait;
 
 pub use backup::{
     BACKUP_RETURN_RETRY_WALL_S, BACKUP_TAKES_HELM, BackupAct, house_doctrine_documents,
@@ -868,6 +869,7 @@ mod tests {
                 apart_since_wall_s: None,
                 broken_off: false,
                 guidance: FreeFlightGuidanceMode::Manual,
+                wreck: crate::space::wreck_wait::WreckStay::default(),
                 last_synced_propellant_kg: 12_000,
             },
         );

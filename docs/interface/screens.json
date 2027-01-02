@@ -487,6 +487,7 @@
   { "id": "replay-match", "title": "The replay of a match", "group": "Simulator", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "replay-picture", "title": "The replay of a match, as a picture", "group": "Simulator", "clients": { "web": "part of replay-match here", "terminal": true, "unity": "part of replay-match here" } },
   { "id": "space-bridge", "title": "The helm of a ship in a fight", "group": "Space", "clients": { "web": true, "terminal": true, "unity": true } },
+  { "id": "space-waiting", "title": "The helm of a ship whose voyage waits beside a disabled one", "group": "Space", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "space-tactical", "title": "The tactical view of a fight in space, as a picture", "group": "Space", "clients": { "web": "part of space-bridge here", "terminal": true, "unity": "part of space-bridge here" } },
   { "id": "space-approach-site", "title": "The last part of a passage to a mining site", "group": "Space", "clients": { "web": "the web shows this in the orbital cruise view, and no picture of it is taken", "terminal": "the terminal shows no approach from outside the ship", "unity": true } },
   { "id": "space-approach-port", "title": "The last part of a passage to a port", "group": "Space", "clients": { "web": "the web shows this in the orbital cruise view, and no picture of it is taken", "terminal": "the terminal shows no approach from outside the ship", "unity": true } },

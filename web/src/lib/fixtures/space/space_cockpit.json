@@ -193,9 +193,16 @@
       }
     ]
   },
+  "goes_on_in_s": null,
   "heat_permille": 0,
+  "hold": null,
   "hull_pct": 91,
   "hull_status": "operational",
+  "interdictor": {
+    "id": "picket.14.1",
+    "state": "hails",
+    "under_mps": 10
+  },
   "mode": "bubble",
   "order_refusals": [
     "Only the ship's captain or command station may assign bridge stations.",
@@ -287,8 +294,11 @@
   "patches": [],
   "pdc_mode": "MAN",
   "picket": {
+    "by": null,
     "hailed": false,
-    "pending": null
+    "pending": null,
+    "run_past_m": 35000,
+    "under_mps": 10
   },
   "pitch_deg": 0,
   "prograde_bearing_deg": 0.0,
