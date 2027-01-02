@@ -490,6 +490,41 @@ fn a_locker_row_says_what_is_sold_and_still_lies_there() {
     assert_eq!(row_in(&mut rig, false), None, "and then they are gone");
 }
 
+/// **`accepts` of the hold says which goods have a place aboard at all.** The hold of a Dray takes no ore: the
+/// server moves none out of the locker into it, and takes the metals beside it. A Dray-P takes both.
+#[test]
+fn the_hold_says_which_goods_have_a_place_aboard() {
+    let mut rig = stocked();
+    let (owner, row, locker) = owner_with_a_locker(&mut rig, "Stower", 133, "Dry Gull");
+    let hold = hold_vault_of(&rig.tw, &row);
+    seed_pool(&mut rig, locker, "metal_ore", 4, LotId(0xc331));
+    seed_pool(&mut rig, locker, METALS, 3, LotId(0xc332));
+    let frame = trade(&mut rig, owner);
+    assert_eq!(
+        frame["ship"]["stowage"]["accepts"],
+        json!(["stow.bulk", "stow.propellant", "stow.provisions"])
+    );
+    let ore = row_of(&frame["locker"]["items"], "metal_ore").expect("the ore");
+    assert_eq!(ore["stowage"], "stow.ore");
+    for (good, arrives) in [("metal_ore", 0), (METALS, 3)] {
+        let line = format!("@inv/move {}/{good}:3={}", locker.0, hold.0);
+        let out = run(&mut rig.tw, owner, &line);
+        let queued = drain(&mut rig.tw);
+        land_quietly(&mut rig, &queued);
+        assert_eq!(hold_pool(&mut rig.tw, hold, good), arrives, "{good}: {out}");
+    }
+    let (miner, _) = crate::driving_rig::prospector(&mut rig, "Miner", 134, "Ore Gull");
+    assert_eq!(
+        trade(&mut rig, miner)["ship"]["stowage"]["accepts"],
+        json!([
+            "stow.bulk",
+            "stow.ore",
+            "stow.propellant",
+            "stow.provisions"
+        ])
+    );
+}
+
 /// **A part in the hold has only a bid that takes it.** A port's house takes no worn part, a person's bid
 /// takes every one. Of two sound ones a sale takes one, and `=all` sells that one.
 #[test]

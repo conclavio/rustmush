@@ -14,14 +14,14 @@ namespace TacSim.Tests
         private static JsonNode Lot(string good, int qty, int? movable = null, int going = 0, long? cost = 20_000, string source = null) => FullHoldFeed.Held(good, qty, cost, loose: movable, goingOut: going, source: source);
 
         /// <summary>At Ceres with the ship there: a hold of 100 t and 120 m³, a tank of 80 t and stores for 120 days, and a locker of 20 t and 40 m³.</summary>
-        private static TacSimTradeAndShipState Port(JsonNode[] hold = null, JsonNode[] locker = null, int tank = 50, int stores = 90, bool charter = false, string ship = "", string more = "", long? liters = null)
+        private static TacSimTradeAndShipState Port(JsonNode[] hold = null, JsonNode[] locker = null, int tank = 50, int stores = 90, bool charter = false, string ship = "", string more = "", long? liters = null, string accepts = "null")
         {
             hold ??= new JsonNode[0];
             locker ??= new JsonNode[0];
             string List(IEnumerable<JsonNode> lots) => string.Join(",", lots.Select(lot => lot.ToJson()));
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{""enabled"":true,""venue"":""ceres"",""port_name"":""Ceres Freeport"",""listings"":[],
-                ""ship"":{{""hull_id"":""#412"",""hull_name"":""Salt Moth"",""docked"":true,""berth_state"":""docked"",""port"":""ceres_port"",""port_name"":""Ceres Freeport"",""voyage"":null{ship},""stowage"":{{""vault_id"":41,""charter_locked"":{(charter ? "true" : "false")},
+                ""ship"":{{""hull_id"":""#412"",""hull_name"":""Salt Moth"",""docked"":true,""berth_state"":""docked"",""port"":""ceres_port"",""port_name"":""Ceres Freeport"",""voyage"":null{ship},""stowage"":{{""vault_id"":41,""accepts"":{accepts},""charter_locked"":{(charter ? "true" : "false")},
                 ""stays_aboard"":{(charter ? "\"It stays.\"" : "null")},""cargo_kg"":{hold.Sum(lot => lot.Long("total_mass_kg"))},""cargo_limit_kg"":100000,""cargo_l"":{liters ?? hold.Sum(lot => lot.Long("total_volume_l"))},""cargo_limit_l"":120000,
                 ""tank_kg"":{tank * 1000},""tank_limit_kg"":80000,""stores_days"":{stores},""stores_limit_days"":120,""items"":[{List(hold)}],""supplies"":[]}}}},
                 ""locker"":{{""open"":true,""venue"":""ceres"",""vault_id"":77,""mass_kg"":{locker.Sum(lot => lot.Long("total_mass_kg"))},""mass_limit_kg"":20000,""volume_l"":{locker.Sum(lot => lot.Long("total_volume_l"))},""volume_limit_l"":40000,""items"":[{List(locker)}]}}{more}}}"));
@@ -96,6 +96,22 @@ namespace TacSim.Tests
         {
             var trade = Port(null, new[] { Lot("volatiles", 10), Lot("metals", 5) }, liters: 111_600);
             Assert.AreEqual(("@inv/move 77/metals:5=41\n@inv/move 77/volatiles:4=41", 9L, true), Run(trade, false));
+        }
+
+        /// <summary>It has no place aboard, however much room there is, and what stands behind it in the list goes all the same.</summary>
+        [Test]
+        public void WhatTheShipHasNoPlaceForIsLeftOut_AndALockerTakesIt()
+        {
+            var feed = JsonNode.Parse(@"{""ship"":{""stowage"":{}}}");
+            FullHoldFeed.Accepts(feed, "stow.bulk", "stow.propellant");
+            var trade = Port(new[] { Lot("metal_ore", 2) }, new[] { Lot("carbon_ore", 4), Lot("metals", 5), Lot("propellant", 3) });
+            Assert.IsFalse(TacSimCargoMoves.HasNoPlace(trade, trade.PortLockerItems[0], intoLocker: false), "nobody said");
+            trade = Port(new[] { Lot("metal_ore", 2) }, new[] { Lot("carbon_ore", 4), Lot("metals", 5), Lot("propellant", 3) }, accepts: feed["ship"]["stowage"]["accepts"].ToJson());
+            Assert.AreEqual((0, "This ship has no place for it"), (TacSimCargoMoves.Fits(trade, trade.PortLockerItems[0], false), TacSimCargoMoves.WhyNot(trade, trade.PortLockerItems[0], 1, false)));
+            Assert.AreEqual(("@inv/move 77/metals:5=41\n@inv/move 77/propellant:3=41", 8L, false), Run(trade, false));
+            Assert.AreEqual(("@inv/move 41/metal_ore:2=77", 2L, false), Run(trade, true));
+            var run = TacSimCargoMoves.RunOf(trade, trade.PortLockerItems, intoLocker: false);
+            Assert.AreEqual((5_000L, 1, 3), (run.GoodsKg, run.Supplies.Count, run.Supplies[0].Amount));
         }
 
         [Test]

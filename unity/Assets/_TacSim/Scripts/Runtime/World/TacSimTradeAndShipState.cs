@@ -314,6 +314,8 @@ namespace TacSim.World
         public bool ShipHoldCharterLocked { get; private set; }
         /// <summary>Why the cargo of this hold cannot go into a locker, in the server's words (`stays_aboard`). Empty when it can, or when the server does not say.</summary>
         public string StaysAboardText { get; private set; } = string.Empty;
+        /// <summary>The kinds of stowage that the ship takes (`accepts`), or null when the server does not say. A good of another kind has no place aboard.</summary>
+        internal IReadOnlyCollection<string> ShipAccepts { get; private set; }
         public bool HasPortLocker { get; private set; }
         /// <summary>
         /// At a port the server sends a locker, open or not. It sends null there only when the goods in
@@ -4478,6 +4480,7 @@ namespace TacSim.World
             ShipHoldVaultId = 0;
             ShipHoldCharterLocked = false;
             StaysAboardText = string.Empty;
+            ShipAccepts = null;
             HasPortLocker = false;
             _lockerSentAsNull = false;
             PortLockerOpen = false;
@@ -5328,6 +5331,7 @@ namespace TacSim.World
                 ShipHoldVaultId = rawHoldVault > 0 ? (ulong)rawHoldVault : 0UL;
                 ShipHoldCharterLocked = st.Bool("charter_locked", false);
                 StaysAboardText = st.Str("stays_aboard", null) ?? string.Empty;
+                ShipAccepts = st["accepts"].AsArray()?.Select(kind => kind.AsString()).ToList();
                 bool Told(string used, string limit) => st[used].IsNumber && st[limit].IsNumber;
                 _knowsHoldMass = Told("cargo_kg", "cargo_limit_kg");
                 _knowsHoldVolume = Told("cargo_l", "cargo_limit_l");
@@ -5372,6 +5376,7 @@ namespace TacSim.World
                 ShipHoldVaultId = 0;
                 ShipHoldCharterLocked = false;
                 StaysAboardText = string.Empty;
+                ShipAccepts = null;
                 HasAuthoritativeStowage = false;
                 _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
                 HoldMassKg = 0L;

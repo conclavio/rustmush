@@ -733,10 +733,10 @@ What it does is in [07](07-unity-client.md#the-cargo-window). The pictures to pu
 
 | Board | Pictures |
 |---|---|
-| 13-1 | `cargo-charter`, `cargo-hold`, `cargo-hold-full`, `cargo-locker`, `cargo-charter-locker` |
+| 13-1 | `cargo-charter`, `cargo-hold`, `cargo-hold-full`, `cargo-locker`, `cargo-charter-locker`, `cargo-charter-all` |
 | 13-2 | `cargo-own`, `cargo-many` |
 | 13-3 | `cargo-under-way`, `cargo-aboard`, `cargo-empty`, `cargo-no-ship`, `cargo-rent` |
-| Without a board | `trade-wanted-locker`, `cargo-cleared`, `cargo-pilot` |
+| Without a board | `trade-wanted-locker`, `cargo-cleared`, `cargo-pilot`, `cargo-no-place`, `cargo-stopped`, `cargo-lost-connection` |
 
 No locker with goods in it was ever recorded, so the frames of all lockers are made.
 
@@ -771,6 +771,7 @@ The owner can overrule each.
 
 - **Not from the server:** why a part of a good is held, and out of which store a listing sells. A sale out of the locker sends no hint for `port.trade/locker` before the goods leave, so the client asks by itself after its
   own sales, and one that was typed in another client shows only then.
+- **What a ship takes at all** (`accepts`) counts in the cargo window alone. The Exchange still offers ore to a ship that has no place for it, and the server refuses the sale.
 - **`Pay the rent` and the money** open the older tab with the debts, and the two links to the jobs the older tab `Jobs & crew`: `OpenRent` and `OpenJobsFromCargo` change that in one place each.
 - **With rent that is owed** and three goods in the locker the card scrolls by half a row at 1600 by 900.
 - **Not run against a real server:** a sale out of the locker beside a docked hold, a pilot of an organization, a ship for sale. Nobody pressed it by hand.

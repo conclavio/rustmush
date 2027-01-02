@@ -2314,6 +2314,11 @@ pub(crate) fn hull_stowage_json(
     let mut stores_limit_days: u64 = 0;
     let mut items = Vec::new();
     let mut supplies = Vec::new();
+    // A good whose stowage is in none of these has no place aboard (`market::plan_check`).
+    let accepts: std::collections::BTreeSet<&str> = readings
+        .iter()
+        .flat_map(|(_, comp, _)| comp.accepts.iter().map(CanonicalId::as_str))
+        .collect();
     for (comp_id, comp, contents) in &readings {
         let comp_load = crate::port::capacity::load(goods, comp, contents).ok()?;
         match comp_id.as_str() {
@@ -2366,6 +2371,7 @@ pub(crate) fn hull_stowage_json(
         .collect();
     Some(serde_json::json!({
         "vault_id": vault_id,
+        "accepts": accepts,
         "sales": sales,
         "charter_locked": charter_locked,
         "stays_aboard": charter_locked.then_some(crate::port::market::MOVE_CHARTER_CARGO),

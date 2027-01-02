@@ -439,12 +439,15 @@ other windows can take (`TacSimWindowFrame`), and a run of sales on the Exchange
   and what was paid in all. One search goes through both lists.
 - **A move** (`TacSimCargoMoves`) is `@inv/move`. The amount begins with what fits: the smallest of what can move, of the tonnes and of the cubic meters. Fuel goes by the tank
   and provisions by the stores. More than that is off with `Room for 4 t`. The second button has all that fits, whatever amount stands there. `All that fits, 14 t` over a list
-  sends one good after another in the order of the list, and says so when that decides what stays behind. The moves go out one at a time and stop when the window closes or the server refuses one.
+  sends one good after another in the order of the list, and says so when that decides what stays behind. The moves go out one at a time and stop when the window closes or the server refuses one:
+  its words stand under the row, also when the hold was read again before they came. A good that the ship has no place for at all (`accepts`, as ore in a Dray) is off with that reason and is left out of `All that fits`.
+  A typed amount goes with the window, and with the hold or the locker that it was for.
 - **What cannot move** has its reason in the row: `5 t going out` is sold and not handed over. The server does not say why a part is held, so the row says `held for the
   job` only when a haul that the player carries holds just as much, and `held by a listing` only when the player's own asks at this port add up to just that and the hold holds none of the same good.
   Else it reads `held and cannot be moved`.
 - **On a charter** nothing goes into the locker: the sentence of the server stands once over the list. The way into the hold takes two presses, because nothing of it comes out again.
-- **Nothing moves** aboard, on a pad, under way, while the ship is at another port, cleared to sail or for sale, and for a pilot who may fly the ship and not trade from its hold
+  With fuel or provisions in the locker the second press of `All that fits` says of them that they stay aboard, and only of the goods that they can be sold.
+- **Nothing moves** aboard, on a pad, under way, stopped at no port, in free flight, while the ship is at another port, cleared to sail or for sale, and for a pilot who may fly the ship and not trade from its hold
   (`may_trade_hold`). One line says which it is. Aboard at a berth `Step ashore` stands in the foot.
 - **The locker** (`TacSimLockerCard`) has its two bars, its rent by the hour and its goods. Rent that is owed leads to the debts, and nothing is paid here. Without a locker the card says
   what one is for and opens it on one press, on a charter too.

@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 
 namespace TacSim.Tests
@@ -42,12 +43,26 @@ namespace TacSim.Tests
                 Supplies(stage, 62, 80);
                 LockerHas(stage);
             }),
-            CargoWindow("cargo-charter-locker", "On a charter they stay there until they are sold", stage =>
+            CargoWindow("cargo-charter-locker", "On a charter they stay there until they are sold", CharterBesideLocker, PressesCargo("cargo:out:metals")),
+            CargoWindow("cargo-charter-all", "of reaction mass and 10 crew-days of provisions go into the Salt Moth.", stage =>
             {
-                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 86, FullHoldFeed.Held("metal_ore", 51, 0, source: "mined"));
-                Supplies(stage, 60, 90);
-                LockerHas(stage, FullHoldFeed.Held("metals", 5, 20_000), FullHoldFeed.Held("propellant", 8, 4_000));
-            }, PressesCargo("cargo:out:metals")),
+                CharterBesideLocker(stage);
+                LockerHas(stage, FullHoldFeed.Held("metals", 5, 20_000), FullHoldFeed.Held("propellant", 8, 4_000), FullHoldFeed.Held("provisions", 10, 1_000));
+            }, PressesCargo(TacSimCargoRows.AllOut)),
+            CargoWindow("cargo-no-place", "This ship has no place for it", stage =>
+            {
+                IsOwn(stage);
+                FullHoldFeed.Load(stage.Server.Frames["port.trade"], 100, FullHoldFeed.Held("metals", 3, 20_000));
+                Supplies(stage, 20, 40);
+                LockerHas(stage, FullHoldFeed.Held("carbon_ore", 10, null, source: "mined"), FullHoldFeed.Held("metals", 5, 20_000));
+            }),
+            CargoWindow("cargo-stopped", "The ship is at no port", stage =>
+            {
+                AtSeaWithCargo(stage);
+                var ship = stage.Server.Frames["port.trade"]["ship"];
+                (ship["berth_state"], ship["voyage"]) = (JsonNode.FromString("elsewhere"), JsonNode.Null);
+            }, room: "underWay"),
+            CargoWindow("cargo-lost-connection", "Nothing can be sent now.", NoShipButALocker, stage => stage.SetConnection(MushWsConnectionState.Reconnecting, 7.0)),
             CargoWindow("cargo-aboard", "You are aboard: goods are moved and sold from the port.", stage =>
             {
                 OwnShip(stage);
@@ -59,11 +74,7 @@ namespace TacSim.Tests
                 OwnShip(stage);
                 stage.Server.Frames["port.trade"]["ship"]["voyage"] = JsonNode.Parse(@"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}");
             }),
-            CargoWindow("cargo-no-ship", "You have no ship here.", stage =>
-            {
-                stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
-                LockerHas(stage, FullHoldFeed.Held("metals", 10, 20_000), FullHoldFeed.Held("provisions", 120, 1_000));
-            }),
+            CargoWindow("cargo-no-ship", "You have no ship here.", NoShipButALocker),
             CargoWindow("cargo-rent", "You owe 32 cr of rent for this locker.", stage =>
             {
                 OwnShip(stage);
@@ -120,6 +131,19 @@ namespace TacSim.Tests
             LockerHas(stage, FullHoldFeed.Held("carbon_ore", 10, null, source: "mined"), FullHoldFeed.Held("structural_alloys", 6, 45_000, loose: 0), FullHoldFeed.Held("provisions", 120, 1_000));
             stage.Server.Frames["port.finance"]["my_listings"]["rows"].Add(JsonNode.Parse(@"{""id"":90,""side"":""ask"",""good"":""structural_alloys"",""good_label"":""structural alloy stock"",""is_open"":true,""is_personal"":true,""venue"":""ceres"",""port"":""ceres_port"",
                 ""port_name"":""Ceres Freeport"",""quantity"":6,""unit_price_minor"":50000,""price_text"":""500.00cr"",""can_withdraw"":true}"));
+        }
+
+        private static void CharterBesideLocker(ScreenStage stage)
+        {
+            FullHoldFeed.Load(stage.Server.Frames["port.trade"], 86, FullHoldFeed.Held("metal_ore", 51, 0, source: "mined"));
+            Supplies(stage, 60, 90);
+            LockerHas(stage, FullHoldFeed.Held("metals", 5, 20_000), FullHoldFeed.Held("propellant", 8, 4_000));
+        }
+
+        private static void NoShipButALocker(ScreenStage stage)
+        {
+            stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
+            LockerHas(stage, FullHoldFeed.Held("metals", 10, 20_000), FullHoldFeed.Held("provisions", 120, 1_000));
         }
 
         private static void AtSeaWithCargo(ScreenStage stage)

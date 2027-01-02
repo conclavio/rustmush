@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TacSim.UI;
 
 namespace TacSim.World
@@ -13,6 +14,8 @@ namespace TacSim.World
         /// <summary>Only from the locker into the hold: the ship flies under a charter of the Co-op.</summary>
         Charter,
         NoShip, UnderWay, Aboard,
+        /// <summary>The ship has stopped somewhere, or flies free: it is at no port and on no passage.</summary>
+        AtNoPort,
         /// <summary>On a landing pad, or at a place without a port.</summary>
         NoPort,
         Elsewhere, Cleared, ForSale,
@@ -25,6 +28,10 @@ namespace TacSim.World
     {
         public readonly List<string> Lines = new List<string>();
         public long Kg;
+        /// <summary>The fuel and the provisions of it that go into the ship, which has room of its own for them: how much of which good.</summary>
+        public readonly List<(HoldCargoLot Lot, int Amount)> Supplies = new List<(HoldCargoLot, int)>();
+        /// <summary>What of the weight is not fuel or provisions for the ship.</summary>
+        public long GoodsKg;
         /// <summary>The room ends before the list does, so its order decides what stays behind.</summary>
         public bool IsCut;
         /// <summary>There is something in the list that could move if it had room.</summary>
@@ -44,7 +51,7 @@ namespace TacSim.World
             if (!HasShip(trade)) return TacSimCargoStand.NoShip;
             if (trade.ActiveVenue.Length == 0)
             {
-                if (!trade.AtBerth) return TacSimCargoStand.UnderWay;
+                if (!trade.AtBerth) return trade.BerthState is "free_flight" or "elsewhere" ? TacSimCargoStand.AtNoPort : TacSimCargoStand.UnderWay;
                 return !trade.IsOnPad && (trade.IsAboard || trade.AboardDockedPortHint.Length > 0) ? TacSimCargoStand.Aboard : TacSimCargoStand.NoPort;
             }
             if (!trade.IsShipDockedHere) return TacSimCargoStand.Elsewhere;
@@ -67,6 +74,7 @@ namespace TacSim.World
             {
                 case TacSimCargoStand.Charter: return trade.StaysAboardText.Length > 0 ? trade.StaysAboardText : null;
                 case TacSimCargoStand.UnderWay: return "Under way: the hold can be read, and nothing can be moved or sold until the ship is docked.";
+                case TacSimCargoStand.AtNoPort: return "The ship is at no port: the hold can be read, and nothing can be moved or sold until the ship is docked.";
                 case TacSimCargoStand.Aboard: return "You are aboard: goods are moved and sold from the port.";
                 case TacSimCargoStand.NoPort: return "Goods are moved and sold only in a port.";
                 case TacSimCargoStand.Cleared: return $"{ship} is cleared to sail, so its hold is closed.";
@@ -90,8 +98,13 @@ namespace TacSim.World
         /// <summary>What of it is held, in a sealed lot, for a job or by a listing: that cannot move.</summary>
         internal static int Held(HoldCargoLot lot) => Math.Max(0, lot.Quantity - lot.MovableQuantity);
 
+        /// <summary>The ship has no place for this kind of good, however much room there is: the hold of a Dray takes no ore. A locker takes everything.</summary>
+        internal static bool HasNoPlace(TacSimTradeAndShipState trade, HoldCargoLot lot, bool intoLocker) =>
+            !intoLocker && trade.ShipAccepts is { } takes && trade.FindGoodByNameOrCode(lot.GoodId)?.Stowage is { Length: > 0 } stowage && !takes.Contains(stowage);
+
         /// <summary>How much more of it has room there, or null when nobody can tell: then the server answers.</summary>
-        internal static int? RoomFor(TacSimTradeAndShipState trade, HoldCargoLot lot, bool intoLocker) => intoLocker ? trade.LockerRoomFor(lot.GoodId) : trade.RoomAboard(lot.GoodId);
+        internal static int? RoomFor(TacSimTradeAndShipState trade, HoldCargoLot lot, bool intoLocker) =>
+            intoLocker ? trade.LockerRoomFor(lot.GoodId) : HasNoPlace(trade, lot, false) ? 0 : trade.RoomAboard(lot.GoodId);
 
         /// <summary>What can move and has room.</summary>
         internal static int Fits(TacSimTradeAndShipState trade, HoldCargoLot lot, bool intoLocker) => Math.Min(Free(lot), RoomFor(trade, lot, intoLocker) ?? int.MaxValue);
@@ -102,6 +115,7 @@ namespace TacSim.World
             if (!(RoomFor(trade, lot, intoLocker) is { } room) || amount <= room) return null;
             if (room > 0) return $"Room for {TacSimTradeWords.Amount(room, lot.Unit)}";
             if (intoLocker) return "No room in the locker";
+            if (HasNoPlace(trade, lot, false)) return "This ship has no place for it";
             switch (trade.FindGoodByNameOrCode(lot.GoodId)?.Stowage)
             {
                 case "stow.propellant": return "The tank is full";
@@ -119,7 +133,7 @@ namespace TacSim.World
 
         /// <summary>
         /// All of these goods that fit, one after another: each takes its room from those behind it. Fuel goes by the tank and provisions by the stores, and
-        /// all else by the tonnes and the cubic meters of the hold. Null while the room is not known.
+        /// all else by the tonnes and the cubic meters of the hold. What the ship has no place for is left out. Null while the room is not known.
         /// </summary>
         internal static TacSimCargoRun RunOf(TacSimTradeAndShipState trade, IEnumerable<HoldCargoLot> lots, bool intoLocker)
         {
@@ -131,7 +145,7 @@ namespace TacSim.World
             {
                 int free = Free(lot);
                 // For one that is in no table of goods the server alone knows the room.
-                if (free <= 0 || !(RoomFor(trade, lot, intoLocker) is { } room)) continue;
+                if (free <= 0 || HasNoPlace(trade, lot, intoLocker) || !(RoomFor(trade, lot, intoLocker) is { } room)) continue;
                 run.HasAny = true;
                 string stowage = trade.FindGoodByNameOrCode(lot.GoodId)?.Stowage;
                 bool hasOwnRoom = !intoLocker && (stowage == "stow.propellant" || stowage == "stow.provisions");
@@ -139,8 +153,14 @@ namespace TacSim.World
                 int amount = (int)Math.Max(0L, Math.Min(Math.Min(free, room), most));
                 run.IsCut |= amount < free;
                 if (amount == 0 || !(Line(trade, lot, amount, intoLocker) is { } line)) continue;
-                if (!hasOwnRoom) (kg, liters) = (kg - (long)lot.UnitMassKg * amount, liters - (long)lot.UnitVolumeL * amount);
-                run.Kg += (long)lot.UnitMassKg * amount;
+                long mass = (long)lot.UnitMassKg * amount;
+                run.Kg += mass;
+                if (hasOwnRoom) run.Supplies.Add((lot, amount));
+                else
+                {
+                    run.GoodsKg += mass;
+                    (kg, liters) = (kg - mass, liters - (long)lot.UnitVolumeL * amount);
+                }
                 run.Lines.Add(line);
             }
             return run;

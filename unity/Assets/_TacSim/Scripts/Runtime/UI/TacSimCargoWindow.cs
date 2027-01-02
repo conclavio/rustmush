@@ -18,6 +18,8 @@ namespace TacSim.UI
         /// <summary>The name in the scene, by which the stack, the room and the panel bar find it.</summary>
         internal const string Name = "InventoryManifestModal";
         internal const string AshoreId = "cargo:ashore", SellId = "cargo:sell", SuppliesId = "cargo:supplies", RefreshId = "cargo:refresh";
+        /// <summary>The run of this window, unlike that of the Exchange, ends with it.</summary>
+        internal const string MovesGo = "Goods are being moved. When this window closes, what has not gone out yet stays where it is.";
         private const string AshoreLine = "+ship/leave", LockerLine = "+locker/open";
         /// <summary>From the head of the body down: the bars, the bar of the hold, and the lists.</summary>
         private const float MetersTop = 17f, BarTop = 68f, ListsTop = 150f, UnderLabel = 21f, FootHigh = 72f, InFoot = 13f;
@@ -44,6 +46,10 @@ namespace TacSim.UI
         private TacSimCargoSort _sort;
         private string _searchQuery = string.Empty, _typed = string.Empty;
         private string _openRow;
+        /// <summary>The act whose lines the queue has, or had last.</summary>
+        private string _runId;
+        /// <summary>The hold and the locker that the amounts are for.</summary>
+        private (ulong Hold, ulong Locker) _amountsFor;
         /// <summary>The amounts that the player set, by the id of the row, and how much of the good there was when one went out: what is done takes it away.</summary>
         private readonly Dictionary<string, int> _amounts = new Dictionary<string, int>(), _wentAt = new Dictionary<string, int>();
         private bool _isDrawing, _again, _ranThen;
@@ -59,7 +65,8 @@ namespace TacSim.UI
             _frame.Seat(_body);
             _desk = new TacSimKitDesk(Send, () => hud.WhyNothingGoes, () => _frame.IsSeen, () => hud.Trade?.ShipView ?? PortSectionView.Loading);
             _way = new TacSimKitDesk(_ => hud.StepAshoreToTrade(), () => hud.WhyNothingGoes, () => _frame.IsSeen);
-            Refusals = new TacSimActRefusals(_desk.IsOut, Redraw);
+            // The desk takes an act as over with the next answer, and the run that it began goes on: each of its lines can be refused.
+            Refusals = new TacSimActRefusals(id => _desk.IsOut(id) || Queue.IsInFlight && id == _runId, Redraw);
             _pen = new TacSimPagePen(_body, font);
             _meters = Enumerable.Range(0, 4).Select(_ => new TacSimKitMeter(_body, font)).ToArray();
             _bar = new TacSimHoldBar(_body, font, OpenRow);
@@ -119,6 +126,7 @@ namespace TacSim.UI
                 if (!IsOpen) return;
                 _search.Leave();
                 Queue.Stop("The window closed.");
+                ForgetAmounts();
                 _desk.Disarm();
                 _frame.SetOpen(false);
                 return;
@@ -137,8 +145,6 @@ namespace TacSim.UI
             _desk.Forget();
             _way.Forget();
             Refusals.Forget();
-            _amounts.Clear();
-            _wentAt.Clear();
             (_openRow, _searchQuery, _typed, _sort) = (null, string.Empty, string.Empty, TacSimCargoSort.Name);
             _search.Empty();
             _list.ToTop();
@@ -240,6 +246,21 @@ namespace TacSim.UI
             Redraw();
         }
 
+        private void ForgetAmounts()
+        {
+            _amounts.Clear();
+            _wentAt.Clear();
+        }
+
+        /// <summary>An amount was typed for this hold and this locker. In another port, or with another ship, the box begins with what fits. A store that is not told now is no other one.</summary>
+        private void TellStores(TacSimTradeAndShipState trade)
+        {
+            var (hold, locker) = (trade.ShipHoldVaultId > 0UL ? trade.ShipHoldVaultId : _amountsFor.Hold, trade.PortLockerVaultId > 0UL ? trade.PortLockerVaultId : _amountsFor.Locker);
+            if (_amountsFor == (hold, locker)) return;
+            _amountsFor = (hold, locker);
+            ForgetAmounts();
+        }
+
         /// <summary>One that went out is over once there is another amount of the good. Then the box begins anew with what fits.</summary>
         private void SettleAmounts(TacSimTradeAndShipState trade)
         {
@@ -277,6 +298,7 @@ namespace TacSim.UI
                 string row = id.EndsWith(":all", StringComparison.Ordinal) ? id.Substring(0, id.Length - 4) : id;
                 _wentAt[row] = UnitsOf(trade, row);
             }
+            _runId = id;
             Queue.Enqueue(lines.Split('\n'), _hud.SendCommand, _ =>
             {
                 _hud.ReadHoldAgain();
@@ -348,6 +370,7 @@ namespace TacSim.UI
         {
             _ranThen = trade.IsRunOut;
             DrawHead();
+            TellStores(trade);
             SettleAmounts(trade);
             float width = _frame.BodyWidth, height = _frame.BodyHeight, foot = height - FootHigh;
             _pen.Begin();
@@ -368,6 +391,8 @@ namespace TacSim.UI
             float y = isRead && hasShip ? DrawShip(trade, goods, width) : MetersTop;
             if (!isRead || !hasShip) HideShip();
             bool hasCard = isRead && atPort, hasList = !isRead || hasShip;
+            // Else the list of the hold says it, over its rows.
+            if (!hasList || isRead && !trade.HasAuthoritativeStowage) y += DrawTrouble(y, width);
             float card = !hasCard ? 0f : hasList ? TacSimLockerCard.Wide : width, left = hasList && hasCard ? width - card - BesideLocker : width;
             if (hasList) DrawHold(ask, section, isRead, goods, Found(trade.CargoLots), Found(trade.GetAllStowedItems().Where(lot => lot.IsSupply)), y, left, foot - Gap);
             else
@@ -380,6 +405,15 @@ namespace TacSim.UI
             else _locker.Hide();
             DrawFoot(trade, stand, atPort, width, foot);
             _pen.End();
+        }
+
+        /// <summary>Why nothing can be sent now, and that what is here may be out of date: once, where the list of the hold does not stand to say it.</summary>
+        private float DrawTrouble(float y, float width)
+        {
+            float high = 0f;
+            foreach (string says in new[] { _desk.WhyNot, _hud.Trade.HoldSection.Trouble != null ? _hud.Trade.HoldSection.Notice : LockerView.Trouble != null ? LockerView.Notice : null })
+                if (says != null) high += _pen.Line(says, TacSimKitLine.Tone.Reason, 0f, y + high, width) + 12f;
+            return high;
         }
 
         private float DrawShip(TacSimTradeAndShipState trade, IReadOnlyList<HoldCargoLot> goods, float width)
@@ -450,7 +484,7 @@ namespace TacSim.UI
 
             // One line: why nothing moves, or the button for all of it.
             bool moves = TacSimCargoMoves.Goes(ask.Stand, trade, intoLocker: true);
-            string why = trade.IsRunOut ? "A run of trades is on its way. It goes on by itself." : TacSimCargoMoves.Why(ask.Stand, trade);
+            string why = Queue.IsInFlight ? MovesGo : trade.IsRunOut ? "A run of trades is on its way. It goes on by itself." : TacSimCargoMoves.Why(ask.Stand, trade);
             if (why != null) y += Mathf.Max(LineRow, _pen.Line(why, TacSimKitLine.Tone.Reason, 0f, y + 6f, width) + 12f);
             else if (TacSimCargoRows.AllOf(ask, found, intoLocker: true) is { } all) y += LayAll(_all, all.Act, all.IsCut, ask, _desk, _pen, 0f, y, width);
 

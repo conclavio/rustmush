@@ -19,6 +19,10 @@ namespace TacSim.World
             return TacSimTradeAndShipState.UnitsOf(trade.PortLockerItems, GoodOf(bid), lot => lot.SellableQuantity);
         }
 
+        /// <summary>What of it lies there and is not sold. Of a part that can be more than one sale takes.</summary>
+        internal static int ThereOf(TacSimTradeAndShipState trade, MarketListingRow bid) => TacSimTradeAndShipState.IsPartGood(GoodOf(bid))
+            ? TacSimTradeAndShipState.UnitsOf(trade.PortLockerItems, GoodOf(bid), lot => Math.Max(0, lot.Quantity - lot.HandingOverQuantity)) : FreeFor(trade, bid);
+
         /// <summary>The locker that was read last is open, and at the port where the player stands.</summary>
         internal static bool IsHere(TacSimTradeAndShipState trade) =>
             trade.PortLockerOpen && trade.PortLockerVaultId > 0UL && trade.ActiveVenue.Length > 0 &&

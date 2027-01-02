@@ -362,7 +362,7 @@ namespace TacSim.UI
                 Cells = new[]
                 {
                     new TacSimKitCell { Words = "from your locker", Ink = TacSimKitInk.Second },
-                    new TacSimKitCell { Words = $"{TacSimTradeWords.Amount(TacSimLockerSale.FreeFor(trade, row), unit)} there", IsFigure = true, Second = going > 0 ? $"{TacSimTradeWords.Amount(going, unit)} going out" : null },
+                    new TacSimKitCell { Words = $"{TacSimTradeWords.Amount(TacSimLockerSale.ThereOf(trade, row), unit)} there", IsFigure = true, Second = going > 0 ? $"{TacSimTradeWords.Amount(going, unit)} going out" : null },
                 },
                 Part = most > 1 && row.UnitPriceMinor > 0L ? new TacSimSaleAmountOf(key, amount, most) : (object)null,
             }, act, ask);

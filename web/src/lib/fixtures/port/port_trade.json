@@ -1722,6 +1722,11 @@
     "sales": 0,
     "standing": "charter",
     "stowage": {
+      "accepts": [
+        "stow.bulk",
+        "stow.propellant",
+        "stow.provisions"
+      ],
       "cargo_kg": 0,
       "cargo_l": 0,
       "cargo_limit_kg": 100000,

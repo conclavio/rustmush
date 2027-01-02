@@ -238,6 +238,16 @@ namespace TacSim.UI
             row.IsRefused = row.Under != null;
         }
 
+        /// <summary>What the second press does with all of it: the goods stay until they are sold, and fuel and provisions go into the tank and the stores and stay for good.</summary>
+        private static string AllIntoCharter(TacSimTradeAndShipState trade, TacSimCargoRun run)
+        {
+            var says = new List<string>();
+            if (run.GoodsKg > 0L) says.Add(TacSimCargoMoves.IntoCharter(trade, $"{TacSimCargoMoves.Measure(run.GoodsKg)} t of goods", run.GoodsKg == 1_000L, false));
+            if (run.Supplies.Count > 0)
+                says.Add(TacSimCargoMoves.IntoCharter(trade, string.Join(" and ", run.Supplies.Select(one => TacSimTradeWords.Goods(one.Amount, one.Lot.Unit, NameOf(trade, one.Lot)))), run.Supplies.Count == 1 && run.Supplies[0].Amount == 1, true));
+            return string.Join(" ", says);
+        }
+
         /// <summary>All of a list that fits, in its order. Null where none of it can move at all.</summary>
         internal static (TacSimAct Act, bool IsCut)? AllOf(TacSimCargoAsk ask, IReadOnlyList<HoldCargoLot> shown, bool intoLocker)
         {
@@ -249,7 +259,7 @@ namespace TacSim.UI
                 Id = intoLocker ? AllIn : AllOut, Label = any ? $"All that fits, {amount}" : "All that fits", GoesOnce = true, OutWords = "Moving...",
                 Command = any ? string.Join("\n", run.Lines) : null, Reason = any ? null : "Nothing fits.",
             };
-            if (any && !intoLocker && ask.Stand == TacSimCargoStand.Charter) act.Names = TacSimCargoMoves.IntoCharter(ask.Trade, $"{amount} of goods", false, false);
+            if (any && !intoLocker && ask.Stand == TacSimCargoStand.Charter) act.Names = AllIntoCharter(ask.Trade, run);
             ask.Wire(act);
             return (act, run.IsCut);
         }

@@ -255,7 +255,7 @@ namespace TacSim.Tests
             row["good_label"] = JsonNode.FromString("light plant");
         }, stage =>
         {
-            Assert.AreEqual("from your locker | 1 there | Sell 1 from the locker +98 cr", SaleRig.Row(stage.Hud, Bid, locker: true));
+            Assert.AreEqual("from your locker | 3 there | Sell 1 from the locker +98 cr", SaleRig.Row(stage.Hud, Bid, locker: true));
             Assert.IsNull(SaleRig.Amount(stage.Hud, Bid, locker: true) is { IsShown: true } box ? box : null);
             SaleRig.Press(stage.Hud, Bid, locker: true);
             CollectionAssert.AreEqual(new[] { "+market/sell 18=1 from=77" }, Sent.Where(TacSimTradeActs.IsTrade));

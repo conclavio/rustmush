@@ -2651,6 +2651,9 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   from the port where the ship lies. Unity asks for either once more when it is too old while the player looks at them.
   `web/src/lib/fixtures/spreads.json` holds the sums of the web and of Unity to each other. Its `share_permille` makes the hold of a case a
   chartered one, and `share_minor` is what the Co-op takes of both sales of a round trip.
+- **What a hold takes at all.** `accepts` in the ship's `stowage` lists the kinds of stowage that any part of the ship takes, such as `stow.bulk`,
+  `stow.ore`, `stow.propellant` and `stow.provisions`. A good whose own `stowage` is not among them has no place aboard, however much room there is:
+  the hold of a Dray takes no ore, and that of a Dray-P does. A server from before 2027 does not send it, and then `@inv/move` answers.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

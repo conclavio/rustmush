@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
@@ -80,6 +81,7 @@ namespace TacSim.Tests
         [TestCase("cargo-charter-locker", FullHoldFeed.StaysAboard, false, true, Ways)]
         [TestCase("cargo-aboard", "You are aboard: goods are moved and sold from the port.", false, false, "Refresh|Step ashore")]
         [TestCase("cargo-under-way", "Under way: the hold can be read, and nothing can be moved or sold until the ship is docked.", false, false, "Refresh")]
+        [TestCase("cargo-stopped", "The ship is at no port: the hold can be read, and nothing can be moved or sold until the ship is docked.", false, false, "Refresh")]
         [TestCase("cargo-cleared", "The Salt Moth is cleared to sail, so its hold is closed.", false, false, Ways)]
         [TestCase("cargo-pilot", "You may fly the Salt Moth, but not trade from its hold.", false, false, Ways)]
         [TestCase("cargo-no-ship", "You have no ship here.", false, false, Ways)]
@@ -90,6 +92,48 @@ namespace TacSim.Tests
             Assert.AreEqual((goesIn, goesOut), (words.Contains("Into the locker"), words.Contains("Into the hold") || words.Contains("Confirm")));
             Assert.AreEqual(foot, string.Join("|", Window(stage).FootButtons));
         });
+
+        /// <summary>The server says under way only of a ship on a passage. The head and the line over the list say the same.</summary>
+        [TestCase("elsewhere", "STOPPED, AT NO PORT AND ON NO PASSAGE")]
+        [TestCase("free_flight", "IN FREE FLIGHT")]
+        public void AShipAtNoPortAndOnNoPassageIsNotCalledUnderWay(string berth, string head) => With("cargo-stopped", stage =>
+        {
+            StringAssert.Contains(head, Window(stage).Words);
+            StringAssert.Contains("The ship is at no port:", Window(stage).Words);
+            StringAssert.DoesNotContain("nder way", Window(stage).Words);
+        }, stage => Trade(stage)["ship"]["berth_state"] = JsonNode.FromString(berth));
+
+        private static void Reconnects(ScreenStage stage)
+        {
+            stage.SetConnection(MushWsConnectionState.Reconnecting, 5.0);
+            Window(stage).Desk.Tick();
+            Window(stage).Redraw();
+        }
+
+        /// <summary>Over the list of the hold, or where that does not stand, over what does.</summary>
+        [Test]
+        public void ALostConnectionIsSaidOnce_AlsoWithoutAShipAndWithoutAHold()
+        {
+            void IsSaid(ScreenStage stage)
+            {
+                StringAssert.DoesNotContain("Nothing can be sent now.", Window(stage).Words);
+                Reconnects(stage);
+                Assert.AreEqual(1, Regex.Matches(Window(stage).Words, "Reconnecting. Nothing can be sent now.").Count);
+                Assert.IsFalse(Reads(stage, TacSimCargoWindow.RefreshId).IsOn);
+            }
+            With("cargo-own", IsSaid, plays: false);
+            With("cargo-no-ship", IsSaid);
+            With("cargo-own", IsSaid, stage => Trade(stage)["ship"]["stowage"] = JsonNode.Null, plays: false);
+            With("cargo-no-ship", IsSaid, stage => Trade(stage)["locker"]["open"] = JsonNode.FromBool(false));
+        }
+
+        [Test]
+        public void WithoutTheListOfTheHoldAnOldAnswerSaysThatItIsOld() => With("cargo-own", stage =>
+        {
+            stage.Server.Refusal = "Too many requests. Wait a moment.";
+            Changes(stage);
+            StringAssert.Contains("This may be out of date. Too many requests. Wait a moment.", Window(stage).Words);
+        }, stage => Trade(stage)["ship"]["stowage"] = JsonNode.Null, plays: false);
 
         private static void IsAt(ScreenStage stage, string port, string name)
         {
@@ -266,7 +310,8 @@ namespace TacSim.Tests
             StringAssert.Contains("in the order of this list", Window(stage).Words);
             Press(stage, TacSimCargoRows.AllOut);
             CollectionAssert.AreEqual(new[] { "@inv/move 77/carbon_ore:10=167" }, Moves);
-            StringAssert.Contains("A run of trades is on its way. It goes on by itself.", Window(stage).Words);
+            StringAssert.Contains("Goods are being moved. When this window closes, what has not gone out yet stays where it is.", Window(stage).Words);
+            StringAssert.DoesNotContain("A run of trades", Window(stage).Words);
             Window(stage).SetOpen(false);
             Assert.IsFalse(Window(stage).Queue.IsInFlight);
             StringAssert.Contains("The window closed. 1 of 2 went out. Not sent: @inv/move 77/provisions:30=167.", string.Join("\n", stage.Hud.GetRecentCommsLogLines()));
@@ -287,12 +332,93 @@ namespace TacSim.Tests
                 Press(stage, "cargo:out:propellant");
                 StringAssert.Contains("8 t of reaction mass go into the Salt Moth. On a charter they stay aboard.", Window(stage).Words);
                 Press(stage, TacSimCargoRows.AllOut);
-                StringAssert.Contains("13 t of goods go into the hold of the Salt Moth. On a charter they stay there until they are sold", Window(stage).Words);
+                StringAssert.Contains("Press again to send: 5 t of goods go into the hold of the Salt Moth. On a charter they stay there until they are sold, and the Co-op takes its share. 8 t of reaction mass go into the Salt Moth. On a charter they stay aboard.", Window(stage).Words);
                 CollectionAssert.IsEmpty(Moves);
                 Press(stage, TacSimCargoRows.AllOut);
                 CollectionAssert.AreEqual(new[] { "@inv/move 77/metals:5=167" }, Moves);
             }, plays: false);
         }
+
+        [Test]
+        public void AllOfSuppliesAloneSaysNothingOfTheHoldOrOfASale() => With("cargo-charter-locker", stage =>
+        {
+            Press(stage, TacSimCargoRows.AllOut);
+            StringAssert.Contains("Press again to send: 8 t of reaction mass go into the Salt Moth. On a charter they stay aboard.", Window(stage).Words);
+            StringAssert.DoesNotContain("until they are sold", Window(stage).Words);
+        }, stage => Trade(stage)["locker"]["items"].AsArray().RemoveAt(0), plays: false);
+
+        private static void Refuses(ScreenStage stage, string says)
+        {
+            stage.Tell("sys", JsonNode.Parse($@"[{{""text"":""{says}"",""tag"":""error""}}]"));
+            stage.Pass(ScreenStage.SettleMs);
+        }
+
+        /// <summary>The server looks for the room after it took the line, so the hold can have been read anew by then, without a change.</summary>
+        [Test]
+        public void ARefusalAfterTheHoldWasReadAgainStandsUnderItsRowToo() => With("cargo-own", stage =>
+        {
+            Press(stage, "cargo:in:metals");
+            Changes(stage);
+            Changes(stage);
+            Assert.IsTrue(Window(stage).Queue.IsInFlight);
+            Assert.IsFalse(Window(stage).Desk.IsOut("cargo:in:metals"), "the desk has its answer");
+            Refuses(stage, "The stores have no room for that.");
+            Assert.IsFalse(Window(stage).Queue.IsInFlight);
+            StringAssert.EndsWith(" | The stores have no room for that.", Row(stage, "CargoHold_metals"));
+            Assert.IsTrue(Reads(stage, "cargo:in:metals").IsOn);
+        }, plays: false);
+
+        [Test]
+        public void ARefusalOfTheSecondLineEndsTheRunAndIsShown() => With("cargo-own", stage =>
+        {
+            Press(stage, TacSimCargoRows.AllOut);
+            var items = Trade(stage)["locker"]["items"].AsArray();
+            items.RemoveAt(0);
+            FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Held("carbon_ore", 10, null, source: "mined"), FullHoldFeed.Held("metals", 7, 20_000, loose: 4));
+            Changes(stage);
+            CollectionAssert.AreEqual(new[] { "@inv/move 77/carbon_ore:10=167", "@inv/move 77/provisions:30=167" }, Moves);
+            Changes(stage);
+            Refuses(stage, "The stores have no room for that.");
+            Assert.IsFalse(Window(stage).Queue.IsInFlight);
+            StringAssert.Contains("The stores have no room for that.", Window(stage).Words);
+            Assert.IsTrue(Reads(stage, "cargo:in:metals").IsOn);
+        }, plays: false);
+
+        /// <summary>The hold of a Dray takes no ore, and the server says so (`accepts`). The good behind it goes all the same.</summary>
+        [Test]
+        public void WhatTheShipHasNoPlaceForIsOffWithTheReason_AndIsNotInAllThatFits() => With("cargo-no-place", stage =>
+        {
+            StringAssert.Contains("This ship has no place for it", Row(stage, "CargoLocker_carbon_ore_acts"));
+            Assert.IsFalse(Reads(stage, "cargo:out:carbon_ore").IsOn || Reads(stage, "cargo:out:carbon_ore:all").IsOn);
+            Assert.AreEqual(("All that fits, 5 t", true), Reads(stage, TacSimCargoRows.AllOut));
+            StringAssert.DoesNotContain("in the order of this list", Window(stage).Words, "its place in the list changes nothing");
+            Press(stage, TacSimCargoRows.AllOut);
+            CollectionAssert.AreEqual(new[] { "@inv/move 77/metals:5=167" }, Moves);
+        });
+
+        [Test]
+        public void AServerThatDoesNotSayWhatTheShipTakesAnswersByItself() => With("cargo-no-place",
+            stage => Assert.IsTrue(Reads(stage, "cargo:out:carbon_ore").IsOn), stage => Trade(stage)["ship"]["stowage"]["accepts"] = JsonNode.Null);
+
+        [Test]
+        public void AnAmountLivesAsLongAsTheWindowAndTheLocker() => With("cargo-own", stage =>
+        {
+            Window(stage).SetAmount("cargo:in:metal_ore", 1);
+            Changes(stage);
+            Assert.AreEqual(1, Amount(stage, "CargoHold_metal_ore"), "the same stores, read again");
+            Window(stage).SetOpen(false);
+            Window(stage).SetOpen(true);
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual(3, Amount(stage, "CargoHold_metal_ore"));
+            Window(stage).SetAmount("cargo:in:metal_ore", 1);
+            Trade(stage)["locker"]["vault_id"] = JsonNode.FromLong(99);
+            Changes(stage);
+            Assert.AreEqual(3, Amount(stage, "CargoHold_metal_ore"), "another locker");
+            Window(stage).SetAmount("cargo:in:metal_ore", 1);
+            Trade(stage)["ship"]["stowage"]["vault_id"] = JsonNode.FromLong(168);
+            Changes(stage);
+            Assert.AreEqual(3, Amount(stage, "CargoHold_metal_ore"), "another hold");
+        }, plays: false);
 
         [Test]
         public void ARefusalStandsUnderItsRow_AndEndsTheRun() => With("cargo-own", stage =>
@@ -546,8 +672,13 @@ namespace TacSim.Tests
             frame.LayOut(new Vector2(wide, 900f));
             Window(stage).Redraw();
             float end = frame.BodyWidth + 0.5f;
-            foreach (var list in new[] { Window(stage).List, Window(stage).Locker.List })
-                foreach (var place in Places(list)) Assert.IsTrue(place.Left >= 0f && place.Right <= end, $"{place.Id}: {place.Left} to {place.Right}");
+            // The places of a list are measured from its own edge.
+            foreach (var (list, box) in new[] { (Window(stage).List, "CargoHoldList"), (Window(stage).Locker.List, "CargoLockerList") })
+            {
+                float wideOfBox = frame.Root.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == box).sizeDelta.x + 0.5f;
+                if (list.Table.Standing.Count > 0) Assert.Greater(wideOfBox, 300f);
+                foreach (var place in Places(list)) Assert.IsTrue(place.Left >= 0f && place.Right <= wideOfBox, $"{place.Id}: {place.Left} to {place.Right} of {wideOfBox}");
+            }
             if (Window(stage).List.Table.Shown.Count > 0) Assert.Less(Window(stage).Bar.Places.Select(part => part.X + part.Width).DefaultIfEmpty(0f).Max(), end);
         });
 
