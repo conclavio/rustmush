@@ -144,8 +144,6 @@ namespace TacSim.UI
         internal TacSimOfferSums BidSums => _bid.Sums;
         internal (TacSimKitField Price, TacSimKitField Days, TacSimKitField To) AskFields => (_ask.Price, _ask.Days, _ask.To);
         internal (TacSimKitField Amount, TacSimKitField Price, TacSimKitField Days, TacSimKitField To) BidFields => (_bid.Amount, _bid.Price, _bid.Days, _bid.To);
-        internal IReadOnlyList<TacSimKitButton> PriceButtonsNow => _prices;
-        internal TacSimKitButton AshoreButton => _ashore;
         internal TacSimKitList Alone => _alone;
 
         // ---- The picks --------------------------------------------------------------------------------------------------

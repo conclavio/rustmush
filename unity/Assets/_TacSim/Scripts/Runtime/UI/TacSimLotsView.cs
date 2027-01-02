@@ -256,7 +256,6 @@ namespace TacSim.UI
 
         internal TacSimKitList List => _list;
         internal TacSimKitButton Make => _make;
-        internal TacSimKitPicker Froms => _froms;
         internal TacSimKitPicker Goods => _goods;
         internal TacSimKitField Amount => _amount;
         internal TacSimKitField Grade => _grade;
