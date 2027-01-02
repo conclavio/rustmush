@@ -42,7 +42,8 @@ namespace TacSim.Tests
             stage.Stage.Server.Frames["port.trade"] = Stickney(stage.Server);
             AtPort(Finance(stage.Server), false);
             stage.Server.Asked.Clear();
-            stage.Hud.AskForTrade();
+            // The board is read again by a hint, and it is that of another port now.
+            stage.Server.Change("port.trade/listings", "port.trade/ship");
             stage.Settle();
             stage.Settle();
             CollectionAssert.IsSubsetOf(new[] { "market_history of structural_alloys", "order_depth" }, stage.Asked);
@@ -185,6 +186,24 @@ namespace TacSim.Tests
             stage.Open(TacSimPricesSection.Yours);
             stage.Open(TacSimPricesSection.Prices);
             Assert.AreEqual("yours:88:withdraw", stage.ButtonOf("yours:88:withdraw").Id);
+        });
+
+        /// <summary>The row of an act can be the last one in sight. Then the list brings the sentence of its second press up.</summary>
+        [Test]
+        public void TheSentenceOfTheLastRowInSight_IsBroughtUp() => With((stage, view) =>
+        {
+            stage.Open(TacSimPricesSection.Prices, Alloy);
+            float high = stage.Hud.Prices.Host.Into.GetComponentsInChildren<RectTransform>().First(part => part.name == TacSimPricesView.ListName).sizeDelta.y;
+            foreach (int id in Enumerable.Range(100, 8))
+            {
+                stage.Press($"yours:{id}:withdraw");
+                Assert.LessOrEqual(view.List.Deed.Value.Needs, high + 0.5f, $"{id}");
+            }
+            Assert.Greater(view.List.Down, 0f);
+        }, stage =>
+        {
+            AtCeres(stage.Server);
+            Finance(stage.Server)["my_listings"] = Put(List(Enumerable.Range(100, 8).Select(id => Mine(stage.Server, id, "ask", Alloy, AlloyLabel, 20, 30_000)).ToArray()), ("open_listing_count", Num(8)), ("max_listings", Num(32)));
         });
 
         [Test]

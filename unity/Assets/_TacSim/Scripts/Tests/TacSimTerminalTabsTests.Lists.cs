@@ -21,9 +21,7 @@ namespace TacSim.Tests
 
         // ---- The room -----------------------------------------------------------------------------------------
 
-        [TestCase("trade-history")]
-        [TestCase("trade-listings")]
-        [TestCase("trade-listings-refused")]
+        [TestCase("trade-debts")]
         [TestCase("coop-treasury")]
         [TestCase("coop-vaults")]
         [TestCase("coop-assets")]
@@ -51,7 +49,7 @@ namespace TacSim.Tests
                     var lists = parts.Where(part => Lists.Contains(part.name)).ToList();
                     Assert.AreEqual(from - 4f, lists.Max(part => Place(stage, part).Foot), 0.01f, "a list reaches down to the words");
                     // It was 132 for the books.
-                    if (lines == 0 && id != "trade-listings")
+                    if (lines == 0)
                         foreach (var list in lists) Assert.Greater(High(stage, list.name), 175f, $"{list.name} at {screen}");
                     Body(stage).GetComponentsInChildren<ScrollRect>().ToList().ForEach(scroll => scroll.content.anchoredPosition = Vector2.zero);
                     stage.Hud.SwitchTradeTerminalTab(stage.Hud.ActiveTradeTab, autoQuery: false);
@@ -60,7 +58,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-history", stage =>
+        public void TheWordsGrowOverTheLowerEndOfTheLastList_AndMoveNoRow() => With("trade-debts", stage =>
         {
             float From(string name) => Place(stage, name).Top;
             var before = From("BookCardsPanel");
@@ -77,7 +75,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-history", stage =>
+        public void TheWordsGiveTheirRoomBack_ButNotWhereRowsWouldMoveDownForIt() => With("trade-debts", stage =>
         {
             var content = Body(stage).transform.Find("BookCardsPanel").GetComponent<ScrollRect>().content;
             Answers(stage, 64);

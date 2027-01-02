@@ -131,7 +131,7 @@ namespace TacSim.UI
             var sale = TacSimTradeAndShipState.ComputeSaleNetProceeds(all, 1, isPersonal: true);
             var before = new List<string>();
             if (thing.IsChartered) before.Add("the Co-op's share");
-            if (thing.IsLot && (Ref.At("import_duty", "import_goods").AsArray() ?? new List<JsonNode>()).Any(good => good.AsString() == thing.Good)) before.Add("an import duty, where the port takes one");
+            if ((Ref.At("import_duty", "import_goods").AsArray() ?? new List<JsonNode>()).Any(good => good.AsString() == thing.Good)) before.Add("an import duty, where the port takes one");
             says.Add($"When a player buys it {(who == null ? "you get" : $"{who} gets")} {TacSimKitWords.Credits(sale.NetProceedsMinor)}: {Go(sale.VenueCutMinor)} to the port and {TacSimKitWords.Credits(sale.VenueLevyMinor)} {(sale.VenueLevyMinor == 100L ? "is" : "are")} a levy.{(before.Count == 0 ? string.Empty : $" That is before {string.Join(" and before ", before)}.")}");
             return (sums, says);
         }
