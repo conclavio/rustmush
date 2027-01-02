@@ -7,16 +7,17 @@ namespace TacSim.UI
 {
     /// <summary>
     /// The frame of a window that fills the right area as the trade terminal does (<see cref="TacSimTerminal"/>, whose measures it has): a small line, the
-    /// title, the money, the way out, and a line under them. With tabs these stand under the title, and without them the body begins there. It knows
-    /// nothing of what is in it, and says how large the body is: nobody reads that from a rect.
+    /// title, the money, the way out, and a line under them. With tabs these stand under the title, and without them the body begins there. A window can
+    /// have a name with a line of figures before the money, and words to press at the right end of its tabs. It knows nothing of what is in it, and says
+    /// how large the body is: nobody reads that from a rect.
     /// </summary>
     internal sealed class TacSimWindowFrame
     {
-        internal const string CloseName = "Close", CreditsName = "Credits", TabName = "Tab_";
+        internal const string CloseName = "Close", CreditsName = "Credits", TabName = "Tab_", RightName = "Right_";
         /// <summary>From the window to the body at both sides, and at its head without tabs and with them.</summary>
         internal const float Side = TacSimTerminal.Side, HeadFoot = 71f, TabsFoot = TacSimTerminal.BodyTop;
         private const float KickerTop = 15f, TitleTop = 31f, TitleHeight = 30f, LabelTop = 17f, CreditsTop = 31f, CreditsHeight = 28f;
-        private const float CloseWidth = 97f, CloseTop = 20f, CloseHeight = 36f, CreditsGap = 20f, Gap = 28f, TabHeight = 40f, TabGap = 24f;
+        private const float CloseWidth = 97f, CloseTop = 20f, CloseHeight = 36f, CreditsGap = 20f, Gap = 28f, TabHeight = 40f, TabGap = 24f, LineTop = 35f;
 
         private sealed class Tab
         {
@@ -32,6 +33,9 @@ namespace TacSim.UI
         private readonly float _capWidth;
         private readonly Font _font;
         private readonly List<Tab> _tabs = new List<Tab>();
+        /// <summary>The words at the right end of the tabs, from the left.</summary>
+        private readonly List<Tab> _rights = new List<Tab>();
+        private Text _shipName, _shipLine;
         private string _title = string.Empty;
         private Action<string> _pick;
         private Canvas _canvas;
@@ -49,13 +53,6 @@ namespace TacSim.UI
             var fill = Root.AddComponent<Image>();
             TacSimUiTheme.ApplyPanelChrome(fill, TacSimPalette.TerminalFill);
             TacSimChrome.Put(fill, TacSimChrome.Kind.Panel, TacSimPalette.TerminalFill, 6f).Wear(new TacSimSkin(TacSimPalette.TerminalFill, TacSimPalette.Hairline));
-            Text Says(Transform on, string part, int size, TextAnchor align, TacSimFace face, Color ink)
-            {
-                var text = TacSimBarParts.Word(on, font, string.Empty, size, FontStyle.Bold, align, ink);
-                text.name = part;
-                TacSimFonts.Wear(text, face);
-                return text;
-            }
             TitleText = Says(root, "Title", 26, TextAnchor.MiddleLeft, TacSimFace.Title, TacSimPalette.Text);
             _money = TacSimBarParts.Flat(root, CreditsName, () => money?.Invoke());
             _money.interactable = money != null;
@@ -75,10 +72,20 @@ namespace TacSim.UI
             Root.SetActive(false);
         }
 
+        private Text Says(Transform on, string part, int size, TextAnchor align, TacSimFace face, Color ink)
+        {
+            var text = TacSimBarParts.Word(on, _font, string.Empty, size, TacSimFonts.IsBold(face) ? FontStyle.Bold : FontStyle.Normal, align, ink);
+            text.name = part;
+            TacSimFonts.Wear(text, face);
+            return text;
+        }
+
         internal GameObject Root { get; }
         internal Text TitleText { get; }
         internal Text CreditsText { get; }
         internal string Kicker => _kicker.text;
+        /// <summary>The name before the money and the line under it, each empty without one.</summary>
+        internal (string Name, string Line) Ship => _shipName == null ? (string.Empty, string.Empty) : (_shipName.text, _shipLine.text);
         internal bool IsOpen => Root != null && Root.activeSelf;
         /// <summary>It is open, and has not stepped back under another window. A first press does not live on there.</summary>
         internal bool IsSeen => IsOpen && Root.activeInHierarchy && !(Root.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f);
@@ -146,10 +153,43 @@ namespace TacSim.UI
             LayOutTabs();
         }
 
-        /// <param name="tab">The id of the tab that is open, or null without tabs.</param>
-        internal void Show(string kicker, string title, string credits, bool knowsCredits, string tab = null)
+        /// <summary>Makes words to press at the right end of the tabs, from the left. <see cref="ShowRight"/> says which of them stand there.</summary>
+        internal void PutRight(IEnumerable<string> ids, Action<string> press)
         {
+            foreach (string id in ids)
+            {
+                var one = new Tab { Id = id, Button = new TacSimLogButton(Root.transform, RightName + id, _font, string.Empty, 14, FontStyle.Bold, TacSimLogButton.Look.Tab) };
+                one.Button.Button.onClick.AddListener(() => press(id));
+                TacSimKitWords.Switch(one.Button.Root, false);
+                _rights.Add(one);
+            }
+        }
+
+        /// <param name="words">Null takes it away.</param>
+        /// <param name="reason">Why it cannot be pressed now, in a few words behind a colon, or null. It is off then.</param>
+        /// <param name="isOff">It is off without a reason of its own: the window says why elsewhere.</param>
+        internal void ShowRight(string id, string words, string reason = null, bool isOff = false)
+        {
+            var button = _rights.Find(one => one.Id == id).Button;
+            string says = words == null ? string.Empty : reason == null ? words : $"{words}: {reason}";
+            bool off = isOff || reason != null, moved = button.Word.text != says || button.Root.gameObject.activeSelf != (words != null);
+            if (button.Word.text != says) button.Say(says);
+            if (button.Off != off) button.Off = off;
+            TacSimKitWords.Switch(button.Root, words != null);
+            if (moved) LayOutTabs();
+        }
+
+        /// <param name="tab">The id of the tab that is open, or null without tabs.</param>
+        /// <param name="ship">A name with a line of figures under it, before the money. The title gives way to both.</param>
+        internal void Show(string kicker, string title, string credits, bool knowsCredits, string tab = null, (string Name, string Line)? ship = null)
+        {
+            if (ship != null && _shipName == null)
+            {
+                _shipName = Says(Root.transform, "ShipName", 11, TextAnchor.MiddleRight, TacSimFace.Label, TacSimPalette.TextMuted);
+                _shipLine = Says(Root.transform, "ShipLine", 12, TextAnchor.MiddleRight, TacSimFace.Number, TacSimPalette.TextMuted);
+            }
             bool moved = Write(_kicker, kicker.ToUpperInvariant()) | Write(CreditsText, credits) | _title != title;
+            if (_shipName != null) moved |= Write(_shipName, (ship?.Name ?? string.Empty).ToUpperInvariant()) | Write(_shipLine, ship?.Line ?? string.Empty);
             _title = title;
             CreditsText.color = knowsCredits ? TacSimPalette.Green : TacSimPalette.TextMuted;
             if (moved) LayOutHead();
@@ -182,8 +222,16 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand((RectTransform)_money.transform, right - wide, LabelTop, wide, CreditsTop - LabelTop + CreditsHeight);
             TacSimPanelColumn.Stand(_creditsLabel.rectTransform, 0f, 0f, wide, 14f);
             TacSimPanelColumn.Stand(CreditsText.rectTransform, 0f, CreditsTop - LabelTop, wide, CreditsHeight);
-            // The money stays whole, and the words at the left give way.
-            float room = Mathf.Max(0f, right - wide - Gap - Side);
+            right -= wide + Gap;
+            if (_shipName != null)
+            {
+                float figures = Mathf.Max(WidthOf(_shipName), WidthOf(_shipLine));
+                TacSimPanelColumn.Stand(_shipName.rectTransform, right - figures, LabelTop, figures, 14f);
+                TacSimPanelColumn.Stand(_shipLine.rectTransform, right - figures, LineTop, figures, 17f);
+                if (figures > 0f) right -= figures + Gap;
+            }
+            // The figures stay whole, and the words at the left give way.
+            float room = Mathf.Max(0f, right - Side);
             TitleText.text = TacSimKitWords.Cut(_title, room, words =>
             {
                 TitleText.text = words;
@@ -201,6 +249,15 @@ namespace TacSim.UI
                 float wide = tab.Button.WordWidth;
                 TacSimPanelColumn.Stand(tab.Button.Root, x, HeadFoot, wide, TabHeight);
                 x += wide + TabGap;
+            }
+            float right = Width - Side;
+            for (int i = _rights.Count - 1; i >= 0; i--)
+            {
+                var button = _rights[i].Button;
+                if (!button.Root.gameObject.activeSelf) continue;
+                float wide = button.WordWidth;
+                TacSimPanelColumn.Stand(button.Root, right - wide, HeadFoot, wide, TabHeight);
+                right -= wide + TabGap;
             }
             TacSimPanelColumn.Stand(_rule.rectTransform, 1f, HeadFoot + (_tabs.Count > 0 ? TabHeight : 0f), Width - 2f, 1f);
         }

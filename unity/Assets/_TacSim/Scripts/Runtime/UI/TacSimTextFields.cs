@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -17,6 +18,9 @@ namespace TacSim.UI
 
         /// <summary>The same for a field whose words stay when it gets the keys.</summary>
         internal static InputField AddLineTo(GameObject go) => Add(go.AddComponent<TacSimLineField>());
+
+        /// <summary>The same for a box of many lines.</summary>
+        internal static TacSimAreaField AddAreaTo(GameObject go) => (TacSimAreaField)Add(go.AddComponent<TacSimAreaField>());
 
         private static InputField Add(InputField field)
         {
@@ -83,6 +87,40 @@ namespace TacSim.UI
             int from = selectionAnchorPosition, to = selectionFocusPosition;
             base.LateUpdate();
             if (selectionAnchorPosition != from || selectionFocusPosition != to) MoveTextEnd(shift: false);
+        }
+    }
+
+    /// <summary>
+    /// A box of many lines for words that go out as one. Enter does nothing in it, and a pasted line break or tab is a space at once, so that what stands
+    /// there is what goes out. Esc is as in every field: it leaves the box, and the next one closes the window.
+    /// </summary>
+    internal sealed class TacSimAreaField : TacSimPlainField
+    {
+        /// <summary>What was pasted, or typed in one go by a way of writing that the system brings.</summary>
+        protected override void Append(string input) => base.Append(OneLine(input));
+
+        /// <summary>One letter. The engine sends Enter and Tab here too in a field of many lines.</summary>
+        protected override void Append(char input)
+        {
+            if (input != '\n' && input != '\r' && input != '\t') base.Append(input);
+        }
+
+        internal static string OneLine(string words) => Regex.Replace(words ?? string.Empty, @" *[\r\n\t]+ *", " ");
+
+        /// <summary>The engine selects everything when it gives the keys to the field, and the next letter would take the place of all of it. The cursor stays where it was.</summary>
+        protected override void LateUpdate()
+        {
+            int from = selectionAnchorPosition, to = selectionFocusPosition;
+            base.LateUpdate();
+            if (selectionAnchorPosition == from && selectionFocusPosition == to) return;
+            (selectionAnchorPosition, selectionFocusPosition) = (from, to);
+        }
+
+        /// <summary>For the tests and the pictures: as if it came from the clipboard. The engine draws the words again after each key.</summary>
+        internal void Paste(string words)
+        {
+            Append(words);
+            ForceLabelUpdate();
         }
     }
 }

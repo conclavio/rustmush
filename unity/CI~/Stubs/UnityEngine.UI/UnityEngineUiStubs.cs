@@ -298,8 +298,9 @@ namespace UnityEngine
                 {
                     if (key.rawType != EventType.KeyDown) continue;
                     ProcessEvent(key);
-                    if (key.keyCode == KeyCode.Return && !wasCanceled) onSubmit.Invoke(_text);
-                    if (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.Escape) DeactivateInputField();
+                    bool submits = key.keyCode == KeyCode.Return && lineType != LineType.MultiLineNewline;
+                    if (submits && !wasCanceled) onSubmit.Invoke(_text);
+                    if (submits || key.keyCode == KeyCode.Escape) DeactivateInputField();
                 }
                 ForceLabelUpdate();
                 eventData.Use();
@@ -308,7 +309,19 @@ namespace UnityEngine
             public void ProcessEvent(Event e)
             {
                 if (e.keyCode == KeyCode.Escape) wasCanceled = true;
-                else if (e.keyCode != KeyCode.Return && e.character != 0) onValueChanged.Invoke(_text += e.character);
+                else if (e.keyCode != KeyCode.Return && e.character != 0) Append(e.character);
+                else if (e.keyCode == KeyCode.Return && lineType == LineType.MultiLineNewline) Append('\n');
+            }
+            /// <summary>What is pasted goes in letter by letter.</summary>
+            protected virtual void Append(string input)
+            {
+                foreach (char one in input)
+                    if (one >= ' ' || one == '\t' || one == '\r' || one == '\n') Append(one);
+            }
+            protected virtual void Append(char input)
+            {
+                if (characterLimit > 0 && _text.Length >= characterLimit) return;
+                onValueChanged.Invoke(_text += input);
             }
             /// <summary>The engine gives the keys to the field at the end of the frame, and selects all that stands in it.</summary>
             protected virtual void LateUpdate()
@@ -332,6 +345,7 @@ namespace UnityEngine
                 // Real Unity uGUI InputField normalizes null to empty, strips embedded NULs,
                 // and invokes onValueChanged whenever the normalized text changes.
                 string normalized = (value ?? string.Empty).Replace("\0", string.Empty);
+                if (characterLimit > 0 && normalized.Length > characterLimit) normalized = normalized.Substring(0, characterLimit);
                 if (_text == normalized)
                     return;
                 _text = normalized;
