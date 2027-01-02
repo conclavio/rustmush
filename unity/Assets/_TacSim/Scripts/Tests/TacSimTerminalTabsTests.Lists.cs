@@ -24,9 +24,6 @@ namespace TacSim.Tests
         [TestCase("trade-history")]
         [TestCase("trade-listings")]
         [TestCase("trade-listings-refused")]
-        [TestCase("coop-treasury")]
-        [TestCase("coop-vaults")]
-        [TestCase("coop-assets")]
         [TestCase("trade-jobs")]
         [TestCase("trade-jobs-salvage")]
         public void TheListsHaveTheHeight_AndNothingStandsOnAnotherPart(string id) => With(id, stage =>

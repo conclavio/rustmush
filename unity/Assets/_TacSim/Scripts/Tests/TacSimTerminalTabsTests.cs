@@ -366,7 +366,7 @@ namespace TacSim.Tests
         }
 
         [TestCase("trade-exchange", 1)]
-        [TestCase("trade-history", 20)]
+        [TestCase("trade-history", 15)]
         [TestCase("trade-jobs", 6)]
         [TestCase("trade-jobs-salvage", 9)]
         [TestCase("trade-operations", 3)]

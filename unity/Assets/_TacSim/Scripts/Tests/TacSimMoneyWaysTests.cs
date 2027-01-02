@@ -20,12 +20,12 @@ namespace TacSim.Tests
         private static readonly Vector2 Board = new Vector2(1600f, 900f);
 
         /// <summary>The client beside the recorded server, in the Exchange Hall, with the window closed.</summary>
-        private static void With(Action<ScreenStage, Dictionary<string, DeskStandIn>, Dictionary<string, DeskStandIn>> check, bool money = true, bool prices = true)
+        private static void With(Action<ScreenStage, Dictionary<string, DeskStandIn>, Dictionary<string, DeskStandIn>> check, bool prices = true)
         {
             using var stage = new ScreenStage(new ScreenPicture { Id = "money-ways" });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            var ofMoney = money ? DeskStandIn.Fill(stage.Hud.Money, TacSimMoneySections.Ids(TacSimMoneySection.Overview)) : null;
+            var ofMoney = DeskStandIn.Fill(stage.Hud.Money, TacSimMoneySections.Ids(TacSimMoneySection.Overview));
             var ofPrices = prices ? DeskStandIn.Fill(stage.Hud.Prices, TacSimMoneySections.Ids(TacSimPricesSection.Prices)) : null;
             ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = Board;
             stage.Hud.Terminal.LayOut(Board);
@@ -52,31 +52,19 @@ namespace TacSim.Tests
             Assert.IsFalse(stage.Hud.InventoryModal.IsOpen);
         }
 
+        /// <summary>The money is there before the prices are. Until then the older tab has its name, and every way to the prices leads there.</summary>
         [Test]
-        public void UntilEachSectionHasAPage_NothingIsNew() => With((stage, _, __) =>
+        public void UntilThePricesStand_TheOlderTabHasItsName() => With((stage, _, __) =>
         {
-            stage.Hud.Money.Put("Overview", new DeskStandIn(stage.Hud.Money.Host));
             stage.Hud.Prices.Put("Prices", new DeskStandIn(stage.Hud.Prices.Host));
-            Assert.AreEqual("HistoryTabBody", Does(stage, () => AskForDebts(stage)));
-            CollectionAssert.AreEqual(new[] { "Exchange", "24-week history", "Jobs & crew", "Works & yard", "Sailing plan" }, Tabs(stage));
-            Assert.AreEqual("24-week history", stage.Hud.TradeTitleSnapshot);
-            Assert.IsFalse(Part<Transform>(stage, TacSimTerminal.CreditsName).gameObject.activeSelf, "the credits lead nowhere");
-            Assert.IsFalse(Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
-            foreach (var way in new Action[] { () => stage.Hud.OpenMoney(), () => stage.Hud.OpenMoney(TacSimMoneySection.Contracts, "18"), () => stage.Hud.OpenPrices(TacSimPricesSection.Yours) })
-            {
-                stage.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
-                Assert.AreEqual("HistoryTabBody", Does(stage, way));
-            }
-            Assert.IsTrue(stage.Server.Asked.Any(ask => ask.Contains("market_history")), "the older tab asks as before");
-        }, money: false, prices: false);
-
-        /// <summary>The money can be there before the prices are.</summary>
-        [Test]
-        public void TheMoneyAlone_LeavesTheOlderTabAsItIs() => With((stage, _, __) =>
-        {
-            Assert.AreEqual("MoneyTabBody Overview", Does(stage, () => stage.Hud.OpenMoney()));
+            Assert.AreEqual("HistoryTabBody", Does(stage, () => stage.Hud.OpenPrices(TacSimPricesSection.Yours)));
             CollectionAssert.AreEqual(new[] { "Exchange", "24-week history", "Jobs & crew", "Works & yard", "Money", "Sailing plan" }, Tabs(stage));
+            Assert.AreEqual("24-week history", stage.Hud.TradeTitleSnapshot);
+            Assert.IsFalse(Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
+            Assert.IsTrue(stage.Server.Asked.Any(ask => ask.Contains("market_history")), "the older tab asks as before");
+            Assert.AreEqual("MoneyTabBody Overview", Does(stage, () => stage.Hud.OpenMoney()));
             Assert.AreEqual("HistoryTabBody", Does(stage, () => stage.PressNamed("TradeTab_History")));
+            Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => AskForDebts(stage)));
         }, prices: false);
 
         [Test]

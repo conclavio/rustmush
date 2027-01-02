@@ -265,7 +265,7 @@ namespace TacSim.Tests
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
             Follow(GatherMs + 2 * AnswerMs);
-            foreach (string card in new[] { "DebtLine", "ListingsLine", "OrdersLine", "HistoryMarketDepthCard" })
+            foreach (string card in new[] { "ListingsLine", "OrdersLine", "HistoryMarketDepthCard" })
                 StringAssert.Contains("No answer from the game.", Words(card), card);
             StringAssert.Contains("No answer from the game.", Desk.HistorySparkSummarySnapshot);
             Assert.AreEqual("hold unknown · tank unknown · stores unknown", ShipLine);
@@ -276,7 +276,6 @@ namespace TacSim.Tests
             _server.Silent = false;
             Press("REFRESH");
             _server.Pass(AnsweredMs);
-            Assert.AreEqual("All clear — no open debts or arrears.", Rowless("obligations", "DebtLine"));
             Assert.AreEqual("You have nothing listed.", Rowless("my_listings", "ListingsLine"));
             Assert.AreEqual("You have no orders.", Rowless("my_orders", "OrdersLine"));
         }

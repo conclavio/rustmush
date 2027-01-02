@@ -117,7 +117,7 @@ namespace TacSim.Tests
         }
 
         private Transform Named(string name) => Hud.GetComponentsInChildren<Transform>(true).First(t => t.name == name);
-        private static string Label(Button button) => button.GetComponentInChildren<Text>(true).text;
+        private static string Label(Button button) => button.GetComponentInChildren<Text>(true)?.text;
         private Button[] Buttons => Hud.GetComponentsInChildren<Button>().ToArray();
         private string[] Talk => Hud.Talks.Panel.ActsPane.Column.Labeled().Select(one => one.Label).ToArray();
         private TacSimKitKind KindOf(string label) => Hud.DetailModalButton(label).GetComponent<TacSimKitTouch>().On.Kind;

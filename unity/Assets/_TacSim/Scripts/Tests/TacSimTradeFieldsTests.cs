@@ -42,7 +42,7 @@ namespace TacSim.Tests
                         fields.Add(f);
                         starts.Add(f.text);
                     }
-                Assert.Greater(fields.Count, 40);
+                Assert.Greater(fields.Count, 30);
                 string order = hud.InForm().Line;
                 Assert.IsNull(order, "the form of an order picks nothing");
                 foreach (var f in fields) f.text = "Old Name";

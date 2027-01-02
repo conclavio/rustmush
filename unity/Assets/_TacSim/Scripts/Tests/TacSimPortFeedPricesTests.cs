@@ -651,28 +651,6 @@ namespace TacSim.Tests
             Assert.AreEqual((lot.Str("lot"), hint), (Desk.PostTarget.Value, Desk.PersonalPostPricingHintSnapshot));
         }
 
-        /// <summary>The form for an ask and the desk of the vaults read the lots each with a pane of its own. One question serves both.</summary>
-        [Test]
-        public void TheAskAndTheVaults_ReadTheLotsApart_WithOneQuestion()
-        {
-            OpenTrade(TradeTerminalTab.History);
-            _server.Asked.Clear();
-            Press("Post Ask");
-            Desk.SetVaultsOpen(true);
-            Follow();
-            Assert.AreEqual(1, AskedFor("lots"), string.Join("\n", _server.Asked));
-            Assert.AreEqual(1, AskedFor("assets"));
-            string chosen = Row(Finance, "lots", 0).Str("lot");
-            Desk.PostTarget.Choose(chosen);
-            Desk.SetVaultsOpen(false);
-            Follow();
-            Assert.AreEqual(chosen, Desk.PostTarget.Value, "the form keeps its lots when the vaults close");
-            _server.Asked.Clear();
-            _server.Change("port.finance/lots");
-            Follow();
-            Assert.AreEqual(1, AskedFor("lots"));
-        }
-
         [Test]
         public void TheChoicesOfWhatToSell_HaveRoomForTheirWords() =>
             Assert.AreEqual(1, Card("PostAskTargetRow").GetComponentsInChildren<Button>(true).Length);

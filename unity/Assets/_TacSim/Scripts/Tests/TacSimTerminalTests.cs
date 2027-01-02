@@ -152,11 +152,11 @@ namespace TacSim.Tests
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
                     var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
-                    Assert.AreEqual(7, bodies.Count, "those of the two desks that do not stand yet wait beside the others");
+                    Assert.AreEqual(7, bodies.Count, "that of the prices waits beside the others");
                     var open = bodies.Single(body => body.gameObject.activeSelf);
                     Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : $"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));
-                    Assert.AreEqual(tab == TradeTerminalTab.Exchange || tab == TradeTerminalTab.Industry, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
+                    Assert.AreEqual(tab == TradeTerminalTab.Exchange || tab == TradeTerminalTab.Industry || tab == TradeTerminalTab.Money, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
                 }
         });
 

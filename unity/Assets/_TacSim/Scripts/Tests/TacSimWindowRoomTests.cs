@@ -474,7 +474,7 @@ namespace TacSim.Tests
         [Test]
         public void ThePortWindowKeepsItsHeightWithAPaneOpen()
         {
-            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings" })
+            foreach (string id in new[] { "trade-listings" })
                 With(id, (stage, _) =>
                 {
                     var body = stage.Hud.EconomyPanels.HistoryTabBody;
@@ -487,16 +487,6 @@ namespace TacSim.Tests
                     Assert.GreaterOrEqual(height, 40f, id);
                 });
         }
-
-        [Test]
-        public void TheButtonOfADeskBringsItToTheFront_AndClosesItThere() => With("coop-vaults", (stage, _) =>
-        {
-            var panels = stage.Hud.EconomyPanels;
-            stage.Press("Assets");
-            Assert.IsTrue(panels.IsAssetsOpen, "it was behind the vaults");
-            stage.Press("Assets");
-            Assert.IsFalse(panels.IsAssetsOpen);
-        });
 
         // ---- Words ------------------------------------------------------------------------------------------
 

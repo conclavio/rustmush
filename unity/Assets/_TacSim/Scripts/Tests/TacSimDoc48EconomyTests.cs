@@ -453,19 +453,10 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
-                // 1. 24-Week Graphical Chart bars + Open Debt Cards with 1-click PAY NOW
+                // 1. 24-Week Graphical Chart bars
                 BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
-                    ("market_history", BookFeed.List(BookFeed.Weeks("volatiles", "Volatiles", 11000, 9200, (11000, 9200), (10500, 8800), (10000, 8400)))),
-                    ("obligations", BookFeed.List(BookFeed.Debt(14, 35000, "Ceres Port Watch", "delinquent"))));
+                    ("market_history", BookFeed.List(BookFeed.Weeks("volatiles", "Volatiles", 11000, 9200, (11000, 9200), (10500, 8800), (10000, 8400)))));
                 Assert.AreEqual(6, hud.EconomyPanels.RenderedChartBarCount, "3 weeks x (ask+bid) = 6 graphical chart bars");
-                Assert.AreEqual(1, hud.EconomyPanels.ParsedDebtCount);
-                var payDebtCardBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "PAY NOW");
-                Assert.IsNotNull(payDebtCardBtn);
-                payDebtCardBtn.onClick.Invoke();
-                CollectionAssert.DoesNotContain(emitted, "+debts/pay 14");
-                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "CONFIRM PAY").onClick.Invoke();
-                CollectionAssert.Contains(emitted, "+debts/pay 14");
-
             }
             finally
             {
