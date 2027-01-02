@@ -532,11 +532,10 @@ fn torpedo(shooter: &str, target: &str, at: [i64; 3]) -> crate::space::InFlightT
 
 /// The space tick does it, and says so once to those at the controls.
 #[test]
-fn the_space_tick_ends_the_approach_and_tells_the_bridge_once()
--> Result<(), Box<dyn std::error::Error>> {
+fn the_space_tick_ends_the_approach_and_tells_the_bridge_once() {
     use crate::space::commands::space_engineering_tests::setup_active_bubble_world;
 
-    let (mut tw, hull, _) = setup_active_bubble_world("helm")?;
+    let (mut tw, hull, _) = setup_active_bubble_world("helm").expect("a scene");
     let mut active = interdiction(&[(hull, CARRIER_PARTY, AT, [0, 0, 0])]);
     set_interdictor(&mut active, derelict(), EmconPosture::Standard, [0, 0, 0]);
     active.begin_approach(hull, INTERDICTOR.to_owned(), 160);
@@ -548,7 +547,7 @@ fn the_space_tick_ends_the_approach_and_tells_the_bridge_once()
     );
     let domain = active.domain;
     let book = tw.world_mut().module_state_mut::<SpaceBubbleBook>();
-    let book = book.ok_or("the book")?;
+    let book = book.expect("the book");
     book.by_domain.clear();
     book.by_domain.insert(domain, active);
     let mut told = Vec::new();
@@ -577,9 +576,8 @@ fn the_space_tick_ends_the_approach_and_tells_the_bridge_once()
     assert_eq!(told, [1, 0, 0]);
     let book = tw.world().module_state::<SpaceBubbleBook>();
     let active = book.and_then(|book| book.active_for_hull(hull));
-    let entry = &active.ok_or("the encounter stays open")?.carriers[&hull];
+    let entry = &active.expect("the encounter stays open").carriers[&hull];
     assert!(!entry.approaching_derelict && entry.holding_for_salvage);
-    Ok(())
 }
 
 /// The crew is told the longer of the wait and the hold.
