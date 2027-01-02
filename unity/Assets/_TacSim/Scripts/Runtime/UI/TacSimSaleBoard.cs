@@ -14,8 +14,10 @@ namespace TacSim.UI
         public string Search = string.Empty;
         public int Lot = 1;
         public bool IsMax;
-        /// <summary>The amounts that the player set in the rows, by the number of the listing. One goes before that of the quest, and that before the lot.</summary>
-        public IReadOnlyDictionary<ulong, int> Typed = new Dictionary<ulong, int>();
+        /// <summary>The amounts that the player set in the rows, by the key of the row (<see cref="TacSimSaleBoard.KeyOf"/>). One goes before that of the quest, and that before the lot.</summary>
+        public IReadOnlyDictionary<string, int> Typed = new Dictionary<string, int>();
+        /// <summary>Whether a bid is the player's own, or one of an organization that they act for. The server takes no sale into it. Null while that was not read.</summary>
+        public Func<MarketListingRow, bool?> IsOwn = _ => false;
         /// <summary>What the quest wants of a row, such as "for the quest: 5 t to buy", or null for a row that it does not want.</summary>
         public Func<MarketListingRow, string> OfQuest = _ => null;
         /// <summary>The amount of it, or 0 when the row begins with the lot.</summary>
@@ -35,16 +37,17 @@ namespace TacSim.UI
     /// <summary>What stands in the box before the act of a row.</summary>
     internal readonly struct TacSimSaleAmountOf : IEquatable<TacSimSaleAmountOf>
     {
-        internal readonly ulong Id;
+        /// <summary>The key of the row that it stands in.</summary>
+        internal readonly string Key;
         internal readonly int Value;
         /// <summary>The most that the row can be for now, and at least 1.</summary>
         internal readonly int Most;
 
-        internal TacSimSaleAmountOf(ulong id, int value, int most) => (Id, Value, Most) = (id, value, most);
+        internal TacSimSaleAmountOf(string key, int value, int most) => (Key, Value, Most) = (key, value, most);
 
-        public bool Equals(TacSimSaleAmountOf other) => Id == other.Id && Value == other.Value && Most == other.Most;
+        public bool Equals(TacSimSaleAmountOf other) => Key == other.Key && Value == other.Value && Most == other.Most;
         public override bool Equals(object other) => other is TacSimSaleAmountOf one && Equals(one);
-        public override int GetHashCode() => (Id, Value, Most).GetHashCode();
+        public override int GetHashCode() => (Key, Value, Most).GetHashCode();
     }
 
     /// <summary>
@@ -56,6 +59,8 @@ namespace TacSim.UI
     {
         /// <summary>The names in the scene of a row and of the head of a shop, with the number of the listing or the id of the shop behind them.</summary>
         internal const string RowName = "Listing_", GroupName = "ShopGroup_";
+        /// <summary>Behind the key of a bid: the row under it, for a sale out of the locker.</summary>
+        private const string OutOfLocker = "_locker";
         private const string Between = " · ";
 
         internal IReadOnlyList<TacSimKitTableRow> Rows => _rows;
@@ -75,6 +80,11 @@ namespace TacSim.UI
         private List<TacSimKitTableRow> _rows;
         /// <summary>The words of the quest on its rows, by the number of the listing.</summary>
         private Dictionary<ulong, string> _ofQuest;
+        /// <summary>The listing behind each row, by its key. A bid can have two.</summary>
+        private Dictionary<string, MarketListingRow> _byKey;
+
+        /// <summary>The key of a row: that of a listing, or that of the sale into it out of the locker. The amounts go by it.</summary>
+        internal static string KeyOf(ulong listing, bool fromLocker = false) => RowName + listing.ToString(CultureInfo.InvariantCulture) + (fromLocker ? OutOfLocker : string.Empty);
 
         internal static IReadOnlyList<TacSimKitColumn> ColumnsOf(TacSimTradeView view, int lot, bool isMax, bool byShop)
         {
@@ -87,21 +97,34 @@ namespace TacSim.UI
                 : new[] { Column(name, 370f, grows: true), Column("Price", 201f, true), Column("On offer", 171f, true), Column(acts, 324f) };
         }
 
+        /// <summary>A sale out of the locker has columns of its own, so that the words on its button take no room from the names of the goods.</summary>
+        private const int LockerSet = 1;
+        private static readonly IReadOnlyList<TacSimKitColumn>[] WithLocker =
+            { new[] { new TacSimKitColumn { Least = 202f, Grows = true }, new TacSimKitColumn { Least = 90f, IsRight = true }, new TacSimKitColumn { Least = 302f } } };
+
+        /// <summary>The columns beside <see cref="ColumnsOf"/>: none while no row needs them.</summary>
+        internal IReadOnlyList<TacSimKitColumn>[] MoreColumns => _rows.Exists(row => row.Set == LockerSet) ? WithLocker : Array.Empty<IReadOnlyList<TacSimKitColumn>>();
+
         internal static TacSimSaleBoard Of(TacSimTradeAndShipState trade, TacSimSaleAsk ask)
         {
             bool wanted = ask.View == TacSimTradeView.Wanted;
             var shop = trade.OpenShop;
             var all = trade.RowsOf(shop);
+            // The whole port folds the bids for what is not in the hold. One that the locker can serve stands there too.
+            bool IsForLocker(MarketListingRow row) => TacSimLockerSale.FreeFor(trade, row) > 0 && ask.IsOwn(row) == false;
+            bool IsFolded(MarketListingRow row) => trade.IsFolded(row) && !IsForLocker(row);
+            if (shop == null) all = trade.Listings.FindAll(row => !IsFolded(row));
             var side = all.FindAll(row => row.IsWantedBid == wanted);
             var found = side.FindAll(row => Matches(trade, row, ask.Search));
             // The bids that the whole port does not list. Each shop has one line for them, which opens it.
-            var folded = wanted && shop == null ? trade.Listings.FindAll(row => trade.IsFolded(row) && Matches(trade, row, ask.Search)) : new List<MarketListingRow>();
+            var folded = wanted && shop == null ? trade.Listings.FindAll(row => IsFolded(row) && Matches(trade, row, ask.Search)) : new List<MarketListingRow>();
             var ofQuest = new Dictionary<ulong, string>();
             foreach (var row in found)
                 if (ask.OfQuest(row) is { Length: > 0 } words) ofQuest[row.ListingId] = words;
 
             var rows = new List<TacSimKitTableRow>();
             var listings = new List<MarketListingRow>();
+            var byKey = new Dictionary<string, MarketListingRow>();
             void Add(IEnumerable<MarketListingRow> some)
             {
                 foreach (var row in some.OrderBy(row => ofQuest.ContainsKey(row.ListingId) ? 0 : 1).ThenBy(row => NameOf(trade, row), StringComparer.OrdinalIgnoreCase).ThenBy(row => row.UnitPriceMinor).ThenBy(row => row.ListingId))
@@ -109,6 +132,10 @@ namespace TacSim.UI
                     listings.Add(row);
                     ofQuest.TryGetValue(row.ListingId, out string quest);
                     rows.Add(RowOf(trade, row, ask, quest));
+                    byKey[KeyOf(row.ListingId)] = row;
+                    if (!IsForLocker(row)) continue;
+                    rows.Add(LockerRow(trade, row, ask));
+                    byKey[KeyOf(row.ListingId, fromLocker: true)] = row;
                 }
             }
             if (shop != null || trade.Shops.Count == 0) Add(found);
@@ -138,9 +165,10 @@ namespace TacSim.UI
             }
             return new TacSimSaleBoard
             {
-                _rows = rows, _ofQuest = ofQuest, Listings = listings, OfQuest = ofQuest.Count, Hidden = side.Count - found.Count, InOther = all.Count - side.Count,
+                _rows = rows, _ofQuest = ofQuest, _byKey = byKey, Listings = listings, OfQuest = ofQuest.Count, Hidden = side.Count - found.Count, InOther = all.Count - side.Count,
                 FoundInOther = all.Count(row => row.IsWantedBid != wanted && Matches(trade, row, ask.Search)),
-                HasShares = wanted && listings.Exists(row => row.IsFunded && trade.SellableInto(row) > 0 && trade.NetOfSale(row, 100) != row.UnitPriceMinor * 100L),
+                HasShares = wanted && listings.Exists(row => row.IsFunded && (trade.SellableInto(row) > 0 && trade.NetOfSale(row, 100) != row.UnitPriceMinor * 100L ||
+                    IsForLocker(row) && (row.NetUnitMinor ?? row.UnitPriceMinor) != row.UnitPriceMinor)),
                 Waits = wanted && listings.Exists(row => LotFor(trade, row)?.SaleWaits == true),
             };
         }
@@ -149,15 +177,21 @@ namespace TacSim.UI
             row.IsWantedBid ? BidRow(trade, row, ask, quest) : OfferRow(trade, row, ask, quest);
 
         /// <summary>Works out one row anew, for another amount in it, and puts it in the place of the old one.</summary>
-        /// <returns>Null when it does not show the listing.</returns>
-        internal TacSimKitTableRow Renew(TacSimTradeAndShipState trade, TacSimSaleAsk ask, ulong id)
+        /// <returns>Null when it does not show a row with this key.</returns>
+        internal TacSimKitTableRow Renew(TacSimTradeAndShipState trade, TacSimSaleAsk ask, string key)
         {
-            var row = Listings.FirstOrDefault(one => one.ListingId == id);
-            int at = _rows.FindIndex(one => one.Key == RowName + id);
-            if (row == null || at < 0) return null;
-            _ofQuest.TryGetValue(id, out string quest);
+            int at = _rows.FindIndex(one => one.Key == key);
+            if (at < 0 || !_byKey.TryGetValue(key, out var row)) return null;
+            if (IsOfLocker(key)) return _rows[at] = LockerRow(trade, row, ask);
+            _ofQuest.TryGetValue(row.ListingId, out string quest);
             return _rows[at] = RowOf(trade, row, ask, quest);
         }
+
+        private static bool IsOfLocker(string key) => key.EndsWith(OutOfLocker, StringComparison.Ordinal);
+
+        /// <summary>The most that the amount in the row with this key can be, or null when there is no such row.</summary>
+        internal int? MostOf(TacSimTradeAndShipState trade, string key) =>
+            !_byKey.TryGetValue(key, out var row) ? null : IsOfLocker(key) ? TacSimLockerSale.Most(trade, row) : TacSimTradeActs.Most(trade, row);
 
         /// <summary>"Rosalind Qureshi-Mbeki · Exchange Hall".</summary>
         internal static string Keeper(TacSimShop shop) => Joined(shop.KeeperName, shop.RoomName);
@@ -243,7 +277,7 @@ namespace TacSim.UI
             int most = TacSimTradeActs.Most(trade, row);
             return WithRefusal(new TacSimKitTableRow
             {
-                Key = RowName + row.ListingId, IsOfQuest = quest != null,
+                Key = KeyOf(row.ListingId), IsOfQuest = quest != null,
                 Cells = new[]
                 {
                     new TacSimKitCell { Words = NameOf(trade, row), IsStrong = true }, PriceOf(trade, row),
@@ -252,7 +286,7 @@ namespace TacSim.UI
                 Second = Joined(said.ToArray()), SecondSpan = 3, Acts = new[] { act },
                 // Neither the lot nor the most of it changes while the player goes through the amounts, so the button stays where it is.
                 Widest = new[] { TacSimTradeActs.Buy(trade, row, most), TacSimTradeActs.Buy(trade, row, Math.Min(ask.Lot, Math.Max(1, row.Quantity))) },
-                Part = box ? new TacSimSaleAmountOf(row.ListingId, amount, most) : (object)null,
+                Part = box ? new TacSimSaleAmountOf(KeyOf(row.ListingId), amount, most) : (object)null,
                 Then = act.IsOn ? ThenWords(trade, row, amount, ask.Trip) : null,
             }, act, ask);
         }
@@ -275,7 +309,8 @@ namespace TacSim.UI
         private static TacSimKitTableRow BidRow(TacSimTradeAndShipState trade, MarketListingRow row, TacSimSaleAsk ask, string quest)
         {
             string unit = UnitOf(trade, row);
-            var said = new List<string> { quest, row.IsPrivate ? "offered to you" : null };
+            bool isOwn = ask.IsOwn(row) == true;
+            var said = new List<string> { isOwn ? "yours" : null, quest, row.IsPrivate ? "offered to you" : null };
             said.AddRange(Elsewhere(trade, CodeOf(row)));
             said.Add($"#{row.ListingId}");
             // A buyer without the money takes nothing, whatever the bid was posted for.
@@ -291,7 +326,7 @@ namespace TacSim.UI
             };
             var made = new TacSimKitTableRow
             {
-                Key = RowName + row.ListingId, IsOfQuest = quest != null,
+                Key = KeyOf(row.ListingId), IsOfQuest = quest != null,
                 Cells = new[]
                 {
                     new TacSimKitCell { Words = NameOf(trade, row), IsStrong = true }, PriceOf(trade, row),
@@ -301,15 +336,36 @@ namespace TacSim.UI
                 Second = Joined(said.ToArray()), SecondSpan = hold.Second == null ? 5 : 4,
             };
             // Who has none of it can do nothing here, nor who has it in the locker: with the ship here a sale takes from the hold.
-            if (here <= 0 && away <= 0) return made;
+            // Nobody sells into a bid of their own (`OWN_LISTING`).
+            if (here <= 0 && away <= 0 || isOwn) return made;
             var (amount, all, box) = AmountOf(trade, row, ask);
             string id = $"#{row.ListingId}:sell";
             var act = SaleOf(trade, row, amount, all, id, here, going, ask.Stop);
             int most = TacSimTradeActs.Most(trade, row);
             made.Acts = new[] { act };
-            made.Part = box ? new TacSimSaleAmountOf(row.ListingId, amount, most) : (object)null;
+            made.Part = box ? new TacSimSaleAmountOf(KeyOf(row.ListingId), amount, most) : (object)null;
             made.Widest = new[] { TacSimTradeActs.Sell(trade, row, most, all: false, id), TacSimTradeActs.Sell(trade, row, most, all: true, id), SaleOf(trade, row, most, all: false, id, here, going, ask.Stop) };
             return WithRefusal(made, act, ask);
+        }
+
+        /// <summary>The sale out of the locker, in a row of its own under the bid: what lies there free, an amount of its own, and what it brings.</summary>
+        private static TacSimKitTableRow LockerRow(TacSimTradeAndShipState trade, MarketListingRow row, TacSimSaleAsk ask)
+        {
+            string key = KeyOf(row.ListingId, fromLocker: true), unit = UnitOf(trade, row);
+            int most = TacSimLockerSale.Most(trade, row), going = TacSimLockerSale.GoingOf(trade, row);
+            bool isTyped = ask.Typed.TryGetValue(key, out int typed) && typed > 0, all = !isTyped && ask.IsMax;
+            int amount = all ? most : Math.Max(1, Math.Min(isTyped ? typed : ask.Lot, most));
+            var act = TacSimLockerSale.Act(trade, row, amount, all);
+            return WithRefusal(new TacSimKitTableRow
+            {
+                Key = key, Set = LockerSet, Acts = new[] { act }, Widest = new[] { TacSimLockerSale.Act(trade, row, most, all: false) },
+                Cells = new[]
+                {
+                    new TacSimKitCell { Words = "from your locker", Ink = TacSimKitInk.Second },
+                    new TacSimKitCell { Words = $"{TacSimTradeWords.Amount(TacSimLockerSale.FreeFor(trade, row), unit)} there", IsFigure = true, Second = going > 0 ? $"{TacSimTradeWords.Amount(going, unit)} going out" : null },
+                },
+                Part = most > 1 && row.UnitPriceMinor > 0L ? new TacSimSaleAmountOf(key, amount, most) : (object)null,
+            }, act, ask);
         }
 
         /// <summary>The sale into a bid. What the server says against such a sale now stands under the row, and for what lies here and cannot be sold the button has a word.</summary>
@@ -364,7 +420,7 @@ namespace TacSim.UI
             // One unit can only be one, and where nobody can buy or sell there is nothing to choose.
             bool box = !row.QuantityUnknown && row.UnitPriceMinor > 0L && (row.IsWantedBid ? row.IsFunded && most > 1 : row.Quantity > 1 && trade.CanTakeGoodsHere != false);
             int Within(int amount) => Math.Max(1, Math.Min(amount, row.IsWantedBid ? most : there));
-            if (ask.Typed.TryGetValue(row.ListingId, out int typed) && typed > 0) return (Math.Max(1, Math.Min(typed, most)), false, box);
+            if (ask.Typed.TryGetValue(KeyOf(row.ListingId), out int typed) && typed > 0) return (Math.Max(1, Math.Min(typed, most)), false, box);
             int quest = ask.QuestAmount(row);
             if (quest > 0) return (Within(quest), false, box);
             return ask.IsMax ? (most, row.IsWantedBid, box) : (Within(ask.Lot), false, box);

@@ -16,13 +16,13 @@ namespace TacSim.UI
         private readonly TacSimKitStepper _box;
         private TacSimSaleAmountOf? _shows;
 
-        /// <param name="set">The player picks this amount for a listing.</param>
+        /// <param name="set">The player picks this amount for the row with this key.</param>
         /// <param name="type">The player wants to type one.</param>
-        internal TacSimSaleAmount(Transform into, Font font, Action<ulong, int> set, Action<ulong> type) => _box = new TacSimKitStepper(into, "SaleAmount", font, step =>
+        internal TacSimSaleAmount(Transform into, Font font, Action<string, int> set, Action<string> type) => _box = new TacSimKitStepper(into, "SaleAmount", font, step =>
         {
             if (!(_shows is { } shown)) return;
-            if (step == 0) type(shown.Id);
-            else set(shown.Id, Within(shown, shown.Value + step));
+            if (step == 0) type(shown.Key);
+            else set(shown.Key, Within(shown, shown.Value + step));
         });
 
         /// <summary>From a lot that is more than has room, one press leads to the most that does.</summary>

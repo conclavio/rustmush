@@ -202,6 +202,7 @@ namespace TacSim.UI
             RigProgress?.FollowField(feeds);
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
+            FollowOwnListings(feeds);
             // The runs of the Exchange go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange);
             PlanDraft.Tick();
