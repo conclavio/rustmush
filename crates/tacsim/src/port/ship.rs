@@ -2434,7 +2434,10 @@ pub(crate) fn locker_stowage_json(
         mass_kg = mass_kg.saturating_add(good.mass_kg_per_unit().unwrap_or(0).saturating_mul(qty));
         let unit_vol = good.measures.get(&vol_id).copied().unwrap_or(0);
         volume_l = volume_l.saturating_add(unit_vol.saturating_mul(qty));
-        items.push(build_stowage_item_json(&item_ctx, &good.id, qty));
+        let mut item = build_stowage_item_json(&item_ctx, &good.id, qty);
+        item["handing_over_qty"] =
+            mush_market::being_handed_over(ctx, actor, endpoint, &good.id).into();
+        items.push(item);
     }
     let rate_minor = crate::port::locker::daily_rent_minor(mass_kg);
     let ns = crate::port::berth::locker_namespace(venue.as_str(), actor);

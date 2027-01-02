@@ -2637,6 +2637,8 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
   `handing_over_qty` is smaller than before it, and nobody has to sell those goods again. Those goods can still be in
   `movable_qty`, so take `handing_over_qty` off it before you offer a sale.
+  A row in `items` of `locker` has `handing_over_qty` too, for what was sold out of the locker. No hint tells of
+  such a sale before the goods leave, so ask for `locker` again after one. A server from before 2027 does not send the field there.
 - **What the sales of the hold bring.** `sales` in `stowage` has what the player sold into bids out of that hold, the
   newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
   there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of
