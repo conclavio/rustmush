@@ -2,7 +2,6 @@
 using System;
 using System.Linq;
 using TacSim.Core;
-using TacSim.Net;
 using TacSim.UI;
 
 namespace TacSim.Tests
@@ -64,7 +63,7 @@ namespace TacSim.Tests
             }, room: "underWay"),
             CargoWindow("cargo-lost-connection", "Nothing can be sent now.", NoShipButALocker, stage =>
             {
-                stage.SetConnection(MushWsConnectionState.Reconnecting, 7.0);
+                LoseTheConnection(stage);
                 stage.Hud.Cargo.Desk.Tick();
             }),
             CargoWindow("cargo-aboard", "You are aboard: goods are moved and sold from the port.", stage =>
