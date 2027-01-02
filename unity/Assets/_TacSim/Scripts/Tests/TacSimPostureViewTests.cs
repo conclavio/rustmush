@@ -10,7 +10,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The posture of the ship and the captives as a section of the works, in a whole client beside the recorded server.</summary>
+    /// <summary>The posture of the ship and the captives as a section of the works, in a whole client beside the recorded server. On the page of the dossier the two cards are tested in <see cref="TacSimShipPageTests"/>.</summary>
     [TestFixture]
     internal sealed class TacSimPostureViewTests
     {
@@ -28,7 +28,7 @@ namespace TacSim.Tests
 
         private static JsonNode Ship(ScreenStage stage) => stage.Server.Frames["port.fleet"]["hulls"]["rows"][0];
         private static string Words(ScreenStage stage) => stage.Hud.PosturePage.Words;
-        private static Button Segment(ScreenStage stage, string posture) => stage.Hud.Works.Body.GetComponentsInChildren<Button>().Single(button => button.name == $"{TacSimPostureView.SegmentsName}_{posture}");
+        private static Button Segment(ScreenStage stage, string posture) => stage.Hud.Works.Body.GetComponentsInChildren<Button>().Single(button => button.name == $"{TacSimPostureCard.SegmentsName}_{posture}");
         private static void Shuts(ScreenStage stage, string why)
         {
             Ship(stage)["may_set_posture"] = JsonNode.FromBool(false);
@@ -75,7 +75,7 @@ namespace TacSim.Tests
         public void WithoutAShip_TheServersWordsStand() => With(stage =>
         {
             StringAssert.Contains("You have no ship here.", Words(stage));
-            Assert.IsFalse(stage.Hud.Works.Body.GetComponentsInChildren<Button>().Any(button => button.name.StartsWith(TacSimPostureView.SegmentsName)));
+            Assert.IsFalse(stage.Hud.Works.Body.GetComponentsInChildren<Button>().Any(button => button.name.StartsWith(TacSimPostureCard.SegmentsName)));
         }, stage =>
         {
             stage.Server.Frames["port.fleet"]["commanded_hull_id"] = JsonNode.Null;
@@ -92,11 +92,11 @@ namespace TacSim.Tests
         [Test]
         public void EachCaptiveHasARow_AndTheEndOfTheSentenceIsWhereTheyAreLeft() => With(stage =>
         {
-            var held = stage.Server.Frames["port.fleet"]["captives"]["rows"].AsArray();
             var table = stage.Hud.PosturePage.List.Table;
-            Assert.AreEqual(held.Count, table.Shown.Count);
-            StringAssert.StartsWith("Ash | fit, aboard the Passenger Moth for ", table.Shown[0]);
-            StringAssert.Contains("Yara has no way off this ground; hand them over at a port.", table.Shown[3]);
+            // A head for each of the two ships, and by name in each.
+            CollectionAssert.AreEqual(new[] { "Passenger Moth", "Ash", "Cedar", "Red Moth", "Birch", "Yara" }, table.Shown.Select(row => row.Split('|')[0].Trim()));
+            StringAssert.StartsWith("Ash | fit · held aboard the Passenger Moth for ", table.Shown[1]);
+            StringAssert.Contains("Yara has no way off this ground; hand them over at a port.", table.Shown[5]);
             Assert.AreEqual(TacSimKitState.Off, table.ButtonOf("release:#898").State);
             stage.PressAct("release:#893");
             CollectionAssert.IsEmpty(stage.Server.Commands);
@@ -112,11 +112,11 @@ namespace TacSim.Tests
         public void NobodyIsReleasedWithoutKnowingWhereTo()
         {
             var row = RecordedPortServer.Sample("port_fleet_captives.json")["captives"]["rows"][0].Clone();
-            TacSimAct Act() => TacSimPostureView.RowOf(row, null, 0).Acts[0];
+            TacSimAct Act() => TacSimHeldCard.RowOf(row, null, 0).Acts[0];
             Assert.AreEqual(("+ship/release #892", "releases Ash to the arrivals of Stickney Yards.", TacSimKitKind.Destructive), (Act().Command, Act().Names, Act().Kind));
-            StringAssert.EndsWith("for an unknown time", TacSimPostureView.RowOf(row, null, 0).Cells[0].Second);
+            StringAssert.EndsWith("for an unknown time", TacSimHeldCard.RowOf(row, null, 0).Cells[0].Second);
             long since = row.Long("since_ic");
-            StringAssert.EndsWith("for 5 min (2.0 game hours)", TacSimPostureView.RowOf(row, since, 7_200).Cells[0].Second);
+            StringAssert.EndsWith("for 5 min (2.0 game hours)", TacSimHeldCard.RowOf(row, since, 7_200).Cells[0].Second);
             row["released_to"] = JsonNode.Null;
             Assert.AreEqual((false, "The server did not say where it leaves them."), (Act().IsOn, Act().Reason));
             row.AsObject().Remove("person_id");

@@ -557,11 +557,11 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void AShipOfThePlayerHasItsNameOnTheStation() => With("sheet-ship", (stage, _) =>
+        public void AShipOfThePlayerHasItsNameOnTheStation() => With("charter-walk", (stage, _) =>
         {
             StringAssert.DoesNotContain("NO CHARTER", stage.Words);
-            StringAssert.Contains("ACTIVE HULL: Salt Moth", stage.Words);
-            StringAssert.Contains("BERTH / PORT: Ceres Freeport", stage.Words);
+            StringAssert.Contains("Salt Moth", stage.Words);
+            StringAssert.Contains("docked at Ceres Freeport", stage.Words);
         });
 
         [Test]
