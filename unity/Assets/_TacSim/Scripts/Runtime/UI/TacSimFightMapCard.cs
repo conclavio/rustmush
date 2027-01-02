@@ -109,12 +109,7 @@ namespace TacSim.UI
             return new Rect(middle.x - side / 2f, middle.y - side / 2f, side, side);
         }
 
-        private static string Distance(Vector2? own, Vector2 to)
-        {
-            if (!(own is { } at)) return null;
-            float meters = Vector2.Distance(at, to);
-            return meters >= 1_000f ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.0} km", meters / 1_000f) : $"{Mathf.RoundToInt(meters)} m";
-        }
+        private static string Distance(Vector2? own, Vector2 to) => own is { } at ? TacSimFightWords.Distance(Vector2.Distance(at, to)) : null;
 
         private static string Join(params string[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
 

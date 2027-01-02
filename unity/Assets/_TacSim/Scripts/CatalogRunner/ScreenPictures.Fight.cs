@@ -45,6 +45,9 @@ namespace TacSim.Tests
                 stage.Push("arena.cockpit", FightFrames.Hold);
             }) },
             Sits("fight-field", "Line tank · party R", () => FightFrames.Field),
+            // Without the HUD the view has only the cross of the optics and the marks of a hit.
+            Sits("fight-clean", "Restore HUD", () => Crowd(), Ground, hud: TacSimHudDensityPreset.Cinematic),
+            Sits("fight-compact", "32 of 54 kph", () => Crowd(), Ground, hud: TacSimHudDensityPreset.Compact),
             Sits("fight-map-window", "all loaded", () => AtTheEdge(), Window),
         };
 
@@ -53,11 +56,12 @@ namespace TacSim.Tests
 
         private static JsonNode Ground() => FightFrames.Ground;
 
-        private static ScreenPicture Sits(string id, string words, Func<JsonNode> frame, Func<JsonNode> ground = null, int settle = 60, Action<ScreenStage> then = null) => new ScreenPicture
+        private static ScreenPicture Sits(string id, string words, Func<JsonNode> frame, Func<JsonNode> ground = null, int settle = 60, Action<ScreenStage> then = null, TacSimHudDensityPreset hud = TacSimHudDensityPreset.Standard) => new ScreenPicture
         {
             Settle = settle, Id = id, Room = "simulator", At = "SimulatorArena", Words = words,
             Go = Ways(stage =>
             {
+                stage.Hud.DisplayOptions.SetHudDensityPreset(hud, save: false);
                 FightFrames.Sit(stage, frame(), ground?.Invoke());
                 stage.Hud.Fight.Touch();
             }).Concat(then == null ? Array.Empty<Action<ScreenStage>>() : Ways(then)).ToArray(),

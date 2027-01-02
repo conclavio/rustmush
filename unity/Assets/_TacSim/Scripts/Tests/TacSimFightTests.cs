@@ -159,6 +159,17 @@ namespace TacSim.Tests
             CollectionAssert.AreEquivalent(new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Order, TacSimFightPlace.Drawer }, parts.Where(one => one.Value.IsShown && one.Value.At.width == 380f).Select(one => one.Key));
         }
 
+        /// <summary>A card with two heights and none between them gives more than was wanted. The rest goes to those that gave before it, and not beyond what they ask for.</summary>
+        [Test]
+        public void WhatAFoldedCardLeavesOverGoesBack()
+        {
+            List<(string Where, float Top, float High)> Shared(float room) => TacSimSideColumn.Share(new[] { ("list", 200f), ("fixed", 100f), ("body", 180f) }, new[] { "list", "body" }, one => one == "list" ? 50f : one == "body" ? 36f : 100f, _ => false, room, 0f, one => one == "body");
+            CollectionAssert.AreEqual(new[] { 200f, 100f, 180f }, Shared(480f).Select(one => one.High));
+            CollectionAssert.AreEqual(new[] { 50f, 100f, 180f }, Shared(330f).Select(one => one.High), "the list gives first");
+            CollectionAssert.AreEqual(new[] { 184f, 100f, 36f }, Shared(320f).Select(one => one.High));
+            CollectionAssert.AreEqual(new[] { 50f, 100f, 36f }, Shared(100f).Select(one => one.High), "and then it scrolls");
+        }
+
         /// <summary>A panel stands over the column and the foot, and has the keys. Power, heat and an own loss are still said beside it.</summary>
         [Test]
         public void BesideAPanelTheLineOfAlertsStaysAndIsCutToTheRoom()

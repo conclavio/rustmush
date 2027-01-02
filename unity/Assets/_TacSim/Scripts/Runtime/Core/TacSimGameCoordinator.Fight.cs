@@ -27,10 +27,6 @@ namespace TacSim.Core
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(verb);
             };
-            ArenaStage.OnFireHeldBack += line =>
-            {
-                Hud?.AppendLogLine(TacSimLogLine.AtTheControls(null, MushProtocol.EscapeUnityRichText(line)));
-            };
             ArenaStage.OnWeaponShotFired += isLaser =>
             {
                 if (Audio != null)
@@ -124,17 +120,6 @@ namespace TacSim.Core
                     Hud?.Overlays?.ShowArenaLobbyModal(false);
                     _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                     BindCameraToArenaRig();
-                    string arenaTitle = IsInOpenField
-                        ? $"OPEN FIELD {ArenaStage.OpenField} — {ArenaStage.OpenFieldSite.ToUpperInvariant()} — {ArenaStage.State.Callsign}"
-                        : (_isAboardShip || ArenaStage.IsShipSimBay)
-                        ? $"ONBOARD SIMULATOR — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]"
-                        : $"OOC SIMULATOR ARENA — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]";
-                    string arenaSub = IsInOpenField
-                        ? "WASD: Drive | LMB: Lock | SPACE: Fire"
-                        : (_isAboardShip || ArenaStage.IsShipSimBay)
-                        ? $"ENGINEERING SIM BAY · WASD: Drive | LMB: Lock | SPACE: Fire | EXIT: Step Out"
-                        : $"LIVE MATCH #{ArenaStage.State.MatchId} | WASD: Drive | LMB: Lock | SPACE: Fire";
-                    Hud.UpdateTopBar(arenaTitle, arenaSub);
                 }
                 else if (wasActive)
                 {

@@ -60,6 +60,9 @@ namespace TacSim.World
 
         internal const long OldAfterMs = 2_000L, OldestMs = 3_000L;
 
+        /// <summary>`440 m`, and from a kilometer on `1.1 km`, on the map and in the view.</summary>
+        internal static string Distance(float meters) => meters >= 1_000f ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", meters / 1_000f) : $"{(int)Math.Round(meters)} m";
+
         /// <summary>`seen just now`, and from 2 s on `seen 2 s ago`. It stops at 3 s: the server takes an older one out of the list, and not the client.</summary>
         internal static string Seen(long ageMs) => ageMs < OldAfterMs ? "seen just now" : $"seen {Math.Min(ageMs, OldestMs) / 1_000L} s ago";
         internal static string Read(long ageMs) => ageMs < 1_000L ? "read just now" : ageMs < 60_000L ? $"read {ageMs / 1_000L} s ago" : $"read {ageMs / 60_000L} min ago";

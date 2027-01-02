@@ -161,6 +161,20 @@ namespace TacSim.Tests
             Assert.AreEqual(1, Sent.Count);
         }
 
+        /// <summary>A macro is an act of the screen too: it asks what the act asks, and nothing is called out over the view.</summary>
+        [Test]
+        public void AMacroIsTheActAndCallsNothingOut()
+        {
+            Sit(Lead());
+            Hud.FloatingCallouts.ResetSessionState();
+            Assert.IsTrue(Game.DispatchQuickMacroForTests("Leave", "exit"));
+            CollectionAssert.IsEmpty(Sent);
+            Assert.IsTrue(Fight.AsksToEnd);
+            Assert.IsTrue(Game.DispatchQuickMacroForTests("Scan", "scan"));
+            CollectionAssert.AreEqual(new[] { "scan BA" }, Sent);
+            Assert.AreEqual(string.Empty, Hud.FloatingCallouts.LastShownText);
+        }
+
         // ---- The directory -----------------------------------------------------------------------------------
 
         private TacSimOpsDirectory Directory => Hud.OpsDirectory;

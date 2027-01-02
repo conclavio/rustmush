@@ -51,11 +51,14 @@ namespace TacSim.Tests
         /// <summary>The player sits down with this frame, on this ground: in a pod, or in the field that the frame names.</summary>
         internal static void Sit(ScreenStage stage, JsonNode frame, JsonNode ground = null)
         {
-            if (!frame.ContainsKey("campaign")) TellPod(stage, frame.Str("mode") == "hold" ? 6 : 1);
+            int size = frame.Str("mode") == "hold" ? 6 : 1;
+            if (!frame.ContainsKey("campaign")) TellPod(stage, size);
             var map = ground ?? Yard;
             map["match"] = frame["match"];
             stage.Push("arena.map", map);
             stage.Push("arena.cockpit", frame);
+            // The section of the port says how many fly on each side.
+            if (!frame.ContainsKey("campaign")) stage.Hud.Fight.HearSimulator(JsonNode.Parse($@"{{ ""match_state"": ""running"", ""ai_fill"": {size}, ""slots"": [] }}"));
         }
     }
 }

@@ -241,6 +241,20 @@ namespace TacSim.Tests
 
         [TestCase("tacsim.arena.proving_ground", "Proving ground"), TestCase("fixture_yard", "Fixture yard"), TestCase("", "Map")]
         public void TheNameOfTheGround(string surface, string says) => Assert.AreEqual(says, TacSimFightMapCard.NameOf(surface));
+
+        /// <summary>A figure never lies on a name: the one of the ring steps back, since the line under the map has it.</summary>
+        [Test]
+        public void TheFigureOfTheRingStepsBackForAName()
+        {
+            Push(ScreenPictures.Eleven(), FightFrames.Ground);
+            var layer = Fight.Into(TacSimFightPlace.Map);
+            var ring = layer.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == "GroundMapRing");
+            Assert.IsFalse(ring.gameObject.activeSelf, "the name of a place at the edge stands there");
+            StringAssert.Contains("sight 450 m", Fight.PartOf(TacSimFightPlace.Map).Words);
+            Push(ScreenPictures.Eleven().With(@"{ ""x_cm"": 124000, ""y_cm"": 97000, ""cell"": [124, 97], ""sight_m"": 300, ""contacts"": [] }"));
+            Tick();
+            Assert.IsTrue(ring.gameObject.activeSelf);
+        }
     }
 }
 #endif

@@ -70,7 +70,6 @@ namespace TacSim.UI
         // ---- What they say -----------------------------------------------------------------------------------
 
         private static string Join(params string[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
-        private static string Meters(float meters) => $"{Mathf.RoundToInt(meters)} m";
 
         /// <summary>All of them, the first ones first: the contacts as in the list, then where the machine drives to and the zone, then the other places by their distance.</summary>
         internal static List<One> Of(TacSimFight fight, (int X, int Y)? goal)
@@ -79,9 +78,9 @@ namespace TacSim.UI
             var names = new List<One>();
             if (frame == null) return names;
             foreach (var one in fight.Contacts)
-                names.Add(new One { Key = one.Id, Contact = one.Name, Sign = TacSimContactMarks.Of(one), IsLock = one.Id == frame.LockId, Words = Join(one.Name, one.IsWreck ? "wreck" : null, one.RangeM is { } range ? Meters(range) : null) });
+                names.Add(new One { Key = one.Id, Contact = one.Name, Sign = TacSimContactMarks.Of(one), IsLock = one.Id == frame.LockId, Words = Join(one.Name, one.IsWreck ? "wreck" : null, one.RangeM is { } range ? TacSimFightWords.Distance(range) : null) });
 
-            string Far((int X, int Y) cell) => own is { } at ? Meters(Vector2.Distance(at, TacSimFightMapData.Middle(cell))) : null;
+            string Far((int X, int Y) cell) => own is { } at ? TacSimFightWords.Distance(Vector2.Distance(at, TacSimFightMapData.Middle(cell))) : null;
             var zone = frame.Objective;
             var places = (ground?.Places ?? Array.Empty<TacSimFightMapData.Place>()).Select(place =>
             {

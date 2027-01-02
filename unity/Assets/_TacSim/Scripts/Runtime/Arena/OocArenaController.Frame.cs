@@ -69,7 +69,7 @@ namespace TacSim.Arena
             OnGroundTold?.Invoke();
             // Each window of a large ground is another answer. The player is told of the first one.
             if (!isNews) return;
-            string safeDisplay = MushProtocol.EscapeUnityRichText(decoded.DisplayName);
+            string safeDisplay = MushProtocol.EscapeUnityRichText(TacSim.UI.TacSimFightMapCard.NameOf(decoded.DisplayName));
             OnArenaCombatLog?.Invoke($"The ground of <b>{safeDisplay}</b> is loaded: {decoded.Width} by {decoded.Height}, {decoded.KeySpots.Count} key spots.");
         }
 

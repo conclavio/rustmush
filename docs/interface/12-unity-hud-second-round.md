@@ -788,7 +788,7 @@ What it does is in [07](07-unity-client.md#the-fight). The pictures to put besid
 | 16a-5 | `fight-more`, `fight-more-cold`, `fight-concede`, `rules-none`, `rules-four`, `rules-six`, `rules-percent` |
 | 16b-1 | `squad-leader`, `squad-two`, `squad-ordered`, `squad-run-out`, `squad-holds-fire`, `squad-places`, `squad-support`, `squad-refused`, `squad-unread`, `squad-pair` |
 | 16b-2 | `squad-to-me`, `squad-to-me-short`, `squad-answered` |
-| Without a board | `fight-hurt`, `fight-body-tank`, `fight-body-biped`, `fight-drill`, `fight-short`, `fight-wreck`, `fight-field`, `fight-field-line`, `fight-map-window`, `fight-no-map`, `fight-log-open`, `fight-optics`, `fight-jammer`, `fight-immobile`, `fight-exit-center`, `fight-exit-bay`, `fight-refused`, `fight-line-lost`, `fight-beside-panel`, `fight-alerts`, `rules-no-room`, `rules-rom`, `rules-and-order`, `fight-palette`, `fight-directory`, `fight-directory-now`, `fight-signals` |
+| Without a board | `fight-hurt`, `fight-body-tank`, `fight-body-biped`, `fight-drill`, `fight-short`, `fight-wreck`, `fight-field`, `fight-field-line`, `fight-map-window`, `fight-no-map`, `fight-log-open`, `fight-optics`, `fight-jammer`, `fight-immobile`, `fight-exit-center`, `fight-exit-bay`, `fight-refused`, `fight-line-lost`, `fight-beside-panel`, `fight-alerts`, `fight-clean`, `fight-compact`, `rules-no-room`, `rules-rom`, `rules-and-order`, `fight-palette`, `fight-directory`, `fight-directory-now`, `fight-signals` |
 | The parts alone | `kit-fight` |
 
 ### What differs from the boards

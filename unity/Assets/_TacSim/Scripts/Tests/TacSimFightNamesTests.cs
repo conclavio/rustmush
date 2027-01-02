@@ -281,6 +281,31 @@ namespace TacSim.Tests
             Push(JsonNode.Parse(@"{ ""seated"": false }"));
             Assert.IsFalse(marks.OnlyHits);
         }
+
+        /// <summary>Amber is the quest's. Here a lost part is told by its strokes, and not by a color.</summary>
+        [Test]
+        public void TheMarkOfALostPartHasLongerStrokesAndNoAmber()
+        {
+            Crowd();
+            (float Length, Color Ink) Of(ArenaHitmarkerKind kind)
+            {
+                Hud.TacticalBrackets.TriggerArenaHitmarker(kind);
+                Hud.TacticalBrackets.StepCombatFeedbackForTests(0.01f);
+                var stroke = Hud.GetComponentsInChildren<UnityEngine.UI.Image>(true).First(one => one.name == "HitTick_0");
+                return (stroke.rectTransform.sizeDelta.x * stroke.rectTransform.sizeDelta.y, stroke.color);
+            }
+            var (hit, lost) = (Of(ArenaHitmarkerKind.Hit), Of(ArenaHitmarkerKind.SectionCrit));
+            Assert.Greater(lost.Length, 1.5f * hit.Length);
+            Assert.Greater(lost.Ink.b, 0.7f);
+            Assert.AreEqual(1.0f, Of(ArenaHitmarkerKind.Kill).Ink.r);
+        }
+
+        [Test]
+        public void FarThingsAreInKilometersAsOnTheMap()
+        {
+            Assert.AreEqual("440 m", TacSimFightWords.Distance(440.4f));
+            Assert.AreEqual("1.1 km", TacSimFightWords.Distance(1_087f));
+        }
     }
 }
 #endif

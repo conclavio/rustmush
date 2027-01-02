@@ -34,7 +34,7 @@ namespace TacSim.Tests
             RightSide("fight-body-tank", "armor 15 of 120", () => FightFrames.Hold.With(TankHurt), stage => stage.Hud.Fight.BodyIsOpen = true),
             RightSide("fight-body-biped", "no front armor", () => Biped().With(BipedHurt)),
             RightSide("fight-drill", "time to beat 3:00", () => Biped().With(FightFrames.Ship).With(@"{ ""t_ms"": 19000, ""time_left_ms"": 881000, ""ship_sim"": { ""hull_name"": ""Salt Moth"", ""others"": false, ""drill_title"": ""Belt Gunnery Qualification"", ""target_s"": 180, ""docked"": false, ""voyage_dest"": ""Ceres Freeport"", ""voyage_eta_s"": 29 } }")),
-            RightSide("fight-short", "Hold · 6 v 6", () => FightFrames.Hold.With(@"{ ""time_left_ms"": 107000, ""score"": { ""text"": ""31/52 shots hit (59%), 2 kills"" } }"), stage => stage.Hud.Fight.HearSimulator(JsonNode.Parse(@"{ ""match_state"": ""running"", ""ai_fill"": 6, ""slots"": [] }"))),
+            RightSide("fight-short", "Hold · 6 v 6", () => FightFrames.Hold.With(@"{ ""time_left_ms"": 107000, ""score"": { ""text"": ""31/52 shots hit (59%), 2 kills"" } }")),
             RightSide("fight-wreck", "A wreck has no sensors.", () => Biped().With(BipedHurt).With(@"{ ""wreck"": true, ""weapons"": [], ""notices"": [{ ""kind"": ""destroyed"", ""text"": ""Your tank is destroyed. The match runs on without you: wait it out, or EXIT."" }] }")),
             RightSide("fight-crowd", "left arm gone", () => Eleven()),
             RightSide("fight-crowd-open", "no front armor", () => Eleven(), stage => stage.Hud.Fight.BodyIsOpen = true),

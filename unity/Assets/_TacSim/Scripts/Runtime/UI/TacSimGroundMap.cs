@@ -336,6 +336,8 @@ namespace TacSim.UI
             _names = TacSimChartNames.Place(_marks, Size, mark => WidthOf(mark.Name), key => _sides.TryGetValue(key ?? string.Empty, out var side) ? side : (TacSimChartSide?)null, others: _blocks.Select(block => block.Box).Append(BarBox(perMeter)));
             _sides.Clear();
             foreach (var name in _names) _sides[name.Mark.Key ?? string.Empty] = name.Side;
+            // The figure of the ring goes before a name, a mark or a pill does: the line under the map has it too.
+            if (_ringBox is { } figure && (_names.Any(name => name.Box.Overlaps(figure)) || pills.Any(pill => new Rect(pill.At.x - PillSize / 2f, pill.At.y - PillSize / 2f, PillSize, PillSize).Overlaps(figure)) || _marks.Any(mark => Grown(figure, TacSimGroundMarks.Radius).Contains(mark.At)))) TacSimKitWords.Switch(_ringWords.Root, false);
             foreach (var mark in _marks.Where(mark => mark.HasDiamond))
             {
                 var place = TacSimChartNames.DiamondOf(mark, _names.Find(name => name.Mark == mark)?.Side).center;
@@ -353,6 +355,9 @@ namespace TacSim.UI
             PutBar(perMeter);
         }
 
+        /// <summary>Where the figure of the ring stands, or null.</summary>
+        private Rect? _ringBox;
+
         /// <summary>What lies under the marks of a fight: the square that is held, the ways, and the ring of the sight with its figure.</summary>
         private void PutMore(List<TacSimChartLines.Line> into, float perMeter)
         {
@@ -366,6 +371,7 @@ namespace TacSim.UI
             }
             foreach (var (from, to, ink) in _more.Ways) into.Add(new TacSimChartLines.Line(new[] { PlaceOf(from), PlaceOf(to) }, ink, 1.5f, 6f, 4f));
             var ring = _more.Ring;
+            _ringBox = null;
             if (_ringWords != null) TacSimKitWords.Switch(_ringWords.Root, ring != null);
             if (!(ring is { } sight)) return;
             Vector2 at = PlaceOf(sight.At);
@@ -378,6 +384,7 @@ namespace TacSim.UI
             var spot = new Vector2(Mathf.Round(Mathf.Clamp(at.x - wide / 2f, 2f, Size.x - wide - 2f)), Mathf.Round(Mathf.Clamp(at.y - radius - LetterLine / 2f, 2f, Size.y - LetterLine - 2f)));
             bool isSeen = Mathf.Abs(Vector2.Distance(new Vector2(spot.x + wide / 2f, spot.y + LetterLine / 2f), at) - radius) <= LetterLine;
             TacSimKitWords.Switch(_ringWords.Root, isSeen);
+            _ringBox = isSeen ? new Rect(spot.x, spot.y, wide, LetterLine) : (Rect?)null;
             TacSimKitWords.Stand(_ringWords.Root, spot.x, spot.y, wide, LetterLine);
             TacSimKitWords.Stand(_ringWords.Name.rectTransform, TacSimChartNames.PlatePad, 0f, wide - 2f * TacSimChartNames.PlatePad, LetterLine);
         }
