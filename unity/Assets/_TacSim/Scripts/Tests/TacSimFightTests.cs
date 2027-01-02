@@ -158,8 +158,13 @@ namespace TacSim.Tests
             Assert.AreEqual(new Rect(width - 404f, 124f, 380f, height - 144f), Fight.PlaceOf(TacSimFight.ColumnBox));
             var foot = Fight.PlaceOf(TacSimFight.FootBox);
             Assert.AreEqual((TacSimSlotBar.LeftOn(width), 720f, height - 20f, 108f), (foot.x, foot.width, foot.yMax, foot.height));
-            Assert.AreEqual(new Rect(0f, 0f, 720f, 44f), _parts[TacSimFightPlace.Drive].At);
-            Assert.AreEqual(new Rect(0f, 52f, 720f, 56f), _parts[TacSimFightPlace.Slots].At);
+            Rect In(string name)
+            {
+                var box = (RectTransform)Fight.Into(TacSimFightPlace.Slots).Find(name);
+                return new Rect(box.offsetMin.x, -box.offsetMax.y, box.sizeDelta.x, box.sizeDelta.y);
+            }
+            Assert.AreEqual(new Rect(0f, 0f, 720f, 44f), In("DriveStrip"));
+            Assert.AreEqual(new Rect(0f, 52f, 720f, 56f), In("SlotBar"));
             var alert = Fight.PlaceOf(TacSimFight.AlertBox);
             Assert.AreEqual((foot.x, foot.y - 6f), (alert.x, alert.yMax), "it grows upward from there");
             Assert.Less(foot.xMax, width - 404f - 15f, "nothing lies on the column");

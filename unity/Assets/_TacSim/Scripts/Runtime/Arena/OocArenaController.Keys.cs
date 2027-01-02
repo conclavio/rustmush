@@ -642,12 +642,13 @@ namespace TacSim.Arena
             {
                 if (!wrecked)
                 {
-                    PlayerRig?.PlayWeaponRecoil();
+                    // A switch and a rule are no shot.
                     if (!low.StartsWith("fire hold", StringComparison.Ordinal) &&
                         !low.StartsWith("fire free", StringComparison.Ordinal) &&
                         low.IndexOf(" when ", StringComparison.Ordinal) < 0 &&
                         !low.EndsWith(" off", StringComparison.Ordinal))
                     {
+                        PlayerRig?.PlayWeaponRecoil();
                         bool isLaser = low.IndexOf("laser", StringComparison.Ordinal) >= 0;
                         TriggerPlayerMuzzleFlash(isLaser);
                     }

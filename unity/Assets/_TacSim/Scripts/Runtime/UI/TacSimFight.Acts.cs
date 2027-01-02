@@ -76,6 +76,15 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>What waits for its second press ends the player's part in the match, or the match.</summary>
+        internal bool AsksToEnd => Frame != null && new[] { Exit, Concede, Abort }.Any(Acts.IsArmed);
+
+        /// <summary>The act that an alert offers, by its id, or null.</summary>
+        internal TacSimAct ActOf(string id) => id switch { StartupId => Startup, GateId => Gate, NextId => Next, _ => null };
+
+        /// <summary>The machine drives to this place now.</summary>
+        internal bool DrivesTo(TacSimFightMapData.Place place) => Frame?.Goal is { } goal && goal == place.Cell;
+
         // ---- Why one is off ----------------------------------------------------------------------------------
 
         private static string First(params string[] reasons) => reasons.FirstOrDefault(reason => !string.IsNullOrEmpty(reason));
@@ -90,7 +99,7 @@ namespace TacSim.UI
         private TacSimAct Act(string id, string label, string command, string why = null, string names = null, string cap = null, string asks = null, TacSimKitKind kind = TacSimKitKind.Normal)
         {
             why = First(Frame == null ? TacSimFightWords.NotSeated : null, why);
-            var act = new TacSimAct { Id = id, Label = label, Command = why == null ? command : null, Reason = why, Names = why == null ? names : null, Cap = cap, Kind = kind };
+            var act = new TacSimAct { Id = id, Label = label, Command = why == null ? command : null, Reason = why, Names = why == null ? names : null, Cap = cap, Kind = kind, IsKeyOff = KeysAreTaken };
             if (asks != null) act.Asks = asks;
             return act;
         }
@@ -113,7 +122,7 @@ namespace TacSim.UI
 
         private TacSimAct WithNumber(TacSimAct act)
         {
-            act.IsKeyOff = NumbersRest;
+            act.IsKeyOff |= NumbersRest;
             return act;
         }
 
@@ -205,8 +214,8 @@ namespace TacSim.UI
 
         // ---- What is seen, and the way out -------------------------------------------------------------------
 
-        internal TacSimAct Camera => new TacSimAct { Id = CameraId, Label = "Camera", Cap = "V", Local = () => OnCamera?.Invoke() };
-        internal TacSimAct Optics => new TacSimAct { Id = OpticsId, Label = "Optics", Cap = "Q", Local = () => OnOptics?.Invoke() };
+        internal TacSimAct Camera => new TacSimAct { Id = CameraId, Label = "Camera", Cap = "V", IsKeyOff = KeysAreTaken, Local = () => OnCamera?.Invoke() };
+        internal TacSimAct Optics => new TacSimAct { Id = OpticsId, Label = "Optics", Cap = "Q", IsKeyOff = KeysAreTaken, Local = () => OnOptics?.Invoke() };
 
         /// <summary>
         /// It cannot be undone, so it asks, and says what follows by the place. In a field there is no pod to step out of. It has no key.

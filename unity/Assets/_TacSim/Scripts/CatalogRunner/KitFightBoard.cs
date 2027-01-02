@@ -17,8 +17,7 @@ namespace TacSim.Tests
     {
         internal const string Title = "A fight: eight slots, alerts, the map of any ground, marks, pills, steps and chips";
 
-        /// <summary>The widths of eight slots on 720, measured with the real letters by the longest words of each. They fill it to the pixel.</summary>
-        internal static readonly float[] Shares = { 92f, 92f, 112f, 71f, 91f, 88f, 77f, 62f };
+        private static float[] Shares => TacSimFightSlots.Shares;
 
         private static void Caption(Transform on, string words, float x, float y)
         {
@@ -46,10 +45,10 @@ namespace TacSim.Tests
 
         // ---- The slots ---------------------------------------------------------------------------------------
 
-        internal static TacSimSlot Slot(int at, string name, string second, string why = null, float? waits = null, string names = null) => new TacSimSlot
+        internal static TacSimSlot Slot(int at, string name, string second, string why = null, float? waits = null, string names = null, string cap = null) => new TacSimSlot
         {
             Share = Shares[at], Second = second,
-            Act = new TacSimAct { Id = $"kit:{name}", Label = name, Command = why == null ? "example" : null, Reason = why, Waits = waits, Names = names, Kind = name == "Exit" ? TacSimKitKind.Destructive : TacSimKitKind.Normal },
+            Act = new TacSimAct { Id = $"kit:{name}", Label = name, Command = why == null ? "example" : null, Reason = why, Waits = waits, Names = names, Cap = cap ?? (at < 3 ? $"{at + 1}" : new[] { "N", "F", "V", "Q", string.Empty }[at - 3]), Kind = name == "Exit" ? TacSimKitKind.Destructive : TacSimKitKind.Normal },
         };
 
         private static void Slots(RectTransform board, float x, float y)
@@ -69,7 +68,7 @@ namespace TacSim.Tests
             Row("Lost, too hot, empty, fire held", null, new[] { Slot(0, "Cannon", "lost", "The cannon is lost."), Slot(1, "Laser", "too hot · Space", "Too hot for the laser: 52 of 60."), Slot(2, "Machine gun", "0 · empty", "The machine gun is empty.") }.Concat(Rest("Free fire")).ToArray());
             Row("Power off", null, new[] { Slot(0, "Cannon", "22 · 15.0 s", off), Slot(1, "Laser", "ready", off), Slot(2, "Machine gun", "600 · ready", off), Slot(3, "Scan", "in the log", off) }.Concat(Rest().Skip(1)).ToArray());
             Row("A neutral is asked about: slot 1 was pressed", null, new[] { Slot(0, "Cannon", "22 · Space", waits: 0.6f), Slot(1, "Laser", "ready"), Slot(2, "Machine gun", "600 · ready") }.Concat(Rest()).ToArray());
-            Row("Two guns: the rest moves up and grows", null, new[] { Slot(0, "Cannon", "22 · Space"), Slot(2, "Machine gun", "600 · ready") }.Concat(Rest()).ToArray());
+            Row("Two guns: the rest moves up and grows", null, new[] { Slot(0, "Cannon", "22 · Space"), Slot(2, "Machine gun", "600 · ready", cap: "2") }.Concat(Rest()).ToArray());
         }
 
         // ---- The line of alerts ------------------------------------------------------------------------------
