@@ -30,7 +30,6 @@ namespace TacSim.Core
             ArenaStage.OnFireHeldBack += line =>
             {
                 Hud?.AppendLogLine(TacSimLogLine.AtTheControls(null, MushProtocol.EscapeUnityRichText(line)));
-                Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.78f, 0.32f, 1f), 2.4f);
             };
             ArenaStage.OnWeaponShotFired += isLaser =>
             {
@@ -40,6 +39,7 @@ namespace TacSim.Core
                     else Audio.PlayRailgunCrack();
                 }
                 CameraRig?.TriggerCameraShake(isLaser ? 0.14f : 0.38f, isLaser ? 0.16f : 0.28f);
+                if (!TellsOverView) return;
                 Hud?.FloatingCallouts?.ShowCallout(
                     isLaser ? "LASER STRIKE" : "MAIN GUN SALVO",
                     isLaser ? new Color(1f, 0.36f, 0.42f, 1f) : new Color(1f, 0.84f, 0.34f, 1f));
@@ -47,17 +47,11 @@ namespace TacSim.Core
             ArenaStage.OnPlayerArmorDamaged += (facetLabel, deltaPct, internalHit) =>
             {
                 CameraRig?.TriggerCameraShake(internalHit ? 0.72f : 0.45f, internalHit ? 0.42f : 0.30f);
-                Hud?.TacticalBrackets?.TriggerDirectionalDamageArc(facetLabel, internalHit);
                 if (Audio != null)
                 {
                     if (internalHit) Audio.PlayRedAlertKlaxon();
                     else Audio.PlayArmorImpactThud();
                 }
-                string safeFacet = MushProtocol.EscapeUnityRichText(facetLabel ?? "HULL");
-                Hud?.FloatingCallouts?.ShowCallout(
-                    internalHit ? $"INTERNAL BREACH -{deltaPct}%!" : $"{safeFacet} ARMOR HIT -{deltaPct}%",
-                    internalHit ? new Color(1f, 0.20f, 0.18f, 1f) : new Color(1f, 0.62f, 0.22f, 1f),
-                    internalHit ? 2.4f : 1.7f);
             };
             ArenaStage.OnArenaNoticeReceived += HandleArenaCombatNotice;
             ArenaStage.OnRequestArenaMapSubscribe += () =>
@@ -84,13 +78,17 @@ namespace TacSim.Core
             ArenaStage.OnNoticesRead += notices => Hud?.CommsLog?.TakeSides(notices.Select(one => (one.Text, TacSimLogLine.SideOf(one.Kind))));
             ArenaStage.OnNewDetachmentOrderReceived += ord =>
             {
-                if (ord == null) return;
-                Audio?.PlayMarketChime();
-                Hud?.FloatingCallouts?.ShowCallout($"ORDER FROM {ord.From.ToUpperInvariant()}: {ord.Objective}", new Color(1.0f, 0.86f, 0.34f, 1f), 2.8f);
+                if (ord != null) Audio?.PlayMarketChime();
             };
             ArenaStage.OnToggleCameraViewRequested += ToggleGroundVehicleCameraMode;
             ArenaStage.OnCycleOpticsZoomRequested += CycleArenaOpticsZoom;
-            ArenaStage.OnFightFrame += frame => Hud?.Fight?.Hear(frame);
+            ArenaStage.OnFightFrame += frame =>
+            {
+                if (!(Hud?.Fight is { } screen)) return;
+                var before = screen.Frame;
+                screen.Hear(frame);
+                ShowOwnHits(before, screen.Frame);
+            };
             ArenaStage.OnGroundTold += () => Hud?.Fight?.Touch();
             ArenaStage.ScreenHasKeys = () => Hud != null && Hud.IsFighting;
             ArenaStage.OnFightKey = (key, shift) => Hud?.Fight?.PressKey(key, shift) == true;
@@ -350,33 +348,26 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>
+        /// What happens in a fight is seen and heard here: the mark of a hit, a shake, a sound. The words for it are the server's own line in the log, and what it
+        /// changed stands on the cards and the slots, so nothing is called out over the view.
+        /// </summary>
         private void HandleArenaCombatNotice(ArenaCombatNotice notice)
         {
             if (notice == null || string.IsNullOrEmpty(notice.Kind)) return;
-            string safeDesig = MushProtocol.EscapeUnityRichText(notice.Designator ?? string.Empty);
-            string safeSec = MushProtocol.EscapeUnityRichText((notice.Section ?? string.Empty).Replace("_", " ").ToUpperInvariant());
             switch (notice.Kind)
             {
                 case "kill":
                     Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Kill);
                     CameraRig?.TriggerCameraShake(0.32f, 0.28f);
                     Audio?.PlayKillConfirmChord();
-                    Hud?.FloatingCallouts?.ShowMilestoneBanner(
-                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.ScoreKills ?? 1, safeDesig),
-                        new Color(1.0f, 0.30f, 0.20f, 0.96f),
-                        3.0f);
                     break;
                 case "target_section_lost":
                     Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.SectionCrit);
                     Audio?.PlayHitConfirmTick(isCrit: true);
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        $"{safeDesig} {safeSec} DESTROYED!",
-                        new Color(1.0f, 0.74f, 0.18f, 1f), 2.2f);
                     break;
                 case "locked":
                     Audio?.PlayTargetLockTone();
-                    if (!string.IsNullOrEmpty(safeDesig))
-                        Hud?.FloatingCallouts?.ShowCallout($"LOCK ACQUIRED: {safeDesig}", new Color(1.0f, 0.88f, 0.36f, 1f), 1.3f);
                     break;
                 case "hit":
                     Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Hit);
@@ -389,51 +380,43 @@ namespace TacSim.Core
                 case "struck_spent":
                     Audio?.PlayArmorImpactThud();
                     CameraRig?.TriggerCameraShake(0.24f, 0.18f);
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc(string.IsNullOrEmpty(safeSec) ? "FRONT" : safeSec, internalBreach: false);
                     break;
                 case "emcon_on":
                     Audio?.PlayRadarScanPing();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        notice.DetailRadiusM > 1f ? $"ECM POD ACTIVE ({notice.DetailRadiusM:0}m)" : "ECM POD ACTIVE",
-                        new Color(0.80f, 0.54f, 1.0f, 1f), 1.8f);
                     break;
                 case "emcon_off":
                     Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout("EMCON SILENT", new Color(0.54f, 0.82f, 0.96f, 1f), 1.6f);
                     break;
                 case "section_lost":
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc("INTERNALS", internalBreach: true);
                     CameraRig?.TriggerCameraShake(0.65f, 0.38f);
                     Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        $"SECTION LOST: {(string.IsNullOrEmpty(safeSec) ? "HULL" : safeSec)}!",
-                        new Color(1.0f, 0.20f, 0.18f, 1f), 2.6f);
                     break;
                 case "destroyed":
-                    Hud?.TacticalBrackets?.TriggerDirectionalDamageArc("INTERNALS", internalBreach: true);
                     CameraRig?.TriggerCameraShake(0.90f, 0.55f);
                     Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("VEHICLE DESTROYED!", new Color(1.0f, 0.18f, 0.16f, 1f), 3.2f);
                     break;
                 case "disabled":
                     Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("MOBILITY DISABLED!", new Color(1.0f, 0.52f, 0.18f, 1f), 2.4f);
-                    break;
-                case "refused":
-                case "blocked":
-                    string reason = !string.IsNullOrEmpty(notice.Refusal) ? notice.Refusal : notice.Cause;
-                    if (!string.IsNullOrEmpty(reason))
-                        Hud?.FloatingCallouts?.ShowCallout($"ORDER {notice.Kind.ToUpperInvariant()}: {reason.ToUpperInvariant()}", new Color(1.0f, 0.62f, 0.22f, 1f), 1.8f);
                     break;
                 case "receiver_degraded":
                     Audio?.PlayRedAlertKlaxon();
-                    Hud?.FloatingCallouts?.ShowCallout("ECM JAMMING DETECTED!", new Color(1.0f, 0.72f, 0.22f, 1f), 2.2f);
                     break;
                 case "drive_arrived":
                     Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout("WAYPOINT ARRIVED", new Color(0.32f, 0.96f, 1.0f, 1f), 1.6f);
                     break;
             }
+        }
+
+        /// <summary>A replay has no cards that say what the camera and a shot do, so there a word over the view does.</summary>
+        private bool TellsOverView => ArenaStage == null || !ArenaStage.IsArenaActive;
+
+        /// <summary>The edge of the picture at each side from which an own plate was hit, or all four where only the inside was: then nobody knows the side.</summary>
+        private void ShowOwnHits(TacSimFightFrame before, TacSimFightFrame now)
+        {
+            var (sides, isHurt) = TacSimFightHits.Between(before, now);
+            if (!isHurt || Hud.TacticalBrackets == null) return;
+            foreach (string side in sides) Hud.TacticalBrackets.TriggerDirectionalDamageArc(side, internalBreach: false);
+            if (sides.Count == 0) Hud.TacticalBrackets.TriggerDirectionalDamageArc("HULL", internalBreach: true);
         }
 
         private void BindCameraToArenaRig()
@@ -456,17 +439,17 @@ namespace TacSim.Core
             if (CameraRig.Mode == CameraRigMode.GroundVehicleChase)
             {
                 CameraRig.SetMode(CameraRigMode.GroundVehicleCupola);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: COMMANDER CUPOLA", new Color(0.56f, 0.92f, 1f, 1f), 1.3f);
+                if (TellsOverView) Hud?.FloatingCallouts?.ShowCallout("CAMERA: COMMANDER CUPOLA", new Color(0.56f, 0.92f, 1f, 1f), 1.3f);
             }
             else if (CameraRig.Mode == CameraRigMode.GroundVehicleCupola)
             {
                 CameraRig.SetMode(CameraRigMode.GroundVehicleOverhead);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: TACTICAL OVERHEAD", new Color(0.65f, 0.95f, 0.72f, 1f), 1.3f);
+                if (TellsOverView) Hud?.FloatingCallouts?.ShowCallout("CAMERA: TACTICAL OVERHEAD", new Color(0.65f, 0.95f, 0.72f, 1f), 1.3f);
             }
             else
             {
                 CameraRig.SetMode(CameraRigMode.GroundVehicleChase);
-                Hud?.FloatingCallouts?.ShowCallout("CAMERA: CHASE VIEW", new Color(0.75f, 0.90f, 1f, 1f), 1.3f);
+                if (TellsOverView) Hud?.FloatingCallouts?.ShowCallout("CAMERA: CHASE VIEW", new Color(0.75f, 0.90f, 1f, 1f), 1.3f);
             }
             Hud?.Overlays?.UpdateArenaOpticsButton(CameraRig.ArenaOpticsZoomLevel);
             Hud?.ReplayHud?.UpdateOpticsButton(CameraRig.ArenaOpticsZoomLevel);
@@ -483,6 +466,7 @@ namespace TacSim.Core
             Audio?.PlayUiClick();
             Hud?.Overlays?.UpdateArenaOpticsButton(level);
             Hud?.ReplayHud?.UpdateOpticsButton(level);
+            if (!TellsOverView) return;
             string label = level == 2
                 ? "OPTICS: 4.0x SNIPER ZOOM"
                 : (level == 1 ? "OPTICS: 2.5x GUNNER ZOOM" : "OPTICS: 1.0x WIDE VIEW");

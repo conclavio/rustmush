@@ -138,7 +138,8 @@ namespace TacSim.World
         int ITacSimMapGround.CellsWide => WholeWidth;
         int ITacSimMapGround.CellsHigh => WholeHeight;
         int ITacSimMapGround.Fine => 1;
-        (int X, int Y) ITacSimMapGround.CellAt(Vector2 meters) => CellAt(meters);
+        /// <summary>A press on ground that is not loaded means that ground, and not the edge of the window.</summary>
+        (int X, int Y) ITacSimMapGround.CellAt(Vector2 meters) => (Mathf.Clamp(Mathf.FloorToInt(meters.x / MetersOfCell), 0, WholeWidth - 1), Mathf.Clamp(Mathf.FloorToInt(meters.y / MetersOfCell), 0, WholeHeight - 1));
         bool ITacSimMapGround.SameGroundAs(ITacSimMapGround other) => HasGroundOf(other as TacSimFightMapData);
 
         private const int StripeEvery = 8, StripeWide = 2;

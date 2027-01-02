@@ -111,7 +111,6 @@ namespace TacSim.Tests
         [TestCase("trade-exchange", true)]
         [TestCase("space-bridge", false)]
         [TestCase("space-docking", false)]
-        [TestCase("cockpit-seat", false)]
         [TestCase("replay-match", false)]
         public void TheHeaderAndTheDeckAreForTheWalk_AndTheStripTheFrameAndTheMinimapForTheRest(string id, bool walks) => With(id, stage =>
         {
@@ -123,6 +122,13 @@ namespace TacSim.Tests
             stage.Hud.DisplayOptions.ToggleCinematicHudMode();
             foreach (string part in OnFoot) Assert.AreEqual(walks, IsOn(stage, part), $"{part} is back");
             foreach (string part in Else) Assert.AreEqual(!walks, IsOn(stage, part), $"{part} is back");
+        });
+
+        [Test]
+        public void AFightHasTheHeaderAndNoneOfTheOthers() => With("cockpit-seat", stage =>
+        {
+            Assert.IsTrue(IsOn(stage, "PlaceHeader"));
+            foreach (string part in Else.Append("DeckMap")) Assert.IsFalse(IsOn(stage, part), part);
         });
 
         [Test]

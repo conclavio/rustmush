@@ -36,6 +36,8 @@ namespace TacSim.UI
         internal float? Heading;
         /// <summary>Outside the picture it stands at the edge as an arrow with its name. Otherwise it is not there.</summary>
         internal bool StaysAtEdge = true;
+        /// <summary>A light ring around it: the one that is locked.</summary>
+        internal bool IsRinged;
     }
 
     /// <summary>What a fight has on its map beside things: a part of the ground that is shown, a square that is held, lines and rings. All in meters.</summary>
@@ -90,6 +92,8 @@ namespace TacSim.UI
         private readonly RawImage _ground;
         private readonly RectTransform _namesLayer;
         private readonly TacSimChartLines _squares, _lines;
+        /// <summary>Over the round plates of the places: the one that is locked. And then the own machine, which nothing hides.</summary>
+        private TacSimChartLines _over;
         private readonly Image _own;
         private readonly Text _measure, _barWords;
         private readonly RectTransform _barPlate;
@@ -275,6 +279,7 @@ namespace TacSim.UI
             var inside = new Rect(Vector2.zero, Size);
             var squares = new List<TacSimChartLines.Line>();
             var lines = new List<TacSimChartLines.Line>();
+            var over = new List<TacSimChartLines.Line>();
             _marks = new List<TacSimChartMark>();
             PutBlocks(squares, inside);
             PutMore(squares, perMeter);
@@ -306,7 +311,7 @@ namespace TacSim.UI
                 }
                 if (thing.Heading != null && isIn) own = thing;
                 else if (isIn && thing.Pill != null) pills.Add((at, thing));
-                else if (isIn && thing.Contact != TacSimContactSign.None) TacSimContactMarks.Draw(lines, at, thing.Contact, ink);
+                else if (isIn && thing.Contact != TacSimContactSign.None) TacSimContactMarks.Draw(thing.IsRinged ? over : lines, at, thing.Contact, ink);
                 else if (isIn) TacSimGroundMarks.Draw(lines, at, thing.Mark, ink);
                 else if (!thing.StaysAtEdge) continue;
                 else
@@ -319,6 +324,7 @@ namespace TacSim.UI
                     (atEdge, reach) = (true, TacSimGroundMarks.Radius);
                 }
                 if (isPointed) lines.Add(TacSimChartLines.Line.Ring(at, reach + 4f, TacSimPalette.Cyan, 1.5f));
+                else if (thing.IsRinged && !atEdge) over.Add(TacSimChartLines.Line.Ring(at, reach + 4f, TacSimPalette.Text, 1.5f));
                 _marks.Add(new TacSimChartMark
                 {
                     Key = thing.Key, At = at, Reach = thing.Mark.Sign == TacSimGroundSign.None && thing.Heading == null && thing.Contact == TacSimContactSign.None && thing.Pill == null ? 0f : reach + 1f, Gap = reach + NameGap, Name = atEdge ? thing.NameAtEdge ?? thing.Name : thing.Name,
@@ -338,9 +344,12 @@ namespace TacSim.UI
             }
             _squares.Show(squares);
             _lines.Show(lines);
+            if (over.Count > 0 || _over != null) (_over ??= Layer("GroundMapOver")).Show(over);
             WriteNames();
             WriteLetters();
             WritePills(pills);
+            // A map without places has nothing that could lie on the arrow but names, and those keep off it.
+            if (pills.Count > 0) _own.transform.SetAsLastSibling();
             PutBar(perMeter);
         }
 
@@ -366,7 +375,7 @@ namespace TacSim.UI
             _ringWords.Name.text = sight.Says;
             float wide = Mathf.Ceil(_ringWords.Name.preferredWidth) + 2f * TacSimChartNames.PlatePad;
             // On the ring where that is in the picture: in the north, and else where it is nearest to it.
-            var spot = new Vector2(Mathf.Clamp(at.x - wide / 2f, 2f, Size.x - wide - 2f), Mathf.Clamp(at.y - radius - LetterLine / 2f, 2f, Size.y - LetterLine - 2f));
+            var spot = new Vector2(Mathf.Round(Mathf.Clamp(at.x - wide / 2f, 2f, Size.x - wide - 2f)), Mathf.Round(Mathf.Clamp(at.y - radius - LetterLine / 2f, 2f, Size.y - LetterLine - 2f)));
             bool isSeen = Mathf.Abs(Vector2.Distance(new Vector2(spot.x + wide / 2f, spot.y + LetterLine / 2f), at) - radius) <= LetterLine;
             TacSimKitWords.Switch(_ringWords.Root, isSeen);
             TacSimKitWords.Stand(_ringWords.Root, spot.x, spot.y, wide, LetterLine);
@@ -538,8 +547,8 @@ namespace TacSim.UI
         {
             if (_data == null) return;
             if (PressThing != null && KeyAt(at) is { } key && PressThing(key)) return;
-            var (x, y) = _data.CellAt(MetersAt(at));
-            OnCell?.Invoke(x, y);
+            if (!(CellUnder(at) is { } cell)) return;
+            OnCell?.Invoke(cell.X, cell.Y);
         }
 
         /// <summary>The pointer is here, or has left.</summary>
@@ -547,8 +556,15 @@ namespace TacSim.UI
         {
             if (_data == null || at == null && !_isOver) return;
             _isOver = at != null;
-            OnOver?.Invoke(at is { } place ? _data.CellAt(MetersAt(place)) : ((int, int)?)null);
+            OnOver?.Invoke(at is { } place ? CellUnder(place) : null);
             OnThing?.Invoke(at is { } over ? KeyAt(over) : null);
+        }
+
+        /// <summary>The cell there. A picture that shows a part can go beyond the ground, and there is no cell there.</summary>
+        private (int X, int Y)? CellUnder(Vector2 at)
+        {
+            var meters = MetersAt(at);
+            return _more.View != null && !_data.Shown.Contains(meters) ? ((int, int)?)null : _data.CellAt(meters);
         }
 
         private string KeyAt(Vector2 at)

@@ -256,7 +256,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(165000L, arena.State.ArenaClockMs);
                 Assert.AreEqual(140f, arena.State.EcmRadiusMeters, 0.1f);
                 Assert.IsTrue(arena.State.IsEcmJammingActive);
-                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "3D Primary Weapon Envelope Ring must be visible when weapon has max range > 15m");
                 Assert.IsTrue(arena.IsEcmJammerRingVisible, "3D ECM Jammer Dome Ring must be visible when ECM pod is active");
 
                 // Scoreboard displays live match clock & Combat Feed displays structured ECM radius / ID / Cycling details
@@ -286,13 +285,11 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsFalse(arena.State.IsEcmJammingActive);
                 Assert.IsFalse(arena.IsEcmJammerRingVisible, "EMCON silent must hide 3D ECM Jammer Dome");
-                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: true, forceRedraw: true);
                 Assert.IsFalse(hud.Minimap.LastArenaMinimapHasEcmRing);
 
                 // Reset hides both 3D tactical rings cleanly
                 arena.ResetSessionState();
-                Assert.IsFalse(arena.IsWeaponEnvelopeRingVisible);
                 Assert.IsFalse(arena.IsEcmJammerRingVisible);
             }
             finally
@@ -302,7 +299,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Arena3DContactHealthBarsRichNameplatesAndLiveHoldBeacons_UpdateVisualTelemetry()
+        public void OverUnitsAndInTheZoneTheViewSaysNothingThatNobodyTold()
         {
             var rootGo = new UnityEngine.GameObject("Wave13PR1_3DHealthBarsAndHoldBeaconsTest");
             try
@@ -317,7 +314,6 @@ namespace TacSim.Tests
                 Assert.GreaterOrEqual(grid.KeySpots.Count, 1, "Proving ground must define at least one KeySpot");
                 var holdSpot = grid.KeySpots[0];
                 string objective = $@"""objective"": {{ ""cell"": [{holdSpot.CellX}, {holdSpot.CellY}], ""letter"": ""{holdSpot.Letter}"", ""radius_cells"": 6 }}";
-                string ObjectiveLabel() => System.Linq.Enumerable.First(arena.GetComponentsInChildren<TMPro.TextMeshPro>(), t => t.text.Contains("HOLD ZONE")).text;
                 UnityEngine.Vector3 holdLocal = grid.SiteCellToLocalPos(holdSpot.CellX, holdSpot.CellY, 0f);
                 float siteCellM = grid.CellSizeM / System.Math.Max(1, grid.SpanCells);
                 int holdWorldXcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellX * siteCellM + holdLocal.x) * 100f);
@@ -337,30 +333,15 @@ namespace TacSim.Tests
                 }}"));
                 arena.SyncArenaTacticalVisuals();
 
-                // Verify 3D contact health bars track intact / scarred / crippled fills accurately
-                Assert.IsTrue(arena.IsContactHealthBarVisibleForTests("B1"));
-                Assert.AreEqual(1.0f, arena.GetContactHealthBarFillFracForTests("B1"), 0.02f);
-                Assert.IsTrue(arena.IsContactHealthBarVisibleForTests("R2"));
-                Assert.AreEqual(0.62f, arena.GetContactHealthBarFillFracForTests("R2"), 0.02f);
-                Assert.IsTrue(arena.IsContactHealthBarVisibleForTests("B2"));
-                Assert.AreEqual(0.28f, arena.GetContactHealthBarFillFracForTests("B2"), 0.02f);
+                // No bar and no words over a unit: the names of the screen have what was told.
+                foreach (string name in new[] { "B1", "B2", "R2" })
+                    Assert.IsFalse(arena.HasOldWordsOver(name), name);
 
-                // Verify rich 3D locked nameplate contains lock header, odds %, aspect, [CRIT], and moving marker
-                string b2Tag = arena.GetContactNameplateTextForTests("B2");
-                StringAssert.Contains(">> LOCKED <<", b2Tag);
-                StringAssert.Contains("84%", b2Tag);
-                StringAssert.Contains("REAR", b2Tag);
-                StringAssert.Contains("[CRIT]", b2Tag);
+                // Who holds the zone is not told, so nothing says it, also with the player alone in it.
+                Assert.AreEqual("NEUTRAL", arena.ActiveHoldZoneVisualOwner);
+                Assert.IsTrue(arena.IsZoneFenced);
 
-                string r2Tag = arena.GetContactNameplateTextForTests("R2");
-                StringAssert.Contains("[SCAR]", r2Tag);
-
-                // Verify the zone's label shows live distance in meters and RED ownership while sole Red player occupies Hold Zone
-                Assert.AreEqual("RED", arena.ActiveHoldZoneVisualOwner);
-                StringAssert.Contains("· 0m [RED]", ObjectiveLabel());
-                StringAssert.EndsWith("m", arena.GetKeySpotLabelForTests(holdSpot.Letter));
-
-                // 2. Blue contact enters Hold Zone -> CONTESTED; B2 becomes wreck -> health bar hides and [WRECK] tag appears
+                // 2. A contact of the other side enters it, and B2 becomes a wreck.
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
                     ""match"": 170, ""seated"": true, ""t_ms"": 95000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
@@ -372,12 +353,10 @@ namespace TacSim.Tests
                 }}"));
                 arena.SyncArenaTacticalVisuals();
 
-                Assert.AreEqual("CONTESTED", arena.ActiveHoldZoneVisualOwner);
-                StringAssert.Contains("[CONTESTED]", ObjectiveLabel());
-                Assert.IsFalse(arena.IsContactHealthBarVisibleForTests("B2"), "Wrecked contact must hide its 3D world-space health bar");
-                StringAssert.Contains("[WRECK]", arena.GetContactNameplateTextForTests("B2"));
+                Assert.AreEqual("NEUTRAL", arena.ActiveHoldZoneVisualOwner);
+                Assert.IsFalse(arena.HasOldWordsOver("B2"));
 
-                // 3. A Blue unit alone in the zone makes it BLUE, and a score that no server sends changes nothing (B-480)
+                // 3. The other side alone in it, and a score that no server sends (B-480)
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
                     ""match"": 170, ""seated"": true, ""t_ms"": 100000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
@@ -387,8 +366,7 @@ namespace TacSim.Tests
                     ]
                 }}"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.AreEqual("BLUE", arena.ActiveHoldZoneVisualOwner);
-                StringAssert.Contains("[BLUE]", ObjectiveLabel());
+                Assert.AreEqual("NEUTRAL", arena.ActiveHoldZoneVisualOwner);
             }
             finally
             {
@@ -454,9 +432,9 @@ namespace TacSim.Tests
 
                 hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam, hideForOverlay: false);
 
-                // 1. Hold Zone bracket carries RED ownership tag
+                // 1. The zone has a bracket, and no word of who holds it
                 Assert.IsTrue(hud.TacticalBrackets.ArenaObjectiveBracketActive);
-                StringAssert.Contains("RED", hud.TacticalBrackets.GetActiveBracketTagSnapshot(0));
+                StringAssert.DoesNotContain("RED", hud.TacticalBrackets.GetActiveBracketTagSnapshot(0));
 
                 // 2. Drive Waypoint activates both 3D screen-space bracket and Compass Tape pip
                 Assert.IsTrue(hud.TacticalBrackets.ArenaDriveWaypointBracketActive, "Active drive waypoint must project cyan HUD bracket");
@@ -508,18 +486,15 @@ namespace TacSim.Tests
                 arena.SyncArenaTacticalVisuals();
 
                 Assert.IsTrue(arena.IsPlayerHeadingLineVisible, "3D hull heading indicator must be visible when ShowArenaTacticalRings is enabled");
-                Assert.IsTrue(arena.IsPlayerTurretAimLineVisible, "3D turret aim sightline must be visible when ShowArenaTacticalRings is enabled");
 
                 // 2. Comfort toggle hides both 3D heading and turret aim sightlines cleanly
                 TacSim.Arena.OocArenaController.ShowArenaTacticalRings = false;
                 arena.SyncArenaTacticalVisuals();
                 Assert.IsFalse(arena.IsPlayerHeadingLineVisible);
-                Assert.IsFalse(arena.IsPlayerTurretAimLineVisible);
 
                 TacSim.Arena.OocArenaController.ShowArenaTacticalRings = true;
                 arena.SyncArenaTacticalVisuals();
                 Assert.IsTrue(arena.IsPlayerHeadingLineVisible);
-                Assert.IsTrue(arena.IsPlayerTurretAimLineVisible);
 
                 // 3. Damaged & wrecked 3D rigs dynamically billow rising smoke & ember plumes
                 Assert.IsTrue(arena.TryGetContactRig("B1", out var b1Rig));
@@ -547,7 +522,6 @@ namespace TacSim.Tests
                 }"));
                 arena.SyncArenaTacticalVisuals();
                 Assert.IsFalse(arena.IsPlayerHeadingLineVisible);
-                Assert.IsFalse(arena.IsPlayerTurretAimLineVisible);
             }
             finally
             {
@@ -797,13 +771,8 @@ namespace TacSim.Tests
                 var unscanned = TacSim.Arena.TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(new[] { arena.State.Contacts[0] });
                 Assert.IsFalse(unscanned.Found, "Neutral unknown contact must not trigger unscanned hostile scan advisory");
 
-                // 3. 3D lock beam, turret aim line, and ground target ring render slate-cyan neutral tint (not hostile red/gold)
-                Assert.AreEqual(0.68f, arena.LastLockedTargetRingColorForTests.r, 0.02f);
-                Assert.AreEqual(0.84f, arena.LastLockedTargetRingColorForTests.g, 0.02f);
-                Assert.AreEqual(0.94f, arena.LastLockedTargetRingColorForTests.b, 0.02f);
-                Assert.AreEqual(0.84f, arena.LastTurretAimLineColorForTests.g, 0.02f);
-                Assert.AreEqual(0.94f, arena.LastTurretAimLineColorForTests.b, 0.02f);
-                Assert.Greater(arena.LastArenaLockBeamColorForTests.b, 0.80f, "Neutral 3D lock beam must be slate-cyan, not crimson");
+                // 3. The ring under the lock has one color, whoever it is
+                Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests);
 
                 // 4. Clicking a hostile 3D contact still locks cleanly
                 Assert.IsTrue(arena.TryLock3DContactDesignator("B1"));

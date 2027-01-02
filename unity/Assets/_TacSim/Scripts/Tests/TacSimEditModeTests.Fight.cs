@@ -4901,18 +4901,8 @@ namespace TacSim.Tests
                 }"));
                 arena.SyncArenaTacticalVisuals();
 
-                string r2Plate = arena.GetContactNameplateTextForTests("R2");
-                StringAssert.Contains(">> ALLY LOCK <<", r2Plate);
-                StringAssert.DoesNotContain(">> LOCKED <<", r2Plate);
-                StringAssert.DoesNotContain("91%", r2Plate);
-                StringAssert.DoesNotContain("#FFDD55", r2Plate);
-
-                Assert.Greater(arena.LastTurretAimLineColorForTests.b, arena.LastTurretAimLineColorForTests.r,
-                    "Turret aim line must tint sky-cyan on locked friendly");
-                Assert.Greater(arena.LastArenaLockBeamColorForTests.b, arena.LastArenaLockBeamColorForTests.r,
-                    "Arena lock beam must tint sky-cyan on locked friendly");
-                Assert.Greater(arena.LastLockedTargetRingColorForTests.b, arena.LastLockedTargetRingColorForTests.r,
-                    "Locked-target ground ring must tint sky-cyan on locked friendly");
+                Assert.IsFalse(arena.HasOldWordsOver("R2"), "the screen has the names");
+                Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests);
 
                 // Switching lock to hostile B1 restores offensive >> LOCKED << + odds % and warm red/amber 3D visuals
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -4928,12 +4918,8 @@ namespace TacSim.Tests
                 }"));
                 arena.SyncArenaTacticalVisuals();
 
-                string b1Plate = arena.GetContactNameplateTextForTests("B1");
-                StringAssert.Contains(">> LOCKED <<", b1Plate);
-                StringAssert.Contains("76%", b1Plate);
-                Assert.Greater(arena.LastTurretAimLineColorForTests.r, arena.LastTurretAimLineColorForTests.b);
-                Assert.Greater(arena.LastArenaLockBeamColorForTests.r, arena.LastArenaLockBeamColorForTests.b);
-                Assert.Greater(arena.LastLockedTargetRingColorForTests.r, arena.LastLockedTargetRingColorForTests.b);
+                Assert.IsFalse(arena.HasOldWordsOver("B1"));
+                Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests, "one ring for whoever is locked");
             }
             finally
             {
@@ -5385,13 +5371,11 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24,
+                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24, ""notices"": [{ ""kind"": ""emcon_on"", ""detail"": { ""radius_m"": 140 } }],
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Online chassis with ready gun must show weapon envelope ring");
                 Assert.IsTrue(arena.IsEcmJammerRingVisible, "Online chassis with active ECM must show ECM jammer ring");
-                Assert.Greater(arena.WeaponEnvelopeRingColorForTests.g, 0.85f, "Online ready weapon envelope must tint green");
 
                 // Cold reactor suppresses ECM jammer ring and shifts weapon envelope ring to muted amber
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -5402,9 +5386,6 @@ namespace TacSim.Tests
                 }"));
                 arena.SyncArenaTacticalVisuals();
                 Assert.IsFalse(arena.IsEcmJammerRingVisible, "Cold reactor must suppress 3D ECM jammer ring");
-                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Cold reactor keeps weapon envelope visible in caution amber");
-                Assert.Greater(arena.WeaponEnvelopeRingColorForTests.r, 0.90f, "Cold reactor weapon envelope must tint caution amber");
-                Assert.Less(arena.WeaponEnvelopeRingColorForTests.b, 0.35f, "Cold reactor weapon envelope must tint caution amber");
 
                 // Wrecked chassis must disable BOTH weapon envelope ring and ECM jammer ring
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -5414,7 +5395,6 @@ namespace TacSim.Tests
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsFalse(arena.IsWeaponEnvelopeRingVisible, "Wrecked chassis must hide 3D weapon envelope ring");
                 Assert.IsFalse(arena.IsEcmJammerRingVisible, "Wrecked chassis must hide 3D ECM jammer ring");
             }
             finally
@@ -6261,9 +6241,6 @@ namespace TacSim.Tests
                 }"));
                 arena.ExecuteCockpitAction("drive 22,22");
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsTrue(arena.IsPlayerTurretAimLineVisible, "Online armed rig must show 3D turret aim line");
-                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Online armed rig must show 3D weapon envelope ring");
-                Assert.IsTrue(arena.IsArenaLockBeamActive, "Online armed rig with ammo must show 3D lock beam");
                 Assert.IsTrue(arena.IsDriveWaypointBeaconVisible, "Mobile online rig must show 3D drive waypoint beacon");
                 Assert.IsTrue(arena.IsDriveCourseLineVisible, "Mobile online rig must show 3D drive course line");
 
@@ -6288,9 +6265,6 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsFalse(arena.IsPlayerTurretAimLineVisible, "Unarmed hull must hide 3D turret aim line");
-                Assert.IsFalse(arena.IsWeaponEnvelopeRingVisible, "Unarmed hull must hide 3D weapon envelope ring");
-                Assert.IsFalse(arena.IsArenaLockBeamActive, "Unarmed hull must hide 3D lock beam");
 
                 // 3. All weapons dry hides 3D lock beam
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -6302,7 +6276,6 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsFalse(arena.IsArenaLockBeamActive, "All-dry rig must hide 3D lock beam");
 
                 // 4. Cold reactor hides 3D lock beam, 3D drive waypoint/course, minimap waypoint, HUD ECM JAM, and optics ECM ON / DRIVE
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -6316,7 +6289,6 @@ namespace TacSim.Tests
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
-                Assert.IsFalse(arena.IsArenaLockBeamActive, "Cold reactor must hide 3D lock beam");
                 Assert.IsFalse(arena.IsDriveWaypointBeaconVisible, "Cold reactor must hide 3D drive waypoint beacon");
                 Assert.IsFalse(arena.IsDriveCourseLineVisible, "Cold reactor must hide 3D drive course line");
                 minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);

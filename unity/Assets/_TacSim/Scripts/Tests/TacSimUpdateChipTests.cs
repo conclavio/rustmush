@@ -25,7 +25,7 @@ namespace TacSim.Tests
 
         private static void With(string id, Action<ScreenStage, TacSimUpdateChip> check)
         {
-            var picture = ScreenPictures.All.First(one => one.Id == id);
+            var picture = ScreenPictures.Of(id);
             using var stage = new ScreenStage(picture);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
@@ -202,7 +202,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void BehindACardOfAFightTheChipSaysNothing() => With("cockpit-seat", (stage, chip) =>
+        public void BehindACardOfAFightTheChipSaysNothing() => With(ScreenPictures.OldSeat, (stage, chip) =>
         {
             // Without an engine the screen has no size of its own.
             void Arrange() => stage.Hud.Room.Arrange(new Vector2(1600f, 900f), writes: false);
