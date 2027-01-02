@@ -40,8 +40,25 @@ namespace TacSim.Arena
         public readonly List<int> BandsCm = new List<int>(4);
     }
 
+    public sealed class ArenaFacetState
+    {
+        public string Id = string.Empty;
+        public int Armor;
+        public int ArmorMax;
+    }
+
+    public sealed class ArenaSectionState
+    {
+        public string Id = string.Empty;
+        public string Condition = "intact";
+        public int Internals;
+        public int InternalsMax;
+        public readonly List<ArenaFacetState> Facets = new List<ArenaFacetState>(4);
+    }
+
     public sealed class ArenaContactState
     {
+        public string Id = string.Empty;
         public string Designator;   // e.g. "B1", "R2", "?1"
         public string ClassLabel;   // e.g. "line_tank", "biped_mk1"
         public string UnitType;
@@ -331,7 +348,6 @@ namespace TacSim.Arena
         public bool MovementBlocked;
         public int OddsFloorPercent;
         public bool HasEcm;
-        public bool EcmExplicitlyAbsent;
         public bool EmconSilent;
         public float EcmRadiusMeters = 120f;
         public bool IsEcmJammingActive => HasEcm && !EmconSilent && !IsWreck;
@@ -340,18 +356,6 @@ namespace TacSim.Arena
 
         // Review B-10: `next_switch_ms` is an absolute arena millisecond (`tacsim/src/arena/step/frames.rs:328-335`);
         // compare it against the frame's arena clock (`ArenaClockMs`) rather than `> 0`.
-        public long MindSwitchCooldownRemainingMs
-        {
-            get
-            {
-                if (Mind == null || !Mind.NextSwitchMs.HasValue || Mind.NextSwitchMs.Value <= 0L)
-                    return 0L;
-                long rem = Mind.NextSwitchMs.Value - Math.Max(0L, ArenaClockMs);
-                return rem > 0L ? rem : 0L;
-            }
-        }
-
-        public bool IsMindSwitchCoolingDown => MindSwitchCooldownRemainingMs > 0L;
 
         public float Xm = 240f;
         public float Zm = 1280f;
@@ -378,9 +382,7 @@ namespace TacSim.Arena
 
         public int RedAliveCount = 6;
         public int BlueAliveCount = 6;
-        public string SquadPosture = "ENGAGE";
         public string Posture = "return"; // "return" | "guard" | "hold"
-        public string MatchBanner = string.Empty;
         public float SightMeters = 120f;
         public float SensorHeightM = 2.5f;
         public string Scope = "clear"; // "clear" | "unidentified" | "hostile"

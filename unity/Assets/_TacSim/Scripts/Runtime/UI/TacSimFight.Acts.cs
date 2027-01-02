@@ -54,7 +54,6 @@ namespace TacSim.UI
                 return;
             }
             if (IsShot(id)) _askedBy = null;
-            if (id.StartsWith(OrderId, StringComparison.Ordinal)) NoteOrder(id.Substring(OrderId.Length));
             _went = (id, Time.unscaledTime);
             Refusals.Went(id, lines);
             foreach (string line in lines.Split('\n')) OnVerb?.Invoke(line);
@@ -325,16 +324,6 @@ namespace TacSim.UI
         internal TacSimAct Wilco => Answer(WilcoId, "Wilco", "wilco", "Y", all => all.WilcoCommand);
         internal TacSimAct Negative => Answer(NegativeId, "Negative", "negative", "Shift N", all => all.NegativeCommand);
 
-        /// <summary>What this client ordered last, by who was ordered: the number of a slot, the name of a squad, or nothing for all. What others order is not sent.</summary>
-        internal Dictionary<string, string> Ordered { get; } = new Dictionary<string, string>();
-
-        private void NoteOrder(string what)
-        {
-            string whom = (Detachment != null ? SlotPicked : SquadPicked) ?? string.Empty;
-            if (whom.Length == 0) Ordered.Clear();
-            Ordered[whom] = what;
-        }
-
         /// <summary>Why nobody here can give an order now, or null.</summary>
         internal string WhyNoOrders => First(WhyWreck, IsUnreadable ? TacSimFightWords.NotReadable : null,
             Detachment != null ? LeadsDetachment ? null : TacSimFightWords.OnlyLeader : Frame?.Command == null ? TacSimFightWords.NobodyToOrder : null);
@@ -378,6 +367,15 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The camera and the optics send nothing and ask nothing, so they work also while the HUD is hidden for a picture.</summary>
+        private bool Sees(TacSimAct act)
+        {
+            if (IsShown) return Go(act);
+            if (Frame == null || act.IsKeyOff) return false;
+            act.Local();
+            return true;
+        }
+
         /// <summary>A key of the fight, but for those that drive and the numbers.</summary>
         internal bool PressKey(KeyCode key, bool shift) => key switch
         {
@@ -391,8 +389,8 @@ namespace TacSim.UI
             KeyCode.M => Go(Jammer),
             KeyCode.Z => Go(Startup),
             KeyCode.X => Go(Stop),
-            KeyCode.V => Go(Camera),
-            KeyCode.Q => Go(Optics),
+            KeyCode.V => Sees(Camera),
+            KeyCode.Q => Sees(Optics),
             _ => false,
         };
 

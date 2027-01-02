@@ -151,7 +151,13 @@ namespace TacSim.Tests
             _arena = game.ArenaStage;
             _arena.ApplyLiveCockpitFrame(TacSimFightFrameTests.Json(isField ? "field_frame" : "cockpit_frame"));
             Assert.AreEqual(isField ? 1 : (int?)null, _arena.OpenField);
-            game.Hud.Overlays.ClickDebriefExitForTests();
+            game.Hud.Stage = TacSimActiveStage.SimulatorArena;
+            game.Hud.FollowFight();
+            foreach (string _ in new[] { "first", "second" })
+            {
+                ScreenStage.AMoment();
+                Assert.IsTrue(game.Hud.Fight.TakesVerb("exit"));
+            }
             Assert.AreEqual(isField, _arena.IsArenaActive);
         }
     }

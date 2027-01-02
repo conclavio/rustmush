@@ -25,7 +25,7 @@ namespace TacSim.Tests
 
         private static void With(string id, Action<ScreenStage, TacSimUpdateChip> check)
         {
-            var picture = ScreenPictures.Of(id);
+            var picture = ScreenPictures.All.First(one => one.Id == id);
             using var stage = new ScreenStage(picture);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
@@ -202,13 +202,13 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void BehindACardOfAFightTheChipSaysNothing() => With(ScreenPictures.OldSeat, (stage, chip) =>
+        public void BehindTheLineOfAReplayTheChipSaysNothing() => With("replay-match", (stage, chip) =>
         {
             // Without an engine the screen has no size of its own.
             void Arrange() => stage.Hud.Room.Arrange(new Vector2(1600f, 900f), writes: false);
             Arrange();
             stage.Hud.StepNotices(0f);
-            Assert.AreEqual(string.Empty, chip.Words, "the score of the fight stands there");
+            Assert.AreEqual(string.Empty, chip.Words, "the line of the match stands there");
             stage.Hud.ShowUpdateEnd(ClientUpdateEnd.Failed, "The disk is full.");
             Arrange();
             stage.Hud.StepNotices(0f);

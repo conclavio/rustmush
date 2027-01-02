@@ -31,36 +31,24 @@ namespace TacSim.Tests
             RightSide("target-none", "Nothing on sensors. Sight 450 m", () => Biped().With(@"{ ""lock"": null, ""lock_range_m"": null, ""contacts"": [], ""score"": null, ""power"": ""off"" }")),
             // A rule that somebody typed fires at whatever is locked, so a friend asks first.
             RightSide("target-rule-asks", "Confirm", () => FightFrames.Tank, stage => stage.Hud.Fight.Acts.Press(stage.Hud.Fight.Lock("RB"))),
-            RightSide("fight-body-tank", "armor 15 of 120", () => FightFrames.Hold.With(TankHurt)),
+            RightSide("fight-body-tank", "armor 15 of 120", () => FightFrames.Hold.With(TankHurt), stage => stage.Hud.Fight.BodyIsOpen = true),
             RightSide("fight-body-biped", "no front armor", () => Biped().With(BipedHurt)),
             RightSide("fight-drill", "time to beat 3:00", () => Biped().With(FightFrames.Ship).With(@"{ ""t_ms"": 19000, ""time_left_ms"": 881000, ""ship_sim"": { ""hull_name"": ""Salt Moth"", ""others"": false, ""drill_title"": ""Belt Gunnery Qualification"", ""target_s"": 180, ""docked"": false, ""voyage_dest"": ""Ceres Freeport"", ""voyage_eta_s"": 29 } }")),
             RightSide("fight-short", "Hold · 6 v 6", () => FightFrames.Hold.With(@"{ ""time_left_ms"": 107000, ""score"": { ""text"": ""31/52 shots hit (59%), 2 kills"" } }"), stage => stage.Hud.Fight.HearSimulator(JsonNode.Parse(@"{ ""match_state"": ""running"", ""ai_fill"": 6, ""slots"": [] }"))),
             RightSide("fight-wreck", "A wreck has no sensors.", () => Biped().With(BipedHurt).With(@"{ ""wreck"": true, ""weapons"": [], ""notices"": [{ ""kind"": ""destroyed"", ""text"": ""Your tank is destroyed. The match runs on without you: wait it out, or EXIT."" }] }")),
-            RightSide("fight-crowd", "left arm gone", () => Eleven(), hasSquad: true),
-            RightSide("fight-crowd-open", "no front armor", () => Eleven(), stage => stage.Hud.Fight.BodyIsOpen = true, hasSquad: true),
+            RightSide("fight-crowd", "left arm gone", () => Eleven()),
+            RightSide("fight-crowd-open", "no front armor", () => Eleven(), stage => stage.Hud.Fight.BodyIsOpen = true),
             RightSide("fight-field-line", "Open field 1", () => FightFrames.Field),
         };
 
-        private static ScreenPicture RightSide(string id, string words, Func<JsonNode> frame, Action<ScreenStage> then = null, bool hasSquad = false)
+        private static ScreenPicture RightSide(string id, string words, Func<JsonNode> frame, Action<ScreenStage> then = null)
         {
-            Action<ScreenStage> sit = stage =>
-            {
-                if (hasSquad) WithSquad(stage);
-                FightFrames.Sit(stage, frame(), FightFrames.Ground);
-            };
+            Action<ScreenStage> sit = stage => FightFrames.Sit(stage, frame(), FightFrames.Ground);
             return new ScreenPicture
             {
                 Id = id, Room = "simulator", At = "SimulatorArena", Words = words,
-                Before = stage => stage.Parts["rooms"]["simulator"]["ambient"]["tacsim"] = JsonNode.Parse(@"{ ""mode"": ""simulator"", ""in_pod"": true, ""match_state"": ""running"" }"),
                 Go = then == null ? Ways(sit) : Ways(sit, then),
             };
-        }
-
-        /// <summary>A box as high as the card of a squad with six slots, while that card is not built: the fullest column that there is.</summary>
-        private static void WithSquad(ScreenStage stage)
-        {
-            FightStandIn.Fill(stage.Hud);
-            if (stage.Hud.Fight.PartOf(TacSimFightPlace.Squad) is FightStandIn squad) squad.HighNow = squad.LeastNow = () => 218f;
         }
 
         private static JsonNode Target(JsonNode frame, string change)
@@ -100,7 +88,7 @@ namespace TacSim.Tests
         /// <summary>A lead in a hold with eleven contacts of every side around the machine.</summary>
         internal static JsonNode Eleven()
         {
-            var frame = Biped().With(@"{ ""mode"": ""hold"", ""objective"": { ""cell"": [129, 97], ""hold_s"": 120, ""letter"": ""B"", ""radius_cells"": 6 }, ""score"": { ""text"": ""31/52 shots hit (59%), 2 kills"" } }").With(BipedHurt);
+            var frame = Biped().With(@"{ ""mode"": ""hold"", ""leads"": true, ""command"": { ""squads"": [{ ""id"": ""red-1"", ""units"": [""RD"", ""RE"", ""RK""] }], ""wingman"": null }, ""objective"": { ""cell"": [129, 97], ""hold_s"": 120, ""letter"": ""B"", ""radius_cells"": 6 }, ""score"": { ""text"": ""31/52 shots hit (59%), 2 kills"" } }").With(BipedHurt);
             var all = JsonNode.NewArray();
             all.Add(frame["contacts"][0]);
             int at = 0;

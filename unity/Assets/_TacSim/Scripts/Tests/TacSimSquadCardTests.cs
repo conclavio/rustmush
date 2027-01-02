@@ -341,9 +341,10 @@ namespace TacSim.Tests
         {
             Sit(ScreenPictures.SixSlots());
             Assert.LessOrEqual(Squad.High(380f), 224f);
-            var parts = new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Contacts, TacSimFightPlace.Body }.Select(where => (FightStandIn)Fight.PartOf(where)).ToList();
-            Assert.LessOrEqual(parts.Last().At.yMax, 756f);
-            Assert.GreaterOrEqual(parts[2].At.height, 120f, "the head and three rows");
+            RectTransform Of(TacSimFightPlace where, string name) => (RectTransform)Fight.Into(where).Find(name);
+            Assert.LessOrEqual(Fight.Into(TacSimFightPlace.Body).sizeDelta.y, 756f, "it does not scroll");
+            Assert.GreaterOrEqual(Of(TacSimFightPlace.Contacts, TacSimContactList.Name).sizeDelta.y, 120f, "the head and three rows");
+            Assert.AreEqual(TacSimBodyCard.Folded, Of(TacSimFightPlace.Body, TacSimBodyCard.Name).sizeDelta.y, "the own machine is one line then");
         }
     }
 }

@@ -25,11 +25,8 @@ namespace TacSim.UI
     public sealed partial class TacSimMissionOverlays : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
-        public event Action<string> OnArenaCockpitVerbRequested;
         public event Action<string> OnPrefillChatRequested;
         public event Action<string> OnSimReceiptCopied;
-        public event Action OnToggleVehicleCameraViewRequested;
-        public event Action OnCycleArenaOpticsRequested;
 
         private Font _font;
         private SurfaceMiningController _surface;
@@ -1260,15 +1257,10 @@ namespace TacSim.UI
             public string LastStatusBadge = string.Empty;
             public float LastCooldownFrac;
         }
-        private readonly List<Action> _arenaSlotActions = new List<Action>(8);
-        private readonly List<string> _arenaSlotLabels = new List<string>(8);
-        private readonly List<OverlaySlotChrome> _arenaSlotChrome = new List<OverlaySlotChrome>(8);
 
         public string GetOverlayActionSlotLabel(string context, int slotIndex)
         {
-            List<string> labels = context == "Space Helm" ? _spaceHelmSlotLabels
-                : context == "Ground Combat" ? _arenaSlotLabels
-                : null;
+            List<string> labels = context == "Space Helm" ? _spaceHelmSlotLabels : null;
             if (labels == null || slotIndex < 0 || slotIndex >= labels.Count) return string.Empty;
             return labels[slotIndex] ?? string.Empty;
         }
@@ -1320,21 +1312,11 @@ namespace TacSim.UI
             _aiFillButtons.Clear();
             _aiClassBtnImages.Clear();
             _modeBtnImages.Clear();
-            _contactRowPool.Clear();
             _spaceMountRowPool.Clear();
             _spaceCombatBurnBtns.Clear();
-            _detachmentSlotPool.Clear();
-            _weaponSlotPool.Clear();
-            _mindProfilePool.Clear();
-            _postureButtons.Clear();
-            _combatFeedLines.Clear();
-            _ruleChipPool.Clear();
             _spaceHelmSlotActions.Clear();
             _spaceHelmSlotLabels.Clear();
             _spaceHelmSlotChrome.Clear();
-            _arenaSlotActions.Clear();
-            _arenaSlotLabels.Clear();
-            _arenaSlotChrome.Clear();
 
             if (gameplayHudRoot == null) return;
 
@@ -1342,9 +1324,8 @@ namespace TacSim.UI
             BuildSlice2OrbitalOpsBar(gameplayHudRoot);
             BuildSpaceFireControlCard(gameplayHudRoot);
 
-            // 2. Diegetic OOC Simulator Selector Console GUI & Pooled 3D Cockpit HUD
+            // 2. The window of the simulator
             BuildArenaLobbyModal(gameplayHudRoot);
-            BuildArenaBattleCockpitHud(gameplayHudRoot);
         }
 
         public void BindControllers(
@@ -1352,69 +1333,36 @@ namespace TacSim.UI
             OocArenaController arena,
             SpaceFlightController space = null)
         {
-            if (_arena != null) _arena.OnArenaStateUpdated -= RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged -= RefreshSpaceFireCard;
 
             _surface = surface;
             _arena = arena;
             _space = space;
 
-            if (_arena != null) _arena.OnArenaStateUpdated += RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged += RefreshSpaceFireCard;
 
             RefreshLobbySelectionHighlights();
-            RefreshArenaHud();
             RefreshSpaceFireCard();
         }
 
         private void OnDestroy()
         {
-            if (_arena != null) _arena.OnArenaStateUpdated -= RefreshArenaHud;
             if (_space != null) _space.OnSpaceTelemetryChanged -= RefreshSpaceFireCard;
             _surface = null;
             _arena = null;
             _space = null;
             _questJournal = null;
             _tradeState = null;
-            if (_arenaArmorDollTex != null)
-            {
-                if (Application.isPlaying) Destroy(_arenaArmorDollTex);
-                else DestroyImmediate(_arenaArmorDollTex);
-                _arenaArmorDollTex = null;
-            }
-            if (_targetArmorDollTex != null)
-            {
-                if (Application.isPlaying) Destroy(_targetArmorDollTex);
-                else DestroyImmediate(_targetArmorDollTex);
-                _targetArmorDollTex = null;
-            }
         }
 
         public void ResetSessionState()
         {
             _seatedAtHelm = false;
-            _selectedAdvanceSpot = null;
-            _lastKeySpotsSignature = string.Empty;
-            _keySpotDriveButtons.Clear();
-            _lastArmorDollSignature = string.Empty;
-            _lastTargetDollSignature = string.Empty;
-            ActiveArmorDollUnitType = string.Empty;
-            _dismissedDebriefMatchId = 0;
-            _dismissedDebriefNoMatch = false;
-            _lastDebriefCopyMatchId = 0;
-            LastCopiedDebriefSummary = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
-            _boundTargetBestWeaponId = string.Empty;
-            _boundTargetVolleyCommands = Array.Empty<string>();
             IsSpaceLockInPdcRangeSnapshot = false;
             IsSpaceNearestFoeLockedSnapshot = false;
             IsSpaceNearestHulkLockedSnapshot = false;
-            IsArenaAllStopActiveSnapshot = false;
-            IsArenaInterceptingLockedTarget = false;
-            ArenaBestWeaponSlotIdSnapshot = string.Empty;
             ActiveSpaceLaserPostureSnapshot = string.Empty;
-            ArenaReceiverJammingSnapshot = string.Empty;
-            ArenaObjectiveStatusSnapshot = string.Empty;
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
@@ -1427,16 +1375,6 @@ namespace TacSim.UI
             _spaceLogFilter = "all";
             RefreshSpaceLogFilterVisuals();
             RefreshSpaceCombatLogDisplay();
-            _arenaCombatFeedFilter = "all";
-            RefreshArenaCombatFeedFilterVisuals();
-            string[] resetArenaFilterLabels = { "ALL", "HITS", "INC", "WARN" };
-            for (int rfi = 0; rfi < _combatFeedFilterLabels.Length && rfi < resetArenaFilterLabels.Length; rfi++)
-            {
-                if (_combatFeedFilterLabels[rfi] != null)
-                    _combatFeedFilterLabels[rfi].text = resetArenaFilterLabels[rfi];
-                if (_combatFeedFilterBtns[rfi] != null)
-                    _combatFeedFilterBtns[rfi].interactable = true;
-            }
             _spaceTally = default;
             _lastCombatRow.Clear();
             LastCopiedSpaceEngagementLog = string.Empty;
@@ -1445,15 +1383,6 @@ namespace TacSim.UI
             if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
             if (_spaceFireCard != null) _spaceFireCard.SetActive(false);
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
-            if (_arenaBattleHudRoot != null) _arenaBattleHudRoot.SetActive(false);
-            if (_detachmentBar != null) _detachmentBar.SetActive(false);
-            DetachmentRosterSnapshot = string.Empty;
-            if (_targetInspectCard != null) _targetInspectCard.SetActive(false);
-            if (_mindStrip != null) _mindStrip.SetActive(false);
-            if (_combatFeedPanel != null) _combatFeedPanel.SetActive(false);
-            if (_arenaDebriefCard != null) _arenaDebriefCard.SetActive(false);
-            if (_rulesDrawer != null) _rulesDrawer.SetActive(false);
-            _rulesDrawerOpen = false;
             _recommendedDrillId = string.Empty;
             _selectedTournamentFilter = string.Empty;
             _selectedTournamentScope = TournamentBoardScope.All;
@@ -4159,7 +4088,6 @@ namespace TacSim.UI
         private List<OverlaySlotChrome> ResolveSlotChromeList(string context)
         {
             if (context == "Space Helm") return _spaceHelmSlotChrome;
-            if (context == "Ground Combat") return _arenaSlotChrome;
             return null;
         }
 
@@ -4238,8 +4166,6 @@ namespace TacSim.UI
 
             if (ReferenceEquals(slotActions, _spaceHelmSlotActions))
                 _spaceHelmSlotChrome.Add(chrome);
-            else if (ReferenceEquals(slotActions, _arenaSlotActions))
-                _arenaSlotChrome.Add(chrome);
 
             return btn;
         }

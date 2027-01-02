@@ -37,10 +37,21 @@ namespace TacSim.Tests
         /// <summary>A pod aboard the Salt Moth.</summary>
         internal const string Ship = @"{ ""ship_sim"": { ""hull_name"": ""Salt Moth"", ""mode"": ""skirmish"", ""others"": false, ""drill_title"": null, ""target_s"": null, ""docked"": false, ""voyage_dest"": ""Ceres Freeport"", ""voyage_eta_s"": 29 } }";
 
-        /// <summary>The player sits down with this frame, on this ground. Places without a part have a box with their name.</summary>
+        /// <summary>
+        /// The room is a pod of the simulator. The one that all three clients share says nothing of it, as a field does.
+        /// </summary>
+        /// <param name="size">How many machines the match has on each side.</param>
+        internal static void TellPod(ScreenStage stage, int size)
+        {
+            var room = stage.Parts["rooms"]["simulator"].Clone();
+            room["ambient"]["tacsim"] = JsonNode.Parse($@"{{ ""mode"": ""simulator"", ""room"": ""pod"", ""in_pod"": true, ""match_state"": ""running"", ""ai_fill"": {size}, ""my_team"": ""red"" }}");
+            stage.Tell("room", room);
+        }
+
+        /// <summary>The player sits down with this frame, on this ground: in a pod, or in the field that the frame names.</summary>
         internal static void Sit(ScreenStage stage, JsonNode frame, JsonNode ground = null)
         {
-            FightStandIn.Fill(stage.Hud);
+            if (!frame.ContainsKey("campaign")) TellPod(stage, frame.Str("mode") == "hold" ? 6 : 1);
             var map = ground ?? Yard;
             map["match"] = frame["match"];
             stage.Push("arena.map", map);

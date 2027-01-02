@@ -47,66 +47,6 @@ namespace TacSim.Arena
             return false;
         }
 
-        public bool TryGetActiveObjectiveWorldPos(out Vector3 worldPos, out string label)
-        {
-            worldPos = Vector3.zero;
-            label = string.Empty;
-            if (TerrainGrid == null || State == null) return false;
-
-            if (!State.HasDynamicObjective) return false;
-            worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 6f);
-            label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
-            return true;
-        }
-
-        public bool TryGetActiveObjectiveBearingDeg(out float bearingDeg, out float rangeM, out string label)
-        {
-            bearingDeg = 0f;
-            rangeM = 0f;
-            label = string.Empty;
-            if (TerrainGrid == null || State == null || !State.HasDynamicObjective) return false;
-
-            Vector3 targetLocal = TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-            label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
-
-            Vector3 ownLocal = PlayerRig?.Root != null
-                ? PlayerRig.Root.transform.position - ArenaStageOrigin
-                : ArenaWorldMetersToLocalPos(State.Xm, State.Zm);
-            float dx = targetLocal.x - ownLocal.x;
-            float dz = targetLocal.z - ownLocal.z;
-            rangeM = Mathf.Sqrt(dx * dx + dz * dz);
-            bearingDeg = rangeM > 0.5f ? (((Mathf.Atan2(dx, dz) * Mathf.Rad2Deg) % 360f) + 360f) % 360f : State.HeadingDeg;
-            return true;
-        }
-
-        public bool TryGetDriveWaypointWorldPos(out Vector3 worldPos, out string label)
-        {
-            worldPos = Vector3.zero;
-            label = string.Empty;
-            if (TerrainGrid == null || State == null || !State.HasDriveWaypoint || State.IsWreck) return false;
-            worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.DriveWaypointCellX, State.DriveWaypointCellY, 6f);
-            label = !string.IsNullOrEmpty(State.DriveWaypointLabel)
-                ? State.DriveWaypointLabel
-                : $"CELL {State.DriveWaypointCellX},{State.DriveWaypointCellY}";
-            return true;
-        }
-
-        public bool TryGetDriveWaypointBearingDeg(out float bearingDeg, out float rangeM, out string label)
-        {
-            bearingDeg = 0f;
-            rangeM = 0f;
-            label = string.Empty;
-            if (!TryGetDriveWaypointWorldPos(out Vector3 wpWorld, out label)) return false;
-
-            Vector3 ownWorld = PlayerRig?.Root != null
-                ? PlayerRig.Root.transform.position
-                : ArenaStageOrigin + ArenaWorldMetersToLocalPos(State.Xm, State.Zm);
-            float dx = wpWorld.x - ownWorld.x;
-            float dz = wpWorld.z - ownWorld.z;
-            rangeM = Mathf.Sqrt(dx * dx + dz * dz);
-            bearingDeg = rangeM > 0.5f ? (((Mathf.Atan2(dx, dz) * Mathf.Rad2Deg) % 360f) + 360f) % 360f : State.HeadingDeg;
-            return true;
-        }
         public bool IsDynamicObjectiveRingVisible => IsZoneFenced || _dynamicObjectiveRoot != null && _dynamicObjectiveRoot.gameObject.activeSelf;
         public bool IsPlayerDustPlumeActive => _playerDustRoot != null && _playerDustRoot.gameObject.activeSelf;
         private Transform _dynamicObjectiveRoot;
@@ -151,20 +91,6 @@ namespace TacSim.Arena
         /// <summary>Nothing of the older words over a unit is seen in a fight: the screen of the fight has the names.</summary>
         internal bool HasOldWordsOver(string designator) => TryGetContactRig(designator, out var rig) && rig.Billboard != null && rig.Billboard.gameObject.activeSelf;
 
-
-        public string GetKeySpotLabelForTests(string letter)
-        {
-            if (string.IsNullOrWhiteSpace(letter)) return string.Empty;
-            for (int i = 0; i < _keySpotBeacons.Count; i++)
-            {
-                if (string.Equals(_keySpotBeacons[i].Letter, letter.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                    _keySpotBeacons[i].Label != null)
-                {
-                    return _keySpotBeacons[i].Label.text;
-                }
-            }
-            return string.Empty;
-        }
 
         private sealed class TrackedKeySpotBeacon
         {

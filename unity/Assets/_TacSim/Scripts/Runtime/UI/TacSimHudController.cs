@@ -1027,7 +1027,6 @@ namespace TacSim.UI
                 FollowTerminal();
                 Cargo.Follow();
                 SolarMap?.Follow();
-                Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
                 Room.SideWidth = SideWidth;
@@ -1577,8 +1576,6 @@ namespace TacSim.UI
         public bool TriggerContextActionSlot(int slotIndex)
         {
             if (slotIndex < 0) return false;
-            if (!IsFighting && Overlays != null && Overlays.IsArenaLiveCombatActive && TacSim.Arena.OocArenaController.IsThrottleKey(KeyCode.Alpha1 + slotIndex))
-                return false;
             // What a number means has just changed: the strip with its windows gave way to a row with guns, or came back.
             FollowHelmState();
             if (Time.unscaledTime < HelmKeysRestUntil) return false;
@@ -1586,12 +1583,10 @@ namespace TacSim.UI
             bool fired = false;
             if (IsOnGround)
                 fired = Ground.Press(slotIndex + 1);
-            else if (IsFighting)
+            else if (IsInFight)
                 fired = Fight.Press(slotIndex + 1);
             else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
                 fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);
-            else if (Overlays != null && Overlays.IsArenaActionBarActive)
-                fired = Overlays.TriggerArenaActionSlot(slotIndex);
             else if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
                 fired = TriggerQuickActionSlot(slotIndex);
 

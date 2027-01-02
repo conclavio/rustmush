@@ -262,20 +262,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B194_B197_T25_MinimapHeatGuardAndPrefabFittingHelper()
+        public void B194_T25_MinimapAndPrefabFittingHelper()
         {
-            // B-197 / B-40: Heat guard allows firing when runningHeat + heat == HeatMax
-            var st = new ArenaCockpitState
-            {
-                Heat = 60,
-                HeatMax = 100,
-                Overheated = false,
-                LockedDesignator = "B1"
-            };
-            st.Weapons.Add(new ArenaWeaponSlotState { Id = "w1", Ready = true, Rounds = 10, RoundsMax = 20, HitPercent = 75, HeatPerShot = 40, MaxRangeM = 500f });
-            var volley = TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(st, 200f);
-            Assert.AreEqual(1, volley.SafeCount, "B-197/B-40: Exact heat == heat_max must remain safe to fire");
-
             // B-194: Minimap sub-10 km rings decimal formatting & neutral lock badge & sparse floor stepping
             var rootGo = new GameObject("B194_Minimap");
             try

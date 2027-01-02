@@ -15,23 +15,23 @@ namespace TacSim.Tests
         private static ScreenPicture[] FightPictures() => new[]
         {
             Sits("cockpit-seat", "Line tank · red team", () => FightFrames.Tank),
-            Sits("fight-cold", "Mk2 biped · red team", () => ColdOnTheGround(), Ground, size: 1),
-            Sits("fight-hurt", "jammer on", () => Hurt(), Ground, size: 1),
-            Sits("fight-map-near", "100 m", () => Crowd(), Ground, size: 6, then: stage => stage.PressNamed($"{TacSimFightMapCard.SizesName}_{TacSimFightMapCard.Near}")),
-            Sits("fight-map-whole", "BK · Mk1 heavy tank · hostile · 689 m", () => Crowd(), Ground, size: 6, then: stage =>
+            Sits("fight-cold", "Mk2 biped · red team", () => ColdOnTheGround(), Ground),
+            Sits("fight-hurt", "jammer on", () => Hurt(), Ground),
+            Sits("fight-map-near", "100 m", () => Crowd(), Ground, then: stage => stage.PressNamed($"{TacSimFightMapCard.SizesName}_{TacSimFightMapCard.Near}")),
+            Sits("fight-map-whole", "BK · Mk1 heavy tank · hostile · 689 m", () => Crowd(), Ground, then: stage =>
             {
                 stage.PressNamed($"{TacSimFightMapCard.SizesName}_{TacSimFightMapCard.All}");
                 stage.Hud.Fight.Point("BK");
             }),
-            Sits("fight-hold", "32 of 54 kph", () => Crowd(), Ground, size: 6),
+            Sits("fight-hold", "32 of 54 kph", () => Crowd(), Ground),
             // The pointer is on a contact, so the foot has its words.
-            Sits("fight-log-open", "RC · line tank · hostile · 318 m", () => Crowd(), Ground, size: 6, then: stage =>
+            Sits("fight-log-open", "RC · line tank · hostile · 318 m", () => Crowd(), Ground, then: stage =>
             {
                 stage.Hud.ToggleCommsExpanded();
                 stage.Hud.Fight.Point("RC");
             }),
             // The cross of the optics, an own plate hit at the front, and the word at the target. A hit is there for a moment, so the picture comes soon after it.
-            Sits("fight-optics", "31 of 54 kph", () => Crowd(), Ground, size: 6, settle: 6, then: stage =>
+            Sits("fight-optics", "31 of 54 kph", () => Crowd(), Ground, settle: 6, then: stage =>
             {
                 stage.Game.CycleArenaOpticsZoom();
                 var frame = Crowd().With(@"{ ""speed_kph"": 31, ""t_ms"": 3500, ""notices"": [{ ""kind"": ""hit"", ""designator"": ""BA"", ""section"": ""turret"", ""weapon"": ""cannon"", ""text"": ""Your cannon hits BA's turret."" }] }");
@@ -39,51 +39,29 @@ namespace TacSim.Tests
                 plate["armor"] = JsonNode.FromLong(plate.Int("armor") - 20);
                 stage.Push("arena.cockpit", frame);
             }),
-            new ScreenPicture { Id = "fight-no-map", Room = "simulator", At = "SimulatorArena", Words = TacSimFightWords.AskingForMap, Before = InThePod, Go = Ways(stage =>
+            new ScreenPicture { Id = "fight-no-map", Room = "simulator", At = "SimulatorArena", Words = TacSimFightWords.AskingForMap, Go = Ways(stage =>
             {
-                FightStandIn.Fill(stage.Hud);
+                FightFrames.TellPod(stage, 6);
                 stage.Push("arena.cockpit", FightFrames.Hold);
             }) },
             Sits("fight-field", "Line tank · party R", () => FightFrames.Field),
-            Sits("fight-map-window", "all loaded", () => AtTheEdge(), Window, size: 6),
+            Sits("fight-map-window", "all loaded", () => AtTheEdge(), Window),
         };
 
         /// <summary>The player sits in a tank of the simulator.</summary>
         private static void Seat(ScreenStage stage) => FightFrames.Sit(stage, FightFrames.Tank);
 
-        /// <summary>
-        /// The same with the older screen, which stands while a place of the new one has no part. For the tests of what makes room around it. It is no picture, and goes
-        /// with that screen.
-        /// </summary>
-        internal const string OldSeat = "old-seat";
-        internal static ScreenPicture Of(string id) => id != OldSeat ? All.First(one => one.Id == id) : new ScreenPicture
-        {
-            Id = OldSeat, Room = "simulator", At = "SimulatorArena", Words = "LIVE MATCH", Go = Ways(stage =>
-            {
-                stage.Push("arena.map", FightFrames.Yard);
-                stage.Push("arena.cockpit", FightFrames.Tank);
-            }),
-        };
-
         private static JsonNode Ground() => FightFrames.Ground;
 
-        private static ScreenPicture Sits(string id, string words, Func<JsonNode> frame, Func<JsonNode> ground = null, int size = 0, int settle = 60, Action<ScreenStage> then = null) => new ScreenPicture
+        private static ScreenPicture Sits(string id, string words, Func<JsonNode> frame, Func<JsonNode> ground = null, int settle = 60, Action<ScreenStage> then = null) => new ScreenPicture
         {
             Settle = settle, Id = id, Room = "simulator", At = "SimulatorArena", Words = words,
-            Before = InThePod,
             Go = Ways(stage =>
             {
                 FightFrames.Sit(stage, frame(), ground?.Invoke());
-                if (size > 0) stage.Hud.Fight.HearSimulator(RunningMatch(size));
                 stage.Hud.Fight.Touch();
             }).Concat(then == null ? Array.Empty<Action<ScreenStage>>() : Ways(then)).ToArray(),
         };
-
-        /// <summary>The room of the simulator as the server tells it to who sits in a pod there. The recorded lobby has nobody in one.</summary>
-        private static void InThePod(ScreenStage stage) => stage.Parts["rooms"]["simulator"]["ambient"]["tacsim"] = JsonNode.Parse(@"{ ""mode"": ""simulator"", ""in_pod"": true, ""match_state"": ""running"" }");
-
-        /// <summary>A running match of so many on each side.</summary>
-        internal static JsonNode RunningMatch(int size) => JsonNode.Parse($@"{{ ""match_state"": ""running"", ""ai_fill"": {size}, ""slots"": [] }}");
 
         /// <summary>A contact by hand, so many cells east and north of the machine at (124, 97).</summary>
         private static JsonNode Contact(string name, string relation, int east, int north, string unit = "line_tank", bool isWreck = false)

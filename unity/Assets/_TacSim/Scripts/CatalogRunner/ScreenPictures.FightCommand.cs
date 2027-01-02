@@ -136,21 +136,9 @@ namespace TacSim.Tests
             return frame;
         }
 
-        /// <summary>The room is a pod of the simulator center. The one that all three clients share says nothing of it, as a field does.</summary>
-        private static void InACenterPod(ScreenStage stage)
-        {
-            var room = stage.Parts["rooms"]["simulator"].Clone();
-            room["ambient"]["tacsim"] = JsonNode.Parse(@"{ ""mode"": ""simulator"", ""room"": ""pod"", ""in_pod"": true, ""match_state"": ""running"", ""ai_fill"": 6, ""my_team"": ""red"" }");
-            stage.Tell("room", room);
-        }
-
         private static ScreenPicture Commands(string id, string words, Func<JsonNode> frame, params Action<ScreenStage>[] then)
         {
-            Action<ScreenStage> sit = stage =>
-            {
-                InACenterPod(stage);
-                FightFrames.Sit(stage, frame(), FightFrames.Ground);
-            };
+            Action<ScreenStage> sit = stage => FightFrames.Sit(stage, frame(), FightFrames.Ground);
             return new ScreenPicture { Id = id, Room = "simulator", At = "SimulatorArena", Words = words, Go = new[] { sit }.Concat(then).ToArray() };
         }
     }

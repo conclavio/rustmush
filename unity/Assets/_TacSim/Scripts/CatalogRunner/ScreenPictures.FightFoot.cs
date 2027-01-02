@@ -67,11 +67,7 @@ namespace TacSim.Tests
 
         private static ScreenPicture Fighting(string id, string words, Func<JsonNode> frame, Func<JsonNode> ground = null, Action<ScreenStage> then = null)
         {
-            Action<ScreenStage> sit = stage =>
-            {
-                InPod(stage);
-                FightFrames.Sit(stage, frame(), ground?.Invoke() ?? FightFrames.Ground);
-            };
+            Action<ScreenStage> sit = stage => FightFrames.Sit(stage, frame(), ground?.Invoke() ?? FightFrames.Ground);
             return new ScreenPicture { Id = id, Room = "simulator", At = "SimulatorArena", Words = words, Go = then == null ? Ways(sit) : Ways(sit, then) };
         }
 
@@ -80,14 +76,6 @@ namespace TacSim.Tests
             var picture = Fighting("fight-beside-panel", "QUESTS, PLANS AND CHARTERS", () => FightFrames.Mk2(heat: 52).With(@"{ ""receiver"": { ""reach_percent"": 40 } }").With(Whole), then: stage => stage.Hud.QuestJournal.SetOpen(true));
             picture.At = "quests";
             return picture;
-        }
-
-        /// <summary>The room is a pod of the simulator center. The one that all three clients share says nothing of it, as a field does.</summary>
-        private static void InPod(ScreenStage stage)
-        {
-            var room = stage.Parts["rooms"]["simulator"].Clone();
-            room["ambient"]["tacsim"] = JsonNode.Parse(@"{ ""mode"": ""simulator"", ""room"": ""pod"", ""in_pod"": true, ""match_state"": ""running"", ""ai_fill"": 1, ""my_team"": ""red"" }");
-            stage.Tell("room", room);
         }
 
         /// <summary>Every alert that there is, each on a line of its own, and the sentences of a second press.</summary>

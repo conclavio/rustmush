@@ -12,69 +12,17 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>The frame of a fight: where its parts stand, when it is there, every act with its line, its question and its reason, and the keys.</summary>
-    public sealed class TacSimFightTests
+    public sealed class TacSimFightTests : FightSeat
     {
-        private GameObject _root;
-        private TacSimGameCoordinator _game;
-        private readonly List<string> _sent = new List<string>();
-        private Dictionary<TacSimFightPlace, FightStandIn> _parts;
-
-        private TacSimHudController Hud => _game.Hud;
-        private TacSimFight Fight => Hud.Fight;
-
-        [SetUp]
-        public void SetUp()
-        {
-            Time.unscaledTime = 100f;
-            _root = new GameObject("Fight");
-            _game = _root.AddComponent<TacSimGameCoordinator>();
-            _game.EnsureSubsystems();
-            Hud.ShowLoginOverlay(false);
-            _game.ArenaStage.OnLiveCockpitVerbRequested += line =>
-            {
-                _sent.Add(line);
-                // As the socket says it.
-                Fight.HearSent(line);
-            };
-            Hud.HudSizeForTests = new Vector2(1600f, 900f);
-            _parts = null;
-            _sent.Clear();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            TacSimSecondPress.DropWaiting();
-            UnityEngine.Object.DestroyImmediate(_root);
-            Time.unscaledTime = 0f;
-        }
-
-        private void Tick(float seconds = 0.02f)
-        {
-            Time.unscaledTime += seconds;
-            ScreenStage.AMoment();
-            Hud.LayOutChat();
-            Hud.FollowHelm();
-            Hud.FollowGround();
-            Hud.FollowFight();
-        }
-
-        private void Push(JsonNode frame)
-        {
-            _game.ArenaStage.ApplyLiveCockpitFrame(frame);
-            Tick();
-        }
-
         /// <summary>The player sits in a fight, and the second in which the numbers rest is over.</summary>
         private void Sit(JsonNode frame = null, JsonNode ground = null, bool rests = false)
         {
-            _parts ??= FightStandIn.Fill(Hud);
-            _game.ArenaStage.ApplyLiveCockpitFrame(frame ?? FightFrames.Tank);
-            if (ground != null) _game.ArenaStage.ApplyLiveArenaMap(ground);
+            Game.ArenaStage.ApplyLiveCockpitFrame(frame ?? FightFrames.Tank);
+            if (ground != null) Game.ArenaStage.ApplyLiveArenaMap(ground);
             Hud.Stage = TacSimActiveStage.SimulatorArena;
             Tick();
             if (!rests) Tick(1.1f);
-            _sent.Clear();
+            Sent.Clear();
         }
 
         private static JsonNode GroundOf(long match)
@@ -87,49 +35,53 @@ namespace TacSim.Tests
         // ---- When it stands ----------------------------------------------------------------------------------
 
         [Test]
-        public void TheOldScreenStandsUntilTheLastPartHasComeAndNeverBesideTheNewOne()
+        public void ItStandsForAsLongAsThePlayerSitsInAMachine()
         {
-            bool Old() => Hud.Overlays.IsArenaActionBarActive;
-            _game.ArenaStage.ApplyLiveCockpitFrame(FightFrames.Tank);
-            Tick();
-            Hud.Overlays.RefreshArenaHud();
-            Assert.IsTrue(Old() && !Hud.IsFighting);
-            _parts = FightStandIn.Fill(Hud);
+            var parts = FightStandIn.Everywhere(Hud);
             foreach (var frame in new[] { FightFrames.Tank, FightFrames.Hold, FightFrames.Detachment, FightFrames.Field, FightFrames.Mk2() })
             {
                 Push(frame);
-                Hud.Overlays.RefreshArenaHud();
-                Assert.IsTrue(!Old() && Hud.IsFighting);
+                Assert.IsTrue(Hud.IsFighting);
                 Assert.AreEqual("Ground Combat", Hud.ActiveActionBarContext, "the tool of the pictures reads it");
                 Assert.IsTrue(Hud.TacticalBrackets.StepsBack && Hud.TacticalOverview.StepsBack);
             }
+            Assert.IsTrue(parts.Where(one => one.Key is not (TacSimFightPlace.Order or TacSimFightPlace.Squad or TacSimFightPlace.Drawer or TacSimFightPlace.Alert)).All(one => one.Value.IsShown));
             Push(JsonNode.Parse(@"{ ""schema"": { ""id"": ""arena.cockpit"" }, ""seated"": false }"));
-            Assert.IsFalse(Old() || Hud.IsFighting);
+            Assert.IsFalse(Hud.IsFighting);
             Assert.IsNull(Fight.Frame);
-            Assert.IsTrue(_parts.Values.All(part => !part.IsShown));
+            Assert.IsTrue(parts.Values.All(part => !part.IsShown));
             Assert.IsFalse(Hud.TacticalBrackets.StepsBack);
         }
 
         [Test]
         public void AReplayIsNoFight()
         {
-            _parts = FightStandIn.Fill(Hud);
-            _game.ArenaStage.ApplyLiveArenaMap(FightFrames.Yard);
-            _game.ArenaStage.HandleReplayPanelFrame(ScreenStage.Fixture("replay/replay.json"));
+            Game.ArenaStage.ApplyLiveArenaMap(FightFrames.Yard);
+            Game.ArenaStage.HandleReplayPanelFrame(ScreenStage.Fixture("replay/replay.json"));
             Tick();
-            Assert.IsTrue(_game.ArenaStage.IsReplayModeActive);
+            Assert.IsTrue(Game.ArenaStage.IsReplayModeActive);
             Assert.IsFalse(Hud.IsFighting);
         }
 
         [Test]
         public void TheCleanViewAndASignOutTakeItAway()
         {
+            var parts = FightStandIn.Everywhere(Hud);
             Sit();
             Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Cinematic, save: false);
             try
             {
                 Tick();
                 Assert.IsFalse(Hud.IsFighting);
+                // Only the camera and the optics work there. Nothing could ask for a second press, so nothing goes out, and no window opens for a number.
+                int camera = 0;
+                Fight.OnCamera += () => camera++;
+                foreach (var key in new[] { KeyCode.Space, KeyCode.G, KeyCode.F, KeyCode.X, KeyCode.V }) Fight.PressKey(key, false);
+                Assert.AreEqual(1, camera);
+                Assert.IsFalse(Hud.TriggerContextActionSlot(0));
+                Assert.IsTrue(Game.ArenaStage.TryLock3DContactDesignator("RB"), "a press in the view is taken, and goes nowhere");
+                CollectionAssert.IsEmpty(Sent);
+                Assert.AreEqual("Ground Combat", Hud.ActiveActionBarContext);
             }
             finally
             {
@@ -138,11 +90,11 @@ namespace TacSim.Tests
             Tick();
             Assert.IsTrue(Hud.IsFighting);
             (Fight.DrawerIsOpen, Fight.Percent) = (true, 80);
-            _game.ResetSessionState();
+            Game.ResetSessionState();
             Hud.ResetSessionState();
             Assert.IsFalse(Hud.IsFighting || Fight.DrawerIsOpen || Fight.Frame != null);
             Assert.AreEqual(60, Fight.Percent);
-            Assert.IsTrue(_parts.Values.All(part => part.Resets > 0 && !part.IsShown));
+            Assert.IsTrue(parts.Values.All(part => part.Resets > 0 && !part.IsShown));
         }
 
         // ---- The places --------------------------------------------------------------------------------------
@@ -182,29 +134,29 @@ namespace TacSim.Tests
         [Test]
         public void TheContactsGiveWayFirstThenTheBodyThenTheMatchAndThenItScrolls()
         {
-            _parts = FightStandIn.Fill(Hud);
-            foreach (var where in new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Order, TacSimFightPlace.Contacts, TacSimFightPlace.Squad, TacSimFightPlace.Body, TacSimFightPlace.Drawer }) _parts[where] = FightStandIn.Over(Hud, where);
+            var parts = FightStandIn.Everywhere(Hud);
             Sit();
-            FightStandIn Part(TacSimFightPlace where) => _parts[where];
-            float Foot() => _parts.Values.Where(part => part.IsShown && part.At.width == 380f).Max(part => part.At.yMax);
+            FightStandIn Part(TacSimFightPlace where) => parts[where];
+            float Foot() => parts.Values.Where(part => part.IsShown && part.At.width == 380f).Max(part => part.At.yMax);
             void Draws() { Fight.Touch(); Tick(); }
             Assert.AreEqual((0f, 106f), (Part(TacSimFightPlace.Match).At.y, Part(TacSimFightPlace.Target).At.y));
             Assert.AreEqual(756f, Foot());
             Assert.AreEqual((756f - 98f - 267f - 180f - 24f, 180f), (Part(TacSimFightPlace.Contacts).At.height, Part(TacSimFightPlace.Body).At.height));
             Part(TacSimFightPlace.Squad).HighNow = Part(TacSimFightPlace.Squad).LeastNow = () => 190f;
             Draws();
-            Assert.AreEqual((120f, 756f), (Part(TacSimFightPlace.Contacts).At.height, Foot()), "then the body");
-            Assert.AreEqual(98f, Part(TacSimFightPlace.Match).At.height);
-            Assert.Less(Part(TacSimFightPlace.Body).At.height, 180f);
+            // The body is whole or one line. What is left of its room then goes back to the contacts.
+            Assert.AreEqual((98f, 36f, 756f), (Part(TacSimFightPlace.Match).At.height, Part(TacSimFightPlace.Body).At.height, Foot()), "then the body");
+            Assert.AreEqual(756f - 98f - 267f - 190f - 36f - 4f * 8f, Part(TacSimFightPlace.Contacts).At.height);
             Part(TacSimFightPlace.Order).HighNow = Part(TacSimFightPlace.Order).LeastNow = () => 80f;
             Draws();
             Assert.AreEqual((66f, 36f), (Part(TacSimFightPlace.Match).At.height, Part(TacSimFightPlace.Body).At.height));
+            Assert.AreEqual(120f, Part(TacSimFightPlace.Contacts).At.height, "the head and three rows");
             Assert.Greater(Foot(), 756f, "and then the column scrolls from its top");
 
             // The drawer stands in the place of the contacts, the squad and the body, under an order that waits.
             Fight.DrawerIsOpen = true;
             Tick();
-            CollectionAssert.AreEquivalent(new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Order, TacSimFightPlace.Drawer }, _parts.Where(one => one.Value.IsShown && one.Value.At.width == 380f).Select(one => one.Key));
+            CollectionAssert.AreEquivalent(new[] { TacSimFightPlace.Match, TacSimFightPlace.Target, TacSimFightPlace.Order, TacSimFightPlace.Drawer }, parts.Where(one => one.Value.IsShown && one.Value.At.width == 380f).Select(one => one.Key));
         }
 
         /// <summary>A panel stands over the column and the foot, and has the keys. Power, heat and an own loss are still said beside it.</summary>
@@ -236,7 +188,7 @@ namespace TacSim.Tests
             Assert.IsFalse(Fight.Leaves());
             Tick();
             Assert.IsTrue(Hud.IsFighting);
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(Sent);
         }
 
         // ---- Every act, with its line ------------------------------------------------------------------------
@@ -245,16 +197,16 @@ namespace TacSim.Tests
 
         private void Sends(TacSimAct act, params string[] lines)
         {
-            _sent.Clear();
+            Sent.Clear();
             Assert.IsNull(act.Reason, act.Id);
             Fight.Acts.Press(act);
             if (act.Names != null)
             {
-                CollectionAssert.IsEmpty(_sent, $"{act.Id} asks first");
+                CollectionAssert.IsEmpty(Sent, $"{act.Id} asks first");
                 Assert.AreEqual(act.Names, Fight.Asks);
                 Fight.Acts.Press(act);
             }
-            CollectionAssert.AreEqual(lines, _sent, act.Id);
+            CollectionAssert.AreEqual(lines, Sent, act.Id);
             TacSimSecondPress.DropWaiting();
             Fight.Acts.WasRead();
             Tick();
@@ -365,14 +317,12 @@ namespace TacSim.Tests
         {
             Sit(Ready(), GroundOf(7));
             Sends(Fight.Order("hold"), "ORDER ALL HOLD");
-            Assert.AreEqual("hold", Fight.Ordered[string.Empty]);
             Fight.SquadPicked = "red-2";
             Sends(Fight.Order("engage"), "ORDER red-2 ENGAGE BA");
             Sends(Fight.Order("advance", "B"), "ORDER red-2 ADVANCE B");
             Sends(Fight.Order("screen"), "ORDER red-2 SCREEN 90");
             Sends(Fight.Order("support", "RA"), "ORDER red-2 SUPPORT RA");
             Sends(Fight.Order("release"), "ORDER red-2 RELEASE");
-            Assert.AreEqual("release", Fight.Ordered["red-2"]);
             Fight.TheyHoldFire = true;
             Sends(Fight.Order("withdraw"), "ORDER red-2 WITHDRAW HOLD FIRE");
             Sends(Fight.Order("hold"), "ORDER red-2 HOLD");
@@ -395,10 +345,10 @@ namespace TacSim.Tests
             Sends(Fight.Order("hold"), prefill + "HOLD");
             Fight.SlotPicked = "3";
             Sends(Fight.Order("engage"), FightFrames.Detachment["detachment"]["slots"][2].Str("order_prefill") + "ENGAGE");
-            _sent.Clear();
+            Sent.Clear();
             Fight.SlotPicked = null;
             Assert.IsTrue(Fight.TakesVerb("order all hold"));
-            CollectionAssert.AreEqual(new[] { prefill + "HOLD" }, _sent, "also from another window");
+            CollectionAssert.AreEqual(new[] { prefill + "HOLD" }, Sent, "also from another window");
             var broken = FightFrames.Detachment;
             broken["detachment"].RemoveKey("revision");
             Push(broken);
@@ -453,7 +403,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Fight.Gun(2).IsMain);
             Assert.IsTrue(Fight.PressKey(KeyCode.Space, false));
             Assert.IsFalse(Fight.Press(1));
-            CollectionAssert.AreEqual(new[] { "fire" }, _sent);
+            CollectionAssert.AreEqual(new[] { "fire" }, Sent);
         }
 
         [Test]
@@ -504,7 +454,7 @@ namespace TacSim.Tests
             // A wreck alone in a bay: no machine flies on for it.
             Push(FightFrames.Tank.With(FightFrames.Ship).With(@"{ ""wreck"": true }"));
             Assert.AreEqual("Press again to leave: the match ends.", Fight.Exit.Names);
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(Sent);
         }
 
         [Test]
@@ -524,8 +474,8 @@ namespace TacSim.Tests
             Assert.AreEqual("A unit leaves a field up the ramp of its carrier.", Fight.Exit.Reason);
             Assert.IsFalse(Fight.Concede.Offered || Fight.Abort.Offered);
             Assert.IsTrue(Fight.TakesVerb("exit"));
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(_game.ArenaStage.IsArenaActive, "the view stays");
+            CollectionAssert.IsEmpty(Sent);
+            Assert.IsTrue(Game.ArenaStage.IsArenaActive, "the view stays");
         }
 
         [Test]
@@ -548,8 +498,8 @@ namespace TacSim.Tests
             Fight.Acts.Press(Fight.Exit);
             Tick(0.1f);
             Assert.IsTrue(Fight.PressKey(KeyCode.Space, false));
-            CollectionAssert.AreEqual(new[] { "fire" }, _sent);
-            Assert.IsTrue(_game.ArenaStage.IsArenaActive);
+            CollectionAssert.AreEqual(new[] { "fire" }, Sent);
+            Assert.IsTrue(Game.ArenaStage.IsArenaActive);
         }
 
         // ---- Keys --------------------------------------------------------------------------------------------
@@ -564,7 +514,7 @@ namespace TacSim.Tests
             Assert.IsFalse(Fight.Shoot(1).IsKeyOff);
             Assert.IsTrue(Hud.TriggerContextActionSlot(1));
             for (int i = 3; i < 10; i++) Assert.IsFalse(Hud.TriggerContextActionSlot(i), $"{i + 1}");
-            CollectionAssert.AreEqual(new[] { "fire laser" }, _sent, "and none of them sets a speed");
+            CollectionAssert.AreEqual(new[] { "fire laser" }, Sent, "and none of them sets a speed");
         }
 
         [Test]
@@ -572,10 +522,10 @@ namespace TacSim.Tests
         {
             string Key(KeyCode key, bool shift = false)
             {
-                _sent.Clear();
+                Sent.Clear();
                 Fight.PressKey(key, shift);
                 Fight.Acts.WasRead();
-                return string.Join("|", _sent);
+                return string.Join("|", Sent);
             }
             Sit(Ready(), GroundOf(7));
             Assert.AreEqual(("fire", "fire all", "fire hold", "scan BA"), (Key(KeyCode.Space), Key(KeyCode.G), Key(KeyCode.F), Key(KeyCode.N)));
@@ -584,9 +534,9 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, Key(KeyCode.Z), "the power is on");
             Push(Ready(@"{ ""power"": ""off"" }"));
             Assert.AreEqual(("startup", "", "fire hold", "LOCK nearest WHEN nolock"), (Key(KeyCode.Z), Key(KeyCode.Space), Key(KeyCode.F), Key(KeyCode.L)), "a switch is no shot");
-            var mode = _game.CameraRig.Mode;
+            var mode = Game.CameraRig.Mode;
             Key(KeyCode.V);
-            Assert.AreNotEqual(mode, _game.CameraRig.Mode);
+            Assert.AreNotEqual(mode, Game.CameraRig.Mode);
         }
 
         // ---- A neutral ---------------------------------------------------------------------------------------
@@ -603,16 +553,16 @@ namespace TacSim.Tests
         {
             Sit(Neutral());
             Fight.PressKey(KeyCode.Space, false);
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(Sent);
             Assert.AreEqual("BA is neutral. Nothing was fired: press again to fire on them.", Fight.NeutralAsks);
             Assert.IsNotNull(Fight.Fire.Waits, "the one that was pressed waits");
             Assert.IsNull(Fight.Volley.Waits);
             Tick(3f);
             Fight.PressKey(KeyCode.G, false);
-            CollectionAssert.AreEqual(new[] { "fire all" }, _sent, "what was pressed second goes out");
+            CollectionAssert.AreEqual(new[] { "fire all" }, Sent, "what was pressed second goes out");
             Assert.IsNull(Fight.NeutralAsks);
             Fight.PressKey(KeyCode.Space, false);
-            Assert.AreEqual(2, _sent.Count, "this lock is not asked about again");
+            Assert.AreEqual(2, Sent.Count, "this lock is not asked about again");
         }
 
         [Test]
@@ -625,7 +575,7 @@ namespace TacSim.Tests
             Assert.IsNull(Fight.NeutralAsks);
             Assert.IsNull(Fight.Shoot(2).Waits);
             Fight.PressKey(KeyCode.G, false);
-            CollectionAssert.IsEmpty(_sent, "it is asked anew");
+            CollectionAssert.IsEmpty(Sent, "it is asked anew");
             Assert.IsNotNull(Fight.Volley.Waits);
         }
 
@@ -651,16 +601,16 @@ namespace TacSim.Tests
         public void APressInTheViewIsTheSameAct()
         {
             Sit(Ready(), GroundOf(7));
-            Assert.IsTrue(_game.ArenaStage.TryLock3DContactDesignator("RB"), "a friend too");
-            CollectionAssert.AreEqual(new[] { "lock RB" }, _sent);
-            _sent.Clear();
-            Assert.IsTrue(_game.ArenaStage.ScreenTakesVerb("drive B"));
-            Assert.IsTrue(_game.ArenaStage.ScreenTakesVerb("drive 120,88"));
-            CollectionAssert.AreEqual(new[] { "drive B", "drive 120,88" }, _sent);
+            Assert.IsTrue(Game.ArenaStage.TryLock3DContactDesignator("RB"), "a friend too");
+            CollectionAssert.AreEqual(new[] { "lock RB" }, Sent);
+            Sent.Clear();
+            Assert.IsTrue(Game.ArenaStage.ScreenTakesVerb("drive B"));
+            Assert.IsTrue(Game.ArenaStage.ScreenTakesVerb("drive 120,88"));
+            CollectionAssert.AreEqual(new[] { "drive B", "drive 120,88" }, Sent);
             Push(Ready(@"{ ""immobile"": true }"));
-            _sent.Clear();
-            Assert.IsTrue(_game.ArenaStage.ScreenTakesVerb("drive B"));
-            CollectionAssert.IsEmpty(_sent);
+            Sent.Clear();
+            Assert.IsTrue(Game.ArenaStage.ScreenTakesVerb("drive B"));
+            CollectionAssert.IsEmpty(Sent);
             Assert.AreEqual("The machine cannot move.", Fight.Notice, "why stands on the line");
         }
 
@@ -670,9 +620,9 @@ namespace TacSim.Tests
             Sit(Ready(), GroundOf(7));
             void Verb(string verb, params string[] lines)
             {
-                _sent.Clear();
-                typeof(TacSimGameCoordinator).GetMethod("HandleArenaCockpitVerb", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(_game, new object[] { verb });
-                CollectionAssert.AreEqual(lines, _sent, verb);
+                Sent.Clear();
+                typeof(TacSimGameCoordinator).GetMethod("HandleArenaCockpitVerb", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(Game, new object[] { verb });
+                CollectionAssert.AreEqual(lines, Sent, verb);
                 Fight.Acts.WasRead();
             }
             Verb("fire", "fire");
@@ -687,7 +637,7 @@ namespace TacSim.Tests
             Verb("exit");
             Assert.IsNotNull(Fight.Asks, "the way out asks from everywhere");
             Verb("exit", "exit");
-            Assert.IsFalse(_game.ArenaStage.IsArenaActive);
+            Assert.IsFalse(Game.ArenaStage.IsArenaActive);
         }
 
         // ---- What the server refuses -------------------------------------------------------------------------
@@ -799,7 +749,7 @@ namespace TacSim.Tests
         {
             Sit(FightFrames.Mk2(cannonMs: 5_000).With(@"{ ""t_ms"": 77 }"), rests: true);
             const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", hidden).GetValue(_game);
+            var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", hidden).GetValue(Game);
             typeof(MushWsClient).GetProperty("State").SetValue(ws, MushWsConnectionState.Reconnecting);
             typeof(MushWsClient).GetField("_isConnected", hidden).SetValue(ws, false);
             typeof(MushWsClient).GetField("_hasAttemptedConnect", hidden).SetValue(ws, true);
@@ -811,7 +761,7 @@ namespace TacSim.Tests
             Assert.AreEqual(stands, TacSimFightWords.Word(Fight.Gun(1)));
             Assert.IsFalse(Fight.PressKey(KeyCode.F, false));
             Assert.IsTrue(Fight.Acts.CanGo(Fight.Camera), "it sends nothing");
-            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(Sent);
         }
 
         /// <summary>No act of a fight is amber or gold, none names a best one, and none has a word that the owner has ruled out.</summary>
@@ -829,6 +779,34 @@ namespace TacSim.Tests
                 Assert.IsFalse(act.Kind is TacSimKitKind.Quest or TacSimKitKind.Way || act.IsOfQuest, act.Id);
                 foreach (string words in new[] { act.Label, act.Reason, act.Names, act.Asks })
                     Assert.IsFalse(System.Text.RegularExpressions.Regex.IsMatch(words ?? string.Empty, @"\b(best|she|her|he|his|weapons?)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase), $"{act.Id}: {words}");
+            }
+        }
+
+        /// <summary>A name that somebody typed never changes the look of the screen: its marks are letters there, or none of it is read as marks.</summary>
+        [Test]
+        public void NoNameOfAnybodyBringsItsOwnMarks()
+        {
+            const string evil = "<color=red>X</color>";
+            var frame = FightFrames.Detachment.With($@"{{ ""callsign"": ""{evil}"", ""score"": {{ ""text"": ""{evil}"" }}, ""notices"": [{{ ""kind"": ""destroyed"", ""text"": ""{evil}"" }}, {{ ""kind"": ""refused"", ""text"": ""{evil}"" }}], ""rules"": [{{ ""slot"": 1, ""text"": ""{evil}"", ""rule"": {{ ""action"": ""fire"" }} }}] }}");
+            frame["contacts"][0].With($@"{{ ""designator"": ""{evil}"", ""unit_type"": ""{evil}"" }}");
+            frame["weapons"][0].With($@"{{ ""id"": ""{evil}"" }}");
+            frame["detachment"]["my_order"].With($@"{{ ""from"": ""{evil}"", ""objective"": ""{evil}"" }}");
+            foreach (var slot in frame["detachment"]["slots"].AsArray()) slot.With($@"{{ ""pilot"": ""{evil}"" }}");
+            var ground = GroundOf(frame.Long("match"));
+            ground["spots"][0].With($@"{{ ""name"": ""{evil}"" }}");
+            Sit(frame, ground);
+            foreach (bool drawer in new[] { false, true })
+            {
+                Fight.DrawerIsOpen = drawer;
+                Tick();
+                int seen = 0;
+                foreach (var where in (TacSimFightPlace[])Enum.GetValues(typeof(TacSimFightPlace)))
+                    foreach (var text in Fight.Into(where).GetComponentsInChildren<UnityEngine.UI.Text>(false).Where(text => text.text.Contains("<color=red>")))
+                    {
+                        seen++;
+                        Assert.IsFalse(text.supportRichText, $"{where} {text.name}: {text.text}");
+                    }
+                Assert.Greater(seen, 3);
             }
         }
     }

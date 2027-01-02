@@ -15,16 +15,14 @@ namespace TacSim.UI
     /// Unified WoW / EverQuest-style Corner Tactical Minimap of the two stages where the player flies or fights. While they walk it is off,
     /// and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead. On the ground with a rig that is <see cref="TacSimGroundMapCard"/>:
     /// - Orbital Space: live 360° holo-radar of ships, asteroids, and torpedoes + click blip to lock/approach
-    /// - OOC Arena: live `arena.map` tactical battlefield radar + team pips + key spots
+    /// - A replay of a match: its ground with the units of both sides
     ///
     /// Automatically shifts cleanly to Mid-Left (below Player Unit Frame, above CommsDrawer) whenever a
-    /// top-right tactical card (DockingHud, SpaceFireControlCard, QuarryCard, ArenaContactsPanel) is active.
+    /// top-right tactical card (DockingHud, SpaceFireControlCard, QuarryCard) is active.
     /// </summary>
     public sealed class TacSimTacticalMinimap : MonoBehaviour
     {
         public event Action<string, bool> OnOrbitalBlipClicked;
-        public event Action<string> OnArenaMinimapContactClicked;
-        public event Action<int, int> OnArenaMinimapCellClicked;
         public event Action<int> OnReplayMinimapUnitClicked;
         public event Action OnOpenSolarChartRequested;
 
@@ -34,15 +32,8 @@ namespace TacSim.UI
         public TacSimActiveStage ActiveStage { get; private set; } = TacSimActiveStage.StationWalk;
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
         public string SpaceRadarRingsScaleSnapshot => _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf ? (_spaceRangeRingsText.text ?? string.Empty) : string.Empty;
-        public int LastArenaMinimapContactBlipCount => _arenaContactHits.Count;
         public int LastReplayMinimapUnitCount => _replayUnitHits.Count;
-        public bool LastArenaMinimapHasSensorRing { get; private set; }
-        public bool LastArenaMinimapHasWeaponRangeRing { get; private set; }
-        public bool LastArenaMinimapHasEcmRing { get; private set; }
         public bool LastArenaMinimapHasObjective { get; private set; }
-        public bool LastArenaMinimapHasWaypoint { get; private set; }
-        public bool LastArenaMinimapHasLockLine { get; private set; }
-        public Color32 LastArenaMinimapLockRingColor { get; private set; }
         public bool LastSpaceMinimapHasPdcRing { get; private set; }
         public bool LastSpaceMinimapPdcAlert { get; private set; }
         public bool LastSpaceMinimapHasLockLine { get; private set; }
@@ -60,13 +51,6 @@ namespace TacSim.UI
         public bool LastSpaceMinimapHasLeadPip { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
-        public Texture2D MinimapTexture => _mapTex;
-        public Color32 SampleMinimapPixelForTests(int x, int y)
-        {
-            if (_pixels == null || (uint)x >= MapTexSize || (uint)y >= MapTexSize)
-                return default;
-            return _pixels[y * MapTexSize + x];
-        }
 
         public void SetHiddenByHudPreset(bool hidden)
         {
@@ -120,7 +104,6 @@ namespace TacSim.UI
 
         // Cached clickable bounds in UV space `[0,1]` for the blips, the contacts and the units of a replay
         private readonly List<(Vector2 uv, string id, bool isRock)> _orbitalBlipHits = new List<(Vector2, string, bool)>();
-        private readonly List<(Vector2 uv, string designator, bool canLock)> _arenaContactHits = new List<(Vector2, string, bool)>();
         private readonly List<(Vector2 uv, int rosterIndex)> _replayUnitHits = new List<(Vector2, int)>();
         private float _arenaMinCellX;
         private float _arenaMinCellY;
@@ -280,7 +263,7 @@ namespace TacSim.UI
                     DrawOrbitalRadar(playerYawDeg);
                     break;
                 case TacSimActiveStage.SimulatorArena:
-                    DrawArenaMinimap();
+                    DrawReplayMinimap();
                     break;
             }
 
@@ -315,67 +298,26 @@ namespace TacSim.UI
                     return true;
                 }
             }
-            else if (ActiveStage == TacSimActiveStage.SimulatorArena && _arena?.TerrainGrid != null)
+            else if (ActiveStage == TacSimActiveStage.SimulatorArena && _arena?.TerrainGrid != null && _arena.IsSpectatorTheaterActive)
             {
-                if (_arena.IsSpectatorTheaterActive)
+                int bestIdx = -1;
+                float bestReplaySq = 0.085f * 0.085f;
+                for (int i = 0; i < _replayUnitHits.Count; i++)
                 {
-                    if (_replayUnitHits.Count == 0)
-                        return false;
-                    int bestIdx = -1;
-                    float bestReplaySq = 0.085f * 0.085f;
-                    for (int i = 0; i < _replayUnitHits.Count; i++)
-                    {
-                        float dx = _replayUnitHits[i].uv.x - uv.x;
-                        float dy = _replayUnitHits[i].uv.y - uv.y;
-                        float sq = dx * dx + dy * dy;
-                        if (sq < bestReplaySq)
-                        {
-                            bestReplaySq = sq;
-                            bestIdx = _replayUnitHits[i].rosterIndex;
-                        }
-                    }
-                    if (bestIdx >= 0)
-                    {
-                        OnReplayMinimapUnitClicked?.Invoke(bestIdx);
-                        return true;
-                    }
-                    return false;
-                }
-
-                if (_arena?.State?.IsWreck == true)
-                    return false;
-
-                string bestDesig = null;
-                float bestSq = 0.075f * 0.075f;
-                for (int i = 0; i < _arenaContactHits.Count; i++)
-                {
-                    if (!_arenaContactHits[i].canLock) continue;
-                    float dx = _arenaContactHits[i].uv.x - uv.x;
-                    float dy = _arenaContactHits[i].uv.y - uv.y;
+                    float dx = _replayUnitHits[i].uv.x - uv.x;
+                    float dy = _replayUnitHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;
-                    if (sq < bestSq)
+                    if (sq < bestReplaySq)
                     {
-                        bestSq = sq;
-                        bestDesig = _arenaContactHits[i].designator;
+                        bestReplaySq = sq;
+                        bestIdx = _replayUnitHits[i].rosterIndex;
                     }
                 }
-                if (!string.IsNullOrEmpty(bestDesig))
+                if (bestIdx >= 0)
                 {
-                    OnArenaMinimapContactClicked?.Invoke(bestDesig);
+                    OnReplayMinimapUnitClicked?.Invoke(bestIdx);
                     return true;
                 }
-
-                if (_arena?.State?.Immobile == true || _arena?.IsPowerNotOnline == true)
-                    return false;
-
-                var grid = _arena.TerrainGrid;
-                int span = Math.Max(1, grid.SpanCells);
-                int maxCellX = grid.OriginCellX + Math.Max(1, grid.Width * span) - 1;
-                int maxCellY = grid.OriginCellY + Math.Max(1, grid.Height * span) - 1;
-                int cx = Mathf.Clamp(Mathf.FloorToInt(_arenaMinCellX + uv.x * _arenaSpanCellsX), grid.OriginCellX, maxCellX);
-                int cy = Mathf.Clamp(Mathf.FloorToInt(_arenaMinCellY + uv.y * _arenaSpanCellsY), grid.OriginCellY, maxCellY);
-                OnArenaMinimapCellClicked?.Invoke(cx, cy);
-                return true;
             }
             return false;
         }
@@ -838,40 +780,17 @@ namespace TacSim.UI
                 255);
         }
 
-        private void DrawArenaMinimap()
+        private void DrawReplayMinimap()
         {
             ClearPixels(new Color32(10, 14, 22, 255));
-            _arenaContactHits.Clear();
             _replayUnitHits.Clear();
-            LastArenaMinimapHasSensorRing = false;
-            LastArenaMinimapHasWeaponRangeRing = false;
-            LastArenaMinimapHasEcmRing = false;
             LastArenaMinimapHasObjective = false;
-            LastArenaMinimapHasWaypoint = false;
-            LastArenaMinimapHasLockLine = false;
-            LastArenaMinimapLockRingColor = default;
             LastArenaMinimapHoldOwner = "NEUTRAL";
             LastReplayMinimapShotLineCount = 0;
 
-            bool isSpectator = _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
-            var st = _arena?.State;
-            bool arenaPowerNotOnline = _arena != null && _arena.IsPowerNotOnline;
-            bool arenaUnarmed = _arena != null && _arena.IsUnarmedHull;
-            bool arenaAllWeaponsDry = false;
-            if (st?.Weapons != null && st.Weapons.Count > 0)
-            {
-                arenaAllWeaponsDry = true;
-                for (int wi = 0; wi < st.Weapons.Count; wi++)
-                {
-                    var wm = st.Weapons[wi];
-                    if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
-                    {
-                        arenaAllWeaponsDry = false;
-                        break;
-                    }
-                }
-            }
-            string holdOwner = _arena?.ActiveHoldZoneVisualOwner ?? "NEUTRAL";
+            // A live fight has a map of its own (TacSimFightMapCard).
+            if (_arena == null || !_arena.IsSpectatorTheaterActive || _arena.ActiveReplayDoc == null) return;
+            string holdOwner = _arena.ActiveHoldZoneVisualOwner ?? "NEUTRAL";
             Color32 holdRingCol = holdOwner == "RED"
                 ? new Color32(248, 74, 66, 255)
                 : (holdOwner == "BLUE"
@@ -880,83 +799,23 @@ namespace TacSim.UI
             if (_headerText != null)
             {
                 _headerText.color = DefaultHeaderColor;
-                if (isSpectator)
-                    _headerText.text = _arena.IsLiveObserverActive
-                        ? $"OBSERVER — MATCH #{_arena.ActiveSpectatorMatchId}"
-                        : $"REPLAY — MATCH #{_arena.ActiveSpectatorMatchId}";
-                else if (st != null)
-                {
-                    int liveFoes = 0;
-                    int unidCount = 0;
-                    if (st.Contacts != null)
-                    {
-                        for (int ci = 0; ci < st.Contacts.Count; ci++)
-                        {
-                            var ct = st.Contacts[ci];
-                            if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
-                                TacSimGroundCombatTactics.IsNeutralContact(ct))
-                                continue;
-                            string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                            if (rel == "unknown")
-                                unidCount++;
-                            liveFoes++;
-                        }
-                    }
-                    string foeTag = liveFoes > 0
-                        ? $" · {liveFoes} {(liveFoes == 1 ? "FOE" : "FOES")}"
-                        : " · CLEAR";
-                    string unidTag = unidCount > 0 ? $" · {unidCount} UNID" : string.Empty;
-                    ArenaContactState hdrLockCt = null;
-                    bool hasHdrLockCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                        _arena.TryGetLockedContact(out hdrLockCt) && hdrLockCt != null;
-                    bool lockedTargetWrecked = hasHdrLockCt && hdrLockCt.IsWreck;
-                    bool lockedTargetFriendly = hasHdrLockCt && !hdrLockCt.IsWreck &&
-                        TacSimGroundCombatTactics.IsFriendlyContact(hdrLockCt);
-                    bool lockedTargetNeutral = hasHdrLockCt && !hdrLockCt.IsWreck && !lockedTargetFriendly &&
-                        TacSimGroundCombatTactics.IsNeutralContact(hdrLockCt);
-                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
-                        ? (lockedTargetWrecked
-                            ? $" · LOCK {st.LockedDesignator} [WRECK]"
-                            : (lockedTargetFriendly
-                                ? $" · LOCK {st.LockedDesignator} [ALLY]"
-                                : (lockedTargetNeutral
-                                    ? $" · LOCK {st.LockedDesignator} [NEUT]"
-                                    : $" · LOCK {st.LockedDesignator}")))
-                        : string.Empty;
-                    string pwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
-                    string pwrTag = (pwrLow == "off" || pwrLow == "offline")
-                        ? " [COLD]"
-                        : (pwrLow == "starting" ? " [BOOT]" : string.Empty);
-                    string statusTag = st.IsWreck
-                        ? " [WRECK]"
-                        : $"{pwrTag}{(arenaUnarmed ? " [UNARM]" : string.Empty)}{(arenaAllWeaponsDry ? " [DRY]" : string.Empty)}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
-                    if (st.IsWreck || st.Overheated || st.Immobile || arenaUnarmed || arenaAllWeaponsDry || !string.IsNullOrEmpty(pwrTag))
-                        _headerText.color = RecoverHeaderColor;
-                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
-                }
-                else
-                    _headerText.text = "ARENA RADAR";
+                _headerText.text = _arena.IsLiveObserverActive
+                    ? $"OBSERVER — MATCH #{_arena.ActiveSpectatorMatchId}"
+                    : $"REPLAY — MATCH #{_arena.ActiveSpectatorMatchId}";
             }
 
-            var grid = _arena?.TerrainGrid;
+            var grid = _arena.TerrainGrid;
             int gw = grid != null && grid.Width > 0 ? grid.Width : 64;
             int gh = grid != null && grid.Height > 0 ? grid.Height : 64;
             int span = grid != null ? Math.Max(1, grid.SpanCells) : 1;
             int originX = grid != null ? grid.OriginCellX : 0;
             int originY = grid != null ? grid.OriginCellY : 0;
-            float cellSizeM = grid != null && grid.CellSizeM > 0.1f ? grid.CellSizeM : 10f;
-            float siteCellM = cellSizeM / span;
             float totalCellsX = gw * span;
             float totalCellsY = gh * span;
 
             float ownCellX = originX + totalCellsX * 0.5f;
             float ownCellY = originY + totalCellsY * 0.5f;
-            if (!isSpectator && st != null && siteCellM > 0.01f)
-            {
-                ownCellX = st.Xm / siteCellM;
-                ownCellY = st.Zm / siteCellM;
-            }
-            else if (isSpectator && _arena.LatestReplayFrame != null &&
+            if (_arena.LatestReplayFrame != null &&
                      _arena.ReplayFocusUnitIndex >= 0 &&
                      _arena.ReplayFocusUnitIndex < _arena.LatestReplayFrame.Units.Length &&
                      _arena.LatestReplayFrame.Units[_arena.ReplayFocusUnitIndex].HasValue)
@@ -1031,173 +890,61 @@ namespace TacSim.UI
                 LastArenaMinimapHoldOwner = holdOwner;
             }
 
-            if (isSpectator)
+            var doc = _arena.ActiveReplayDoc;
+            var frame = _arena.LatestReplayFrame;
+            if (doc?.HoldSpot != null)
+                DrawHoldZone(doc.HoldSpot.CellX, doc.HoldSpot.CellY, doc.HoldRadiusCells);
+            if (doc != null && frame != null)
             {
-                var doc = _arena.ActiveReplayDoc;
-                var frame = _arena.LatestReplayFrame;
-                if (doc?.HoldSpot != null)
-                    DrawHoldZone(doc.HoldSpot.CellX, doc.HoldSpot.CellY, doc.HoldRadiusCells);
-                if (doc != null && frame != null)
+                int n = Mathf.Min(doc.Roster.Count, frame.Units.Length);
+                // Draw live firefight shot tracers within [curMs - 1500ms .. curMs] underneath unit arrows
+                if (_arena.IsReplayModeActive && doc.Shots != null && doc.Shots.Count > 0)
                 {
-                    int n = Mathf.Min(doc.Roster.Count, frame.Units.Length);
-                    // Draw live firefight shot tracers within [curMs - 1500ms .. curMs] underneath unit arrows
-                    if (_arena.IsReplayModeActive && doc.Shots != null && doc.Shots.Count > 0)
+                    float curMs = _arena.ReplayCursorMs;
+                    float winStart = curMs - 1500f;
+                    for (int sIdx = 0; sIdx < doc.Shots.Count; sIdx++)
                     {
-                        float curMs = _arena.ReplayCursorMs;
-                        float winStart = curMs - 1500f;
-                        for (int sIdx = 0; sIdx < doc.Shots.Count; sIdx++)
-                        {
-                            var shot = doc.Shots[sIdx];
-                            if (shot.TimeMs > curMs || shot.TimeMs < winStart) continue;
-                            if (shot.ShooterIndex < 0 || shot.ShooterIndex >= n || shot.TargetIndex < 0 || shot.TargetIndex >= n) continue;
-                            var shPose = frame.Units[shot.ShooterIndex];
-                            var tgPose = frame.Units[shot.TargetIndex];
-                            if (!shPose.HasValue || !tgPose.HasValue) continue;
-                            Vector2 shUv = CellToUv(shPose.Value.CellX + 0.5f, shPose.Value.CellY + 0.5f);
-                            Vector2 tgUv = CellToUv(tgPose.Value.CellX + 0.5f, tgPose.Value.CellY + 0.5f);
-                            Color32 shotCol = string.Equals(shot.Outcome, "hit", StringComparison.OrdinalIgnoreCase)
-                                ? new Color32(255, 216, 72, 255)
-                                : (string.Equals(shot.Outcome, "flying", StringComparison.OrdinalIgnoreCase)
-                                    ? new Color32(104, 224, 255, 255)
-                                    : new Color32(152, 172, 190, 255));
-                            DrawLine(UvToPx(new Vector2(Mathf.Clamp01(shUv.x), Mathf.Clamp01(shUv.y))),
-                                     UvToPx(new Vector2(Mathf.Clamp01(tgUv.x), Mathf.Clamp01(tgUv.y))),
-                                     shotCol);
-                            LastReplayMinimapShotLineCount++;
-                        }
-                    }
-
-                    for (int i = 0; i < n; i++)
-                    {
-                        var pose = frame.Units[i];
-                        if (!pose.HasValue) continue;
-                        Vector2 uv = CellToUv(pose.Value.CellX + 0.5f, pose.Value.CellY + 0.5f);
-                        if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
-                        bool wrecked = i < frame.IsWrecked.Length && frame.IsWrecked[i];
-                        Color32 col = wrecked
-                            ? new Color32(115, 115, 122, 255)
-                            : (doc.Roster[i].IsBlue ? new Color32(82, 184, 255, 255) : new Color32(255, 84, 78, 255));
-                        Vector2 p = UvToPx(uv);
-                        if (wrecked)
-                            DrawFilledCircle(p, 3.0f, col);
-                        else
-                            DrawHeadingArrowUv(uv, pose.Value.HeadingDeg, col);
-
-                        if (i == _arena.ReplayFocusUnitIndex)
-                            DrawCircleOutline(p, 7.5f, new Color32(255, 224, 86, 255));
-
-                        _replayUnitHits.Add((uv, i));
+                        var shot = doc.Shots[sIdx];
+                        if (shot.TimeMs > curMs || shot.TimeMs < winStart) continue;
+                        if (shot.ShooterIndex < 0 || shot.ShooterIndex >= n || shot.TargetIndex < 0 || shot.TargetIndex >= n) continue;
+                        var shPose = frame.Units[shot.ShooterIndex];
+                        var tgPose = frame.Units[shot.TargetIndex];
+                        if (!shPose.HasValue || !tgPose.HasValue) continue;
+                        Vector2 shUv = CellToUv(shPose.Value.CellX + 0.5f, shPose.Value.CellY + 0.5f);
+                        Vector2 tgUv = CellToUv(tgPose.Value.CellX + 0.5f, tgPose.Value.CellY + 0.5f);
+                        Color32 shotCol = string.Equals(shot.Outcome, "hit", StringComparison.OrdinalIgnoreCase)
+                            ? new Color32(255, 216, 72, 255)
+                            : (string.Equals(shot.Outcome, "flying", StringComparison.OrdinalIgnoreCase)
+                                ? new Color32(104, 224, 255, 255)
+                                : new Color32(152, 172, 190, 255));
+                        DrawLine(UvToPx(new Vector2(Mathf.Clamp01(shUv.x), Mathf.Clamp01(shUv.y))),
+                                 UvToPx(new Vector2(Mathf.Clamp01(tgUv.x), Mathf.Clamp01(tgUv.y))),
+                                 shotCol);
+                        LastReplayMinimapShotLineCount++;
                     }
                 }
-                return;
-            }
 
-            if (st != null)
-            {
-                Vector2 ownUv = new Vector2(Mathf.Clamp01(CellToUv(ownCellX, ownCellY).x), Mathf.Clamp01(CellToUv(ownCellX, ownCellY).y));
-                Vector2 ownPx = UvToPx(ownUv);
-
-                if (st.HasDynamicObjective)
-                    DrawHoldZone(st.ObjectiveCellX, st.ObjectiveCellY, st.ObjectiveRadiusCells);
-
-                // Active Autopilot Drive Waypoint + Route Line
-                if (st.HasDriveWaypoint && !st.IsWreck && !st.Immobile && !arenaPowerNotOnline)
+                for (int i = 0; i < n; i++)
                 {
-                    Vector2 wpUv = CellToUv(st.DriveWaypointCellX + 0.5f, st.DriveWaypointCellY + 0.5f);
-                    Vector2 wpPx = UvToPx(new Vector2(Mathf.Clamp01(wpUv.x), Mathf.Clamp01(wpUv.y)));
-                    DrawLine(ownPx, wpPx, new Color32(72, 230, 255, 255));
-                    DrawCircleOutline(wpPx, 4.5f, new Color32(96, 245, 255, 255));
-                    LastArenaMinimapHasWaypoint = true;
-                }
-
-                // Own SightMeters Sensor Ring colored by Scope
-                float sightPx = 22f;
-                if (!st.IsWreck && st.SightMeters > 5f && siteCellM > 0.01f)
-                {
-                    float sightCells = st.SightMeters / siteCellM;
-                    sightPx = Mathf.Clamp((sightCells / _arenaSpanCellsX) * MapTexSize, 8f, MapTexSize * 0.48f);
-                    Color32 ringCol = string.Equals(st.Scope, "hostile", StringComparison.OrdinalIgnoreCase)
-                        ? new Color32(220, 86, 72, 255)
-                        : (string.Equals(st.Scope, "unidentified", StringComparison.OrdinalIgnoreCase)
-                            ? new Color32(228, 184, 64, 255)
-                            : new Color32(58, 174, 206, 255));
-                    DrawCircleOutline(ownPx, sightPx, ringCol);
-                    LastArenaMinimapHasSensorRing = true;
-                }
-
-                // Primary Weapon Max-Range Envelope Ring (subtle emerald-gold outline; suppressed when wrecked, reactor offline, or all weapons dry)
-                if (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllWeaponsDry && siteCellM > 0.01f && _arena.TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
-                {
-                    float wpnCells = primaryWpn.MaxRangeM / siteCellM;
-                    float wpnPx = Mathf.Clamp((wpnCells / _arenaSpanCellsX) * MapTexSize, 10f, MapTexSize * 0.49f);
-                    DrawCircleOutline(ownPx, wpnPx, new Color32(118, 212, 134, 255));
-                    LastArenaMinimapHasWeaponRangeRing = true;
-                }
-
-                // Active ECM Jammer Bubble Ring (violet-magenta outline; suppressed when wrecked or reactor offline)
-                if (!st.IsWreck && !arenaPowerNotOnline && st.IsEcmJammingActive && siteCellM > 0.01f)
-                {
-                    float ecmCells = Mathf.Max(20f, st.EcmRadiusMeters) / siteCellM;
-                    float ecmPx = Mathf.Clamp((ecmCells / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.46f);
-                    DrawCircleOutline(ownPx, ecmPx, new Color32(204, 118, 255, 255));
-                    LastArenaMinimapHasEcmRing = true;
-                }
-
-                // Subtle Forward Sight Cone Wedge (±28° from own hull heading)
-                float shownHeading = _arena != null ? _arena.PredictedHeadingDeg : st.HeadingDeg;
-                if (!st.IsWreck)
-                {
-                    float coneLen = Mathf.Clamp(sightPx * 0.72f, 12f, 34f);
-                    float leftRad = (shownHeading - 28f) * Mathf.Deg2Rad;
-                    float rightRad = (shownHeading + 28f) * Mathf.Deg2Rad;
-                    Color32 coneCol = new Color32(72, 196, 174, 255);
-                    DrawLine(ownPx, ownPx + new Vector2(Mathf.Sin(leftRad) * coneLen, Mathf.Cos(leftRad) * coneLen), coneCol);
-                    DrawLine(ownPx, ownPx + new Vector2(Mathf.Sin(rightRad) * coneLen, Mathf.Cos(rightRad) * coneLen), coneCol);
-                }
-
-                // Contacts + click-to-lock hit table + Locked Target Fire-Control Sightline Vector
-                for (int i = 0; i < st.Contacts.Count; i++)
-                {
-                    var ct = st.Contacts[i];
-                    if (ct.CellX < 0) continue;
-                    Vector2 uv = CellToUv(ct.CellX + 0.5f, ct.CellY + 0.5f);
+                    var pose = frame.Units[i];
+                    if (!pose.HasValue) continue;
+                    Vector2 uv = CellToUv(pose.Value.CellX + 0.5f, pose.Value.CellY + 0.5f);
                     if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
-                    string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                    bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-                    bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
-                    bool isNonHostile = isFriendly || isNeutral;
-                    bool isUnknown = !isNonHostile && cRel == "unknown";
-                    Color32 col = ct.IsWreck
-                        ? new Color32(110, 110, 115, 255)
-                        : (isFriendly
-                            ? new Color32(82, 184, 255, 255)
-                            : (isNeutral
-                                ? new Color32(168, 206, 228, 255)
-                                : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255))));
+                    bool wrecked = i < frame.IsWrecked.Length && frame.IsWrecked[i];
+                    Color32 col = wrecked
+                        ? new Color32(115, 115, 122, 255)
+                        : (doc.Roster[i].IsBlue ? new Color32(82, 184, 255, 255) : new Color32(255, 84, 78, 255));
                     Vector2 p = UvToPx(uv);
-                    if (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllWeaponsDry && !ct.IsWreck && !isNonHostile &&
-                        !string.IsNullOrEmpty(st.LockedDesignator) &&
-                        string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
-                    {
-                        DrawLine(ownPx, p, new Color32(255, 110, 68, 255));
-                        LastArenaMinimapHasLockLine = true;
-                    }
-                    DrawFilledCircle(p, 3.5f, col);
-                    if (!st.IsWreck && string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
-                    {
-                        Color32 ringCol = ct.IsWreck
-                            ? new Color32(156, 162, 174, 255)
-                            : (isFriendly
-                                ? new Color32(82, 184, 255, 255)
-                                : (isNeutral ? new Color32(168, 206, 228, 255) : new Color32(255, 224, 96, 255)));
-                        DrawCircleOutline(p, 6.5f, ringCol);
-                        LastArenaMinimapLockRingColor = ringCol;
-                    }
-                    if (!string.IsNullOrEmpty(ct.Designator))
-                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !isNonHostile && !ct.IsWreck));
-                }
+                    if (wrecked)
+                        DrawFilledCircle(p, 3.0f, col);
+                    else
+                        DrawHeadingArrowUv(uv, pose.Value.HeadingDeg, col);
 
-                DrawHeadingArrowUv(ownUv, shownHeading, new Color32(110, 255, 180, 255));
+                    if (i == _arena.ReplayFocusUnitIndex)
+                        DrawCircleOutline(p, 7.5f, new Color32(255, 224, 86, 255));
+
+                    _replayUnitHits.Add((uv, i));
+                }
             }
         }
 

@@ -8,8 +8,10 @@ namespace TacSim.UI
         internal TacSimFight Fight { get; private set; }
 
         internal OocArenaController ArenaStage => Overlays != null ? Overlays.BoundArena : null;
-        /// <summary>The new screen of a fight stands. Then the older one does not, in any frame. A replay and the view of staff are no fight.</summary>
+        /// <summary>The screen of a fight stands. A replay and the view of staff are no fight.</summary>
         internal bool IsFighting => Fight != null && Fight.IsShown;
+        /// <summary>The player sits in a fight, also while the HUD is hidden. The numbers belong to the guns then and to nothing else.</summary>
+        private bool IsInFight => Overlays != null && Overlays.IsArenaLiveCombatActive;
         /// <summary>A machine of the player has the quiet screen: a rig on the ground, or one in a fight.</summary>
         private bool HasMachine => IsOnGround || IsFighting;
 
@@ -32,11 +34,6 @@ namespace TacSim.UI
         internal void ShowFight()
         {
             QuestJournal?.StandOnGround(HasMachine);
-            if (Overlays != null)
-            {
-                Overlays.StepsBackInFight = IsFighting;
-                Overlays.RefreshArenaHud();
-            }
             StepOldPartsBack();
             StandPlace();
         }

@@ -11,50 +11,10 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>A player in a fight, with the real right column of its screen and a box in each place that has no part yet.</summary>
-    public abstract class TacSimFightRightSeat
+    /// <summary>A player in a fight, with frames for the right column of its screen.</summary>
+    public abstract class TacSimFightRightSeat : FightSeat
     {
-        private GameObject _root;
-        private protected TacSimGameCoordinator Game;
-        private protected readonly List<string> Sent = new List<string>();
-        private protected Dictionary<TacSimFightPlace, FightStandIn> Boxes;
-        private protected TacSimHudController Hud => Game.Hud;
-        private protected TacSimFight Fight => Hud.Fight;
         private protected T Part<T>(TacSimFightPlace where) => (T)Fight.PartOf(where);
-
-        [SetUp]
-        public void SitDown()
-        {
-            Time.unscaledTime = 100f;
-            _root = new GameObject("FightRight");
-            Game = _root.AddComponent<TacSimGameCoordinator>();
-            Game.EnsureSubsystems();
-            Hud.ShowLoginOverlay(false);
-            Game.ArenaStage.OnLiveCockpitVerbRequested += line =>
-            {
-                Sent.Add(line);
-                Fight.HearSent(line);
-            };
-            Hud.HudSizeForTests = new Vector2(1600f, 900f);
-            Boxes = FightStandIn.Fill(Hud);
-            Sent.Clear();
-        }
-
-        [TearDown]
-        public void GetUp()
-        {
-            TacSimSecondPress.DropWaiting();
-            UnityEngine.Object.DestroyImmediate(_root);
-            Time.unscaledTime = 0f;
-        }
-
-        private protected void Tick(float seconds = 0.02f)
-        {
-            Time.unscaledTime += seconds;
-            ScreenStage.AMoment();
-            Hud.LayOutChat();
-            Hud.FollowFight();
-        }
 
         /// <summary>A frame comes in, in a pod of the simulator, and the second in which the numbers rest is over.</summary>
         private protected void Push(JsonNode frame, bool hasGround = false)
@@ -447,13 +407,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void NoAmberIsInTheColumn()
+        public void NoAmberIsInAnyPartOfAFight()
         {
             foreach (var frame in new[] { ScreenPictures.Eleven(), Biped(@"{ ""time_left_ms"": 50000 }"), Biped(@"{ ""lock"": null }"), FightFrames.Field })
             {
                 Push(frame);
-                foreach (var graphic in Fight.Into(TacSimFightPlace.Match).GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
-                    Assert.IsFalse(graphic.color.Equals(TacSimPalette.Amber), graphic.name);
+                foreach (var where in (TacSimFightPlace[])System.Enum.GetValues(typeof(TacSimFightPlace)))
+                    foreach (var graphic in Fight.Into(where).GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
+                        Assert.IsFalse(graphic.color.Equals(TacSimPalette.Amber), $"{where} {graphic.name}");
             }
         }
 
@@ -583,7 +544,6 @@ namespace TacSim.Tests
         [Test]
         public void TheRowAndTheMarkOnTheMapLightUpTogetherAndOneFromTheMapComesIntoSight()
         {
-            Boxes[TacSimFightPlace.Squad].HighNow = Boxes[TacSimFightPlace.Squad].LeastNow = () => 218f;
             Push(ScreenPictures.Eleven());
             List.PointForTests("c1", true);
             Assert.AreEqual("c1", Fight.PointedAt);
@@ -664,6 +624,7 @@ namespace TacSim.Tests
         [Test]
         public void ItsFootOpensTheDrawerWithTheMindAndTheRules()
         {
+            Fight.BodyIsOpen = true;
             Push(FightFrames.Hold);
             StringAssert.Contains("Mind and rules\nLine · 2 rules", Card.Words);
             Fight.Into(TacSimFightPlace.Body).GetComponentsInChildren<UnityEngine.UI.Button>(true).Single(button => button.name == TacSimBodyCard.MindName).onClick.Invoke();
@@ -677,7 +638,6 @@ namespace TacSim.Tests
         [Test]
         public void WithoutRoomItIsOneLineWithTheWorstPartAndAPressOpensIt()
         {
-            Boxes[TacSimFightPlace.Squad].HighNow = Boxes[TacSimFightPlace.Squad].LeastNow = () => 218f;
             Push(ScreenPictures.Eleven());
             Assert.IsTrue(Card.IsFolded);
             CollectionAssert.AreEqual(new[] { "Your body", "left arm gone" }, Lines(Card));
@@ -686,6 +646,10 @@ namespace TacSim.Tests
             Tick();
             Assert.IsFalse(Card.IsFolded);
             StringAssert.Contains("Mind and rules", Card.Words);
+            // The column has no room for it, so its foot comes into sight: nothing opens below the edge.
+            var content = Fight.Into(TacSimFightPlace.Body);
+            Assert.Greater(content.sizeDelta.y, 756f);
+            Assert.AreEqual(content.sizeDelta.y - 756f, content.anchoredPosition.y, 0.01f);
             fold.onClick.Invoke();
             Tick();
             Assert.IsTrue(Card.IsFolded);
@@ -699,10 +663,12 @@ namespace TacSim.Tests
         [Test]
         public void TheFullestColumnFits()
         {
-            Boxes[TacSimFightPlace.Squad].HighNow = Boxes[TacSimFightPlace.Squad].LeastNow = () => 218f;
             Push(ScreenPictures.Eleven(), hasGround: true);
+            var squad = Part<TacSimSquadCard>(TacSimFightPlace.Squad);
+            Assert.Greater(squad.High(380f), 0f);
             var cards = new ITacSimGroundCard[] { Part<TacSimMatchCard>(TacSimFightPlace.Match), Part<TacSimFightTargetCard>(TacSimFightPlace.Target), Part<TacSimContactList>(TacSimFightPlace.Contacts), Card };
-            Assert.LessOrEqual(cards.Sum(card => card.Least(380f)) + 218f + 4f * 8f, 756f);
+            // The card of a detachment of six is the highest that there is.
+            Assert.LessOrEqual(cards.Sum(card => card.Least(380f)) + 224f + 4f * 8f, 756f);
         }
     }
 }

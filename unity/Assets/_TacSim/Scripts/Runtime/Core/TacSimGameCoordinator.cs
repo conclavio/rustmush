@@ -548,15 +548,6 @@ namespace TacSim.Core
                     if (isRock) TryOrderSpaceRockApproach(safeId);
                     else GivePanelCommand($"+tac/lock {safeId}");
                 };
-                Hud.Minimap.OnArenaMinimapContactClicked += desig =>
-                {
-                    if (ArenaStage != null && MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
-                        ArenaStage.ExecuteCockpitAction($"lock {safeDesig}");
-                };
-                Hud.Minimap.OnArenaMinimapCellClicked += (cx, cy) =>
-                {
-                    ArenaStage?.ExecuteCockpitAction($"drive {cx},{cy}");
-                };
                 Hud.Minimap.OnReplayMinimapUnitClicked += rosterIdx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -572,11 +563,8 @@ namespace TacSim.Core
             if (Hud.Overlays != null)
             {
                 Hud.Overlays.OnCommandRequested += cmd => GivePanelCommand(cmd);
-                Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.Overlays.OnSimReceiptCopied += _ => Hud?.FloatingCallouts?.ShowCallout("SIM RECEIPT COPIED TO CLIPBOARD", new Color(0.45f, 0.94f, 1f, 1f), 1.6f);
-                Hud.Overlays.OnToggleVehicleCameraViewRequested += ToggleGroundVehicleCameraMode;
-                Hud.Overlays.OnCycleArenaOpticsRequested += CycleArenaOpticsZoom;
                 Hud.Overlays.OnOpsDrawerToggled += _ => Hud?.SyncHelmBarMode();
             }
 
@@ -726,11 +714,6 @@ namespace TacSim.Core
                         GivePanelCommand($"+tac/lock {safeId}");
                     }
                 };
-                Hud.TacticalBrackets.OnArenaBracketClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"lock {safeDesig}");
-                };
                 Hud.TacticalBrackets.OnReplayBracketClicked += rosterIdx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -774,16 +757,6 @@ namespace TacSim.Core
                 {
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     GivePanelCommand($"+tac/hail {safeId}");
-                };
-                Hud.TacticalOverview.OnArenaContactLockClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"lock {safeDesig}");
-                };
-                Hud.TacticalOverview.OnArenaContactScanClicked += desig =>
-                {
-                    if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
-                    HandleArenaCockpitVerb($"scan {safeDesig}");
                 };
                 Hud.TacticalOverview.OnArenaSpectatorUnitSelected += rosterIdx =>
                 {
@@ -1351,15 +1324,8 @@ namespace TacSim.Core
                 BindCameraToArenaRig();
                 Hud?.ReplayHud?.RefreshView();
             }
-            else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
-            {
-                if (ArenaStage.State.IsWreck) return;
-                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out _, out _) &&
-                    MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
-                {
-                    HandleArenaCockpitVerb($"lock {safeDes}");
-                }
-            }
+            // A fight whose screen is hidden for a picture: nothing there could show who is next.
+            else if (ActiveStage == TacSimActiveStage.SimulatorArena) return;
             else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
             {
                 if (!TryCycleWalkStageTarget(dir))
@@ -1513,8 +1479,7 @@ namespace TacSim.Core
                     (Hud.SolarMap != null && Hud.SolarMap.IsOpen) ||
                     (Hud.DisplayOptions != null && Hud.DisplayOptions.IsOpen);
                 int opticsLevel = CameraRig != null ? CameraRig.ArenaOpticsZoomLevel : 0;
-                bool cupolaView = CameraRig != null && CameraRig.Mode == CameraRigMode.GroundVehicleCupola;
-                Hud.TacticalBrackets.SyncBrackets(stage, activeCam, hideBrackets, opticsLevel, cupolaView);
+                Hud.TacticalBrackets.SyncBrackets(stage, activeCam, hideBrackets, opticsLevel);
                 Hud.TacticalOverview?.SyncOverview(stage, hideBrackets || TacSimDisplayOptions.CurrentHudDensity == TacSimHudDensityPreset.Compact);
             }
 
@@ -1730,7 +1695,7 @@ namespace TacSim.Core
                         }
                         break;
                     }
-                    SyncFightUnitFrames();
+                    Hud.UnitFrames.ClearTarget();
                     break;
                 }
             }
@@ -4336,6 +4301,13 @@ namespace TacSim.Core
 
             bool inActiveArena = ArenaStage != null && ArenaStage.IsArenaActive &&
                                  !trimmed.StartsWith("+", StringComparison.Ordinal);
+            // The screen of a fight shows what an act does and why one cannot go, so nothing is called out over the view.
+            if (inActiveArena && Hud != null && Hud.IsFighting)
+            {
+                Audio?.PlayUiClick();
+                HandleArenaCockpitVerb(trimmed);
+                return true;
+            }
             if (inActiveArena && ArenaStage.State != null && ArenaStage.State.IsWreck)
             {
                 bool allowOnWreck =

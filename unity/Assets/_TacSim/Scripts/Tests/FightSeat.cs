@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>A player at the controls of a machine in a fight, with the real parts of the left column and boxes in the other places.</summary>
+    /// <summary>A player at the controls of a machine in a fight. What goes out to the server is in <see cref="Sent"/>.</summary>
     public abstract class FightSeat
     {
         private GameObject _root;
@@ -29,10 +29,10 @@ namespace TacSim.Tests
             Game.ArenaStage.OnLiveCockpitVerbRequested += line =>
             {
                 Sent.Add(line);
+                // As the socket says it.
                 Fight.HearSent(line);
             };
             Hud.HudSizeForTests = new Vector2(1600f, 900f);
-            FightStandIn.Fill(Hud);
             Sent.Clear();
         }
 
@@ -40,6 +40,7 @@ namespace TacSim.Tests
         public void GetUp()
         {
             TacSimSecondPress.DropWaiting();
+            Input.Held.Clear();
             Object.DestroyImmediate(_root);
             Time.unscaledTime = 0f;
         }
@@ -49,6 +50,8 @@ namespace TacSim.Tests
             Time.unscaledTime += seconds;
             ScreenStage.AMoment();
             Hud.LayOutChat();
+            Hud.FollowHelm();
+            Hud.FollowGround();
             Hud.FollowFight();
         }
 

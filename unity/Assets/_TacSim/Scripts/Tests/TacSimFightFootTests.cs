@@ -11,64 +11,15 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>A player in a fight, with the real foot of its screen and a box in each place that has no part yet.</summary>
-    public abstract class TacSimFightFootSeat
+    /// <summary>A player in a fight, with frames for the foot of its screen.</summary>
+    public abstract class TacSimFightFootSeat : FightSeat
     {
-        private GameObject _root;
-        internal TacSimGameCoordinator Game { get; private set; }
-        internal readonly List<string> Sent = new List<string>();
-        internal TacSimHudController Hud => Game.Hud;
-        internal TacSimFight Fight => Hud.Fight;
         internal TacSimFightSlotsView Slots => (TacSimFightSlotsView)Fight.PartOf(TacSimFightPlace.Slots);
         internal TacSimDriveStrip Strip => (TacSimDriveStrip)Fight.PartOf(TacSimFightPlace.Drive);
         internal TacSimAlertLine Line => (TacSimAlertLine)Fight.PartOf(TacSimFightPlace.Alert);
 
-        [SetUp]
-        public void SetUp()
-        {
-            Time.unscaledTime = 100f;
-            _root = new GameObject("Fight");
-            Game = _root.AddComponent<TacSimGameCoordinator>();
-            Game.EnsureSubsystems();
-            Hud.ShowLoginOverlay(false);
-            Game.ArenaStage.OnLiveCockpitVerbRequested += line =>
-            {
-                Sent.Add(line);
-                // As the socket says it.
-                Fight.HearSent(line);
-            };
-            Hud.HudSizeForTests = new Vector2(1600f, 900f);
-            Sent.Clear();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            TacSimSecondPress.DropWaiting();
-            Input.Held.Clear();
-            UnityEngine.Object.DestroyImmediate(_root);
-            Time.unscaledTime = 0f;
-        }
-
-        internal void Tick(float seconds = 0.02f)
-        {
-            Time.unscaledTime += seconds;
-            ScreenStage.AMoment();
-            Hud.LayOutChat();
-            Hud.FollowHelm();
-            Hud.FollowGround();
-            Hud.FollowFight();
-        }
-
-        internal void Push(JsonNode frame)
-        {
-            Game.ArenaStage.ApplyLiveCockpitFrame(frame);
-            Tick();
-        }
-
         internal void Sit(JsonNode frame, bool hasMap = true, bool rests = false)
         {
-            FightStandIn.Fill(Hud);
             Fight.Room = TacSimFightRoom.Simulator;
             Game.ArenaStage.ApplyLiveCockpitFrame(frame);
             if (hasMap) Game.ArenaStage.ApplyLiveArenaMap(Ground(frame));
@@ -583,10 +534,12 @@ namespace TacSim.Tests
             Assert.AreEqual("! Press again to leave: the mind of RA flies on, and you cannot come back into this match.", Line.Words);
             Tick(TacSimSecondPress.WindowSeconds + 0.1f);
             StringAssert.Contains("Too hot for the laser", Line.Words);
+            // The one about a neutral stands over the row of the target, and the alert stays here.
             Push(Lock("neutral"));
             Fight.PressKey(KeyCode.Space, false);
             Tick();
-            Assert.AreEqual("BA is neutral. Nothing was fired: press again to fire on them.", Line.Words);
+            Assert.IsNotNull(Fight.NeutralAsks);
+            Assert.AreEqual("BA is neutral. | Next", Line.Words);
         }
 
         /// <summary>A refusal and a second press are never cut: the line takes as many rows as the words need, and grows upward.</summary>
@@ -647,6 +600,15 @@ namespace TacSim.Tests
             Assert.AreEqual(1, Sent.Count);
         }
 
+        /// <summary>Four letters mean something in a fight, so no window opens on them. The others open theirs.</summary>
+        [Test]
+        public void TheLettersOfAFightOpenNoWindow()
+        {
+            Sit(Calm());
+            foreach (var key in new[] { KeyCode.G, KeyCode.M, KeyCode.N, KeyCode.L }) Assert.IsTrue(Hud.ShouldSuppressModalHotkeyForCombat(key), key.ToString());
+            foreach (var key in new[] { KeyCode.O, KeyCode.C, KeyCode.I, KeyCode.J }) Assert.IsFalse(Hud.ShouldSuppressModalHotkeyForCombat(key), key.ToString());
+        }
+
         [Test]
         public void TheNumbersRestForASecondAndTheirCapsSaySo()
         {
@@ -702,7 +664,9 @@ namespace TacSim.Tests
                     first.Press();
                     CollectionAssert.IsEmpty(Sent, $"{first.Name} asks");
                     Tick();
-                    Assert.AreEqual("BA is neutral. Nothing was fired: press again to fire on them.", Line.Words);
+                    // It stands once, over the row of the target. The line goes on saying what the target is.
+                    StringAssert.Contains("BA is neutral. Nothing was fired: press again to fire on them.", Fight.PartOf(TacSimFightPlace.Target).Words);
+                    Assert.AreEqual("BA is neutral. | Next", Line.Words);
                     second.Press();
                     CollectionAssert.AreEqual(new[] { second.Line }, Sent, $"{first.Name}, then {second.Name}");
                 }

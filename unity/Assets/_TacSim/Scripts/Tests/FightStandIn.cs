@@ -1,7 +1,6 @@
-#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
+#if !UNITY_5_3_OR_NEWER
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,8 +8,7 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// A box with a name in a place of the screen of a fight whose part is not built yet, for the pictures and the tests of a lane. It goes when the last
-    /// part has come.
+    /// A box with a name in a place of the screen of a fight, for the tests of the frame: how the places share their room, and when a part is drawn.
     /// </summary>
     internal sealed class FightStandIn : ITacSimGroundCard
     {
@@ -37,19 +35,11 @@ namespace TacSim.Tests
             LeastNow = () => least;
         }
 
-        /// <summary>Fills every place that has no part yet.</summary>
-        internal static Dictionary<TacSimFightPlace, FightStandIn> Fill(TacSimHudController hud)
+        /// <summary>A box in every place, over the real parts. Before the fight is shown.</summary>
+        internal static Dictionary<TacSimFightPlace, FightStandIn> Everywhere(TacSimHudController hud)
         {
             var made = new Dictionary<TacSimFightPlace, FightStandIn>();
-            foreach (var where in ((TacSimFightPlace[])Enum.GetValues(typeof(TacSimFightPlace))).Where(where => hud.Fight.PartOf(where) == null)) hud.Fight.Put(where, made[where] = new FightStandIn(hud, where));
-            return made;
-        }
-
-        /// <summary>One in this place whatever has it, for a test of how the cards share their room.</summary>
-        internal static FightStandIn Over(TacSimHudController hud, TacSimFightPlace where)
-        {
-            var made = new FightStandIn(hud, where);
-            hud.Fight.Put(where, made);
+            foreach (var where in (TacSimFightPlace[])Enum.GetValues(typeof(TacSimFightPlace))) hud.Fight.Put(where, made[where] = new FightStandIn(hud, where));
             return made;
         }
 

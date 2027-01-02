@@ -89,7 +89,7 @@ namespace TacSim.UI
                     found.Add((-1f, $"{name} gone"));
                     continue;
                 }
-                var plate = part.Plates.Where(one => one.Most > 0).OrderBy(one => one.Armor / (float)one.Most).FirstOrDefault();
+                var plate = TacSimFightParts.WeakestPlate(part);
                 float armor = plate == null ? 1f : plate.Armor / (float)plate.Most, inside = part.Inside is { } left && part.InsideMax > 0 ? left / (float)part.InsideMax.Value : 1f;
                 if (Mathf.Min(armor, inside) * 100f > TacSimFightState.NearlyGonePercent) continue;
                 string within = part.Inside != null && part.InsideMax != null ? $"{part.Inside} of {part.InsideMax} inside" : null;

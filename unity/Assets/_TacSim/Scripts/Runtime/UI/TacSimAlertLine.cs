@@ -56,7 +56,6 @@ namespace TacSim.UI
             if (_told != null) return One(_told, isRed: true, others: alerts);
             // The sentence of a second press has the line whole while it waits.
             if (_fight.Asks is { } asks) return One(asks, _fight.AsksToEnd);
-            if (_fight.NeutralAsks is { } neutral) return One(neutral, isRed: false);
             return alerts.Count == 0 ? null : One(alerts[0].Text, alerts[0].IsBad, _fight.ActOf(alerts[0].Act), alerts.Skip(1));
         }
 

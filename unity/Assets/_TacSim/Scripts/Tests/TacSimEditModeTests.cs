@@ -2765,13 +2765,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(64, arena.State.Contacts[0].HitOddsPct, "Array odds[] must decode max hit percent");
                 Assert.AreNotEqual(0f, arena.State.Contacts[0].FacingDeg, "Viewer-relative 'front_right' must compute world heading");
 
-                // Valid server verbs for stop, emcon toggle, and squad advance
+                // Valid server verbs for stop and the emcon toggle
                 arena.ExecuteCockpitAction("stop");
                 arena.ExecuteCockpitAction("emcon");
-                arena.ExecuteCockpitAction("order all advance");
                 Assert.AreEqual("speed 0", emitted[0]);
                 Assert.AreEqual("emcon on", emitted[1], "When silent, EMCON toggle emits 'emcon on'");
-                Assert.AreEqual("order all advance A", emitted[2], "Advance must supply key spot letter");
 
                 // Flip ecm -> "on" and verify toggle emits "emcon off"
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{""match"":88,""seated"":true,""callsign"":""R1"",""party"":""R"",""ecm"":""on""}"));
@@ -4441,9 +4439,7 @@ namespace TacSim.Tests
                     KeySpots = new List<ArenaKeySpotDef> { new ArenaKeySpotDef { Letter = "A\nQUIT", CellX = 5, CellY = 5 } }
                 };
                 arena.BuildArenaTerrain(null, badGrid);
-                Assert.IsNull(overlays.ResolveSquadAdvanceCommand(), "Unsafe keyspot letter must be refused instead of interpolated into squad advance");
                 badGrid.KeySpots.Add(new ArenaKeySpotDef { Letter = "B", CellX = 6, CellY = 6 });
-                Assert.AreEqual("order all advance B", overlays.ResolveSquadAdvanceCommand(), "Valid keyspot letter must resolve cleanly");
             }
             finally
             {
@@ -5131,7 +5127,6 @@ namespace TacSim.Tests
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.StationWalk, cam);
                 Assert.AreEqual(0, hud.TacticalBrackets.ActiveBracketCount);
-                Assert.IsFalse(hud.TacticalBrackets.IsArenaArmorSchematicVisible);
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, cam);
                 Assert.GreaterOrEqual(hud.TacticalBrackets.ActiveBracketCount, 1, "Orbital space stage must project contact/rock brackets");
@@ -5140,9 +5135,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, hud.TacticalBrackets.ActiveBracketCount, "the ground has marks of its own");
 
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, cam);
-                Assert.IsTrue(hud.TacticalBrackets.IsArenaArmorSchematicVisible, "Simulator arena stage must show 4-quadrant directional armor schematic");
-                Assert.GreaterOrEqual(hud.TacticalBrackets.ActiveBracketCount, 1, "Simulator arena stage must project enemy unit brackets");
-                StringAssert.Contains("LOCK B1", hud.TacticalBrackets.ArenaArmorSummarySnapshot);
+                Assert.AreEqual(0, hud.TacticalBrackets.ActiveBracketCount, "a fight on the ground has names of its own");
             }
             finally
             {
@@ -6387,25 +6380,8 @@ namespace TacSim.Tests
         public void ArenaArmorPaperDoll_RendersAllShippedChassisWithTwoToneSeamsAndLiveDamage()
         {
             // 1. All shipped chassis resolve cleanly & compute 2-tone neighbor shading
-            var tank = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.line_tank");
-            var biped = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.biped_mk1");
-            var scout = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.scout_mk1");
-            var drone = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.drone_mk1");
-            var wrecker = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.tv_wrecker");
-            Assert.AreEqual("top", tank.View);
-            Assert.AreEqual("upright", biped.View);
-            Assert.AreEqual(24, tank.Width);
-            Assert.AreEqual(16, tank.Height);
-            Assert.AreEqual(24, scout.Width);
-            Assert.AreEqual(10, drone.Width);
-            Assert.AreEqual(16, wrecker.Width);
 
             // Exact condition color ramp parity with web/src/lib/look.ts
-            Assert.AreEqual(0x46, TacSim.Arena.TacSimArmorPaperDoll.ConditionColor(100, 100, 0).r);
-            Assert.AreEqual(0xbe, TacSim.Arena.TacSimArmorPaperDoll.ConditionColor(100, 100, 0).g);
-            Assert.AreEqual(0xe6, TacSim.Arena.TacSimArmorPaperDoll.ConditionColor(50, 100, 0).r);
-            Assert.AreEqual(0xdc, TacSim.Arena.TacSimArmorPaperDoll.ConditionColor(10, 100, 0).r);
-            Assert.AreEqual(0x4a, TacSim.Arena.TacSimArmorPaperDoll.ConditionColor(0, 100, 0).r);
 
             // 2. Live Arena cockpit hydrates full Sections[] and paints the RawImage Armor Paper-Doll
             var rootGo = new UnityEngine.GameObject("Wave4PR6_ArmorDollTest");
@@ -6436,11 +6412,6 @@ namespace TacSim.Tests
                 }"));
 
                 Assert.AreEqual(6, arena.State.Sections.Count, "All 6 mech sections must be preserved for per-part paper-doll rendering");
-                Assert.IsTrue(hud.Overlays.IsArmorDollVisible, "Arena cockpit OwnPlatformCard must render live armor paper-doll schematic");
-                Assert.AreEqual("tacsim.unit.biped_mk2", hud.Overlays.ActiveArmorDollUnitType);
-                Assert.IsNotNull(hud.Overlays.ArmorDollTexture);
-                Assert.AreEqual(24 * TacSim.Arena.TacSimArmorPaperDoll.CellScalePx + 2, hud.Overlays.ArmorDollTexture.width);
-                Assert.AreEqual(16 * TacSim.Arena.TacSimArmorPaperDoll.CellScalePx + 2, hud.Overlays.ArmorDollTexture.height);
             }
             finally
             {
@@ -6925,7 +6896,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaCharacterSheetDossierAndOverviewLockBestIffCounts_AutoFocusesAndLocksHighestOdds()
+        public void ArenaCharacterSheetDossier_AutoFocuses()
         {
             var rootGo = new UnityEngine.GameObject("Wave12PR2_CharacterSheetAndOverviewTest");
             try
@@ -6960,7 +6931,6 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 hud.CharacterSheet.BindSources(null, null, null, arena);
-                hud.TacticalOverview.BindControllers(null, arena);
 
                 // 1. Opening [C] Character Sheet during SimulatorArena auto-focuses GroundArena tab with full Combat Dossier
                 hud.CharacterSheet.SetPilotContext("Voss", "Proving Ground", "R1", TacSimActiveStage.SimulatorArena);
@@ -6979,19 +6949,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.CharacterSheet.ClickArenaDossierActionForTests("scan"));
                 Assert.IsTrue(hud.CharacterSheet.ClickArenaDossierActionForTests("emcon"));
                 CollectionAssert.AreEqual(new[] { "scan", "emcon off" }, arenaActions);
-
-                // 2. Tactical Overview displays live IFF counts on tabs, health/band tags, and 1-click Lock Best hostile
-                hud.TacticalOverview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                Assert.AreEqual(3, hud.TacticalOverview.VisibleRowCount);
-                StringAssert.Contains("3", hud.TacticalOverview.GetFilterTabLabelForTests(0));
-                StringAssert.Contains("2", hud.TacticalOverview.GetFilterTabLabelForTests(1));
-                StringAssert.Contains("1", hud.TacticalOverview.GetFilterTabLabelForTests(2));
-
-                // Even when sorted by distance (R2=100m, B2=150m, B1=300m), LockBestArenaTarget locks B2 (91% highest odds hostile!)
-                string lockedBest = null;
-                hud.TacticalOverview.OnArenaContactLockClicked += d => lockedBest = d;
-                Assert.IsTrue(hud.TacticalOverview.LockBestArenaTarget());
-                Assert.AreEqual("B2", lockedBest, "LockBestArenaTarget must lock the highest-odds live hostile contact (B2 at 91%)");
             }
             finally
             {
@@ -7142,7 +7099,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaMinimapLockVectorHoldFactionTintAndReplayShotLines_RenderTelemetry()
+        public void ArenaMinimapReplayShotLines_RenderTelemetry()
         {
             var rootGo = new UnityEngine.GameObject("Wave16PR1_MinimapVectorsAndReplayShotsTest");
             try
@@ -7157,43 +7114,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.Minimap.BindWorldSources(null, null, null, arena);
 
-                // 1. Live Arena frame locked on B1 with a RED unit alone on the objective -> lock vector active & hold owner RED
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 230, ""seated"": true, ""t_ms"": 60000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
-                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
-                    ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 45, ""sight_m"": 240,
-                    ""objective"": { ""cell"": [40, 40], ""letter"": ""B"", ""radius_cells"": 6 },
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [18, 18], ""range_m"": 160, ""health"": ""intact"" },
-                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": true, ""cell"": [40, 40], ""range_m"": 280, ""health"": ""intact"" }
-                    ]
-                }"));
-                arena.SyncArenaTacticalVisuals();
-                hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 45f, rightCornerOccupied: true, forceRedraw: true);
-
-                Assert.IsTrue(hud.Minimap.LastArenaMinimapHasLockLine, "Minimap must render target lock vector when locked onto a live contact");
-                Assert.IsTrue(hud.Minimap.LastArenaMinimapHasObjective);
-                Assert.AreEqual("NEUTRAL", hud.Minimap.LastArenaMinimapHoldOwner, "nobody told who holds it");
-
-                // Unlocking target and switching Hold Zone to BLUE clears lock vector and flips minimap hold tint to BLUE
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 230, ""seated"": true, ""t_ms"": 65000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
-                    ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 45, ""sight_m"": 240,
-                    ""objective"": { ""cell"": [40, 40], ""letter"": ""B"", ""radius_cells"": 6 }, ""lock_designator"": """",
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [40, 40], ""range_m"": 280, ""health"": ""intact"" }
-                    ]
-                }"));
-                arena.SyncArenaTacticalVisuals();
-                hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 45f, rightCornerOccupied: true, forceRedraw: true);
-                Assert.IsFalse(hud.Minimap.LastArenaMinimapHasLockLine, "Unlocking contact must clear minimap target lock vector");
-                Assert.AreEqual("NEUTRAL", hud.Minimap.LastArenaMinimapHoldOwner);
-
                 // 2. Replay Theater minimap draws active firefight shot tracer lines within [curMs - 1500ms .. curMs]
-                arena.ExitArena();
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
                     ""match"": 231, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
@@ -19921,19 +19842,8 @@ namespace TacSim.Tests
                         { ""designator"": ""B4"", ""friendly"": false, ""reads_dead"": false, ""range_m"": 510, ""cell"": [144, 134] }
                     ]
                 }"));
-                Assert.IsTrue(arena.TryGetLockedHostileIndex(out int curIdx, out int totalHostiles));
-                Assert.AreEqual(1, curIdx);
-                Assert.AreEqual(3, totalHostiles);
 
-                Assert.IsTrue(arena.TryCycleHostileDesignator(+1, out string fwdDes, out int fwdIdx, out int fwdTotal));
-                Assert.AreEqual("B3", fwdDes);
-                Assert.AreEqual(2, fwdIdx);
-                Assert.AreEqual(3, fwdTotal);
 
-                Assert.IsTrue(arena.TryCycleHostileDesignator(-1, out string revDes, out int revIdx, out int revTotal));
-                Assert.AreEqual("B4", revDes);
-                Assert.AreEqual(3, revIdx);
-                Assert.AreEqual(3, revTotal);
 
                 // 2. Surface Rig ore-family cycling wraps forward (+1) and reverse (-1) cleanly
                 var surfGo = new UnityEngine.GameObject("SurfaceWave209");
@@ -22783,7 +22693,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveFV_TacticalOverviewSpaceDryAndBeamGuardsAndArenaWreckGuards()
+        public void WaveFV_TacticalOverviewSpaceDryAndBeamGuards()
         {
             var rootGo = new UnityEngine.GameObject("WaveFVOverviewTest");
             try
@@ -22823,37 +22733,6 @@ namespace TacSim.Tests
                 ov.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(0), "Space BEAM action must enable when laser is ready");
                 Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(1), "Space rock MATCH action must enable when dV > 0");
-
-                // Ground: Arena Overview primary LOCK & secondary SCAN disable when own hull is wrecked
-                int arenaLocks = 0;
-                int arenaScans = 0;
-                ov.OnArenaContactLockClicked += _ => arenaLocks++;
-                ov.OnArenaContactScanClicked += _ => arenaScans++;
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 90, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": false,
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
-                    ]
-                }"));
-                ov.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                Assert.IsTrue(ov.GetRowPrimaryInteractableForTests(0));
-                Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(0));
-
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 90, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": true,
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
-                    ]
-                }"));
-                ov.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                Assert.IsFalse(ov.GetRowPrimaryInteractableForTests(0), "Arena Overview LOCK row must disable when wrecked");
-                Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(0), "Arena Overview SCAN action must disable when wrecked");
-                ov.ClickRowByIndex(0);
-                ov.ClickRowSecondaryByIndex(0);
-                Assert.AreEqual(0, arenaLocks);
-                Assert.AreEqual(0, arenaScans);
             }
             finally
             {
@@ -22908,9 +22787,6 @@ namespace TacSim.Tests
                         { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 180, ""bearing_deg"": 45 }
                     ]
                 }"));
-                brk.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("LOCK B1", brk.GunnerOpticsRangefinderSnapshot);
-                StringAssert.Contains("[WRECK] · TAB NEXT", brk.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {
@@ -22919,7 +22795,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveFY_CoordinatorSpaceCombatHotkeysAndArenaTabWreckGuards()
+        public void WaveFY_CoordinatorSpaceCombatHotkeys()
         {
             var rootGo = new UnityEngine.GameObject("WaveFYCoordinatorHotkeyGuardTest");
             try
@@ -22978,33 +22854,6 @@ namespace TacSim.Tests
                 coord.TriggerSpaceCombatHotkeyForTests("torp");
                 coord.TriggerSpaceCombatHotkeyForTests("railgun");
                 CollectionAssert.AreEqual(new[] { "+tac/beam", "+tac/torp raider_fy", "+tac/railgun" }, cmds);
-
-                // 2. SimulatorArena: Tab hostile lock cycling is suppressed when own chassis is wrecked
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 93, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": true, ""lock_designator"": ""B1"",
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 },
-                        { ""designator"": ""B2"", ""cell"": [50, 50], ""relation"": ""hostile"", ""range_m"": 210, ""bearing_deg"": 60 }
-                    ]
-                }"));
-                coord.SyncStageDirectorForTests(isAboardShip: false);
-                Assert.AreEqual(TacSimActiveStage.SimulatorArena, coord.ActiveStage);
-                arenaVerbs.Clear();
-                coord.CycleTargetForTest(1);
-                Assert.AreEqual(0, arenaVerbs.Count, "Tab lock cycling must not dispatch lock verbs when own hull is wrecked");
-
-                // Intact hull restores Tab hostile cycling
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 93, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": false, ""lock_designator"": ""B1"",
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 },
-                        { ""designator"": ""B2"", ""cell"": [50, 50], ""relation"": ""hostile"", ""range_m"": 210, ""bearing_deg"": 60 }
-                    ]
-                }"));
-                coord.CycleTargetForTest(1);
-                CollectionAssert.AreEqual(new[] { "lock B2" }, arenaVerbs);
             }
             finally
             {
@@ -24152,20 +24001,6 @@ namespace TacSim.Tests
                 }"));
                 brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
                 StringAssert.Contains("DEF SCREEN", brackets.SpaceReticleStatusSnapshot);
-
-                // 5. Arena overview header surfaces [IMMOB] and [WRECK] badges
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 109, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""immobile"": true, ""wreck"": false, ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }], ""contacts"": []
-                }"));
-                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                StringAssert.Contains("[IMMOB]", overview.HeaderTextSnapshot);
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 109, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""immobile"": true, ""wreck"": true, ""contacts"": []
-                }"));
-                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot);
             }
             finally
             {
@@ -25227,7 +25062,6 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var overlays = coord.Hud.Overlays;
                 coord.Hud.ShowLoginOverlay(false);
-                overlays.ClickDebriefDismissForTests();
 
                 // 3. Space active tow disables TOW button until released; engagement log lock chip reflects LOCKED state when target is locked
                 overlays.SetHelmSeatedVisible(true);
@@ -25835,30 +25669,6 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
                 var palette = coord.Hud.CommandPalette;
 
-                // 1. Arena Tactical Overview: PickBestArenaDesignator skips relation:"own" (friendly:false) and locks hostile B1;
-                //    locked friendly R2 preserves [ALLY] badge, sky-blue row bg, and omits [REAR] / CRIT tags.
-                string lockedArenaBest = null;
-                overview.OnArenaContactLockClicked += d => lockedArenaBest = d;
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 131, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""R2"",
-                    ""contacts"": [
-                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""aspect"": ""rear"", ""health"": ""crippled"", ""range_m"": 120, ""bearing_deg"": 10, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 98 }] },
-                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""aspect"": ""front"", ""range_m"": 300, ""bearing_deg"": 90, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 65 }] }
-                    ]
-                }"));
-                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                Assert.IsTrue(overview.LockBestArenaTarget());
-                Assert.AreEqual("B1", lockedArenaBest, "Overview LockBest must skip relation:'own' R2 and lock hostile B1");
-
-                string r2Row = overview.GetRowLabelSnapshotForTests(0);
-                StringAssert.Contains("[ALLY]", r2Row);
-                StringAssert.DoesNotContain("[LOCK]", r2Row);
-                StringAssert.DoesNotContain("[REAR]", r2Row);
-                StringAssert.DoesNotContain("CRIT", r2Row);
-                var r2Bg = overview.GetRowBgColorForTests(0);
-                Assert.Greater(r2Bg.b, r2Bg.r, "Locked friendly arena overview row bg must be sky-blue, not crimson");
-
                 // 2. Space Tactical Overview & Command Palette: locked derelict/friendly non-threat badge/bg + active tow guard
                 arena.ResetSessionState();
                 coord.Player.IsSeatedAtHelm = true;
@@ -26230,7 +26040,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIK_SpaceTFWeaponHotkeysGroundSquadSupportCallsignAndHeavyDoll()
+        public void WaveIK_SpaceTFWeaponHotkeys()
         {
             var rootGo = new UnityEngine.GameObject("WaveIK_Root");
             try
@@ -26242,7 +26052,6 @@ namespace TacSim.Tests
                 var hud = coord.Hud;
                 var overlays = hud.Overlays;
                 var space = coord.SpaceStage;
-                var arena = coord.ArenaStage;
 
                 // 1. Space Helm seated: T dispatches Torpedo Salvo and F dispatches Spinal Railgun (1:1 with [F1] Keybind Help & Web)
                 var dispatched = new System.Collections.Generic.List<string>();
@@ -26255,45 +26064,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T));
                 Assert.IsTrue(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F));
                 CollectionAssert.AreEqual(new[] { "torp", "railgun" }, dispatched);
-
-                // 2. Ground Squad Support resolves own callsign by default or locked live ally callsign, and blocks when wrecked
-                var arenaCmds = new System.Collections.Generic.List<string>();
-                arena.OnLiveCockpitVerbRequested += arenaCmds.Add;
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 218, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.heavy_mk1"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""lock_designator"": ""B1"",
-                    ""contacts"": [
-                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false },
-                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""reads_dead"": false }
-                    ]
-                }"));
-                arenaCmds.Clear();
-                Assert.IsTrue(arena.IssueSquadTacticalOrder("SUPPORT"));
-                CollectionAssert.AreEqual(new[] { "ORDER ALL SUPPORT R1" }, arenaCmds);
-
-                // Locking onto live ally R2 makes Squad Support escort R2
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 218, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.heavy_mk1"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""lock_designator"": ""R2"",
-                    ""contacts"": [
-                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false }
-                    ]
-                }"));
-                arenaCmds.Clear();
-                Assert.IsTrue(arena.IssueSquadTacticalOrder("SUPPORT"));
-                CollectionAssert.AreEqual(new[] { "ORDER ALL SUPPORT R2" }, arenaCmds);
-
-                // Wrecked hull blocks IssueSquadTacticalOrder
-                arena.State.IsWreck = true;
-                arenaCmds.Clear();
-                Assert.IsFalse(arena.IssueSquadTacticalOrder("SUPPORT"));
-                Assert.AreEqual(0, arenaCmds.Count);
-
-                // 3. Heavy tank armor paper doll resolves its dedicated "Heavy tank" look label from heavy.json
-                var heavyDoll = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.heavy_mk1");
-                Assert.AreEqual("Heavy tank", heavyDoll.Label);
             }
             finally
             {
@@ -29805,10 +29575,6 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsTrue(arena.IsUnarmedHull, "Omitted weapons array must mark arena hull unarmed");
                 verbs.Clear();
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space));
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G));
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F));
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true));
                 Assert.AreEqual(0, verbs.Count);
 
                 // 2. Armed hull with all-dry weapons also omits Weapons Hold/Free & stale odds
@@ -29818,7 +29584,6 @@ namespace TacSim.Tests
                     ""weapons"": [{ ""id"": ""main_gun"", ""name"": ""Railgun"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 }],
                     ""contacts"": [{ ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [22, 10], ""class"": ""tank"", ""range_m"": 210, ""bearing_deg"": 90, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 74 }]
                 }"));
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F), "All-dry weapons must block bare F weapons-gate toggle");
                 arena.ResetSessionState();
 
                 palette.SetOpen(true);
@@ -30214,7 +29979,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveLE_ArenaUnitFramesOpsDirectoryAndSceneIntelGuardUnarmedAllDryAndWreckedSpaceFacet()
+        public void WaveLE_UnitFramesAndOpsDirectoryGuardWreckedSpaceFacet()
         {
             var rootGo = new UnityEngine.GameObject("WaveLE_Root");
             try
@@ -30222,44 +29987,8 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.ShowLoginOverlay(false);
-                var arena = coord.ArenaStage;
                 var space = coord.SpaceStage;
                 var ops = coord.Hud.OpsDirectory;
-
-                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
-
-                // 1. Unarmed Arena hull: Player frame tags [UNARM], Target frame shows UNARMED HULL with no FIRE/VOLLEY (SCAN stays active),
-                //    OpsDirectory & SceneIntel tag [UNARMED] and omit stale 78% hit odds.
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 295, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""weapons_free"": false,
-                    ""lock_designator"": ""B1"", ""lock_percent"": 78, ""lock_range_m"": 160,
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
-                    ]
-                }"));
-                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
-                StringAssert.Contains("[UNARM]", coord.Hud.UnitFrames.PlayerTitleText);
-                Assert.AreEqual("UNARMED HULL", coord.Hud.UnitFrames.TargetBarText);
-                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Unarmed hull must not enable FIRE");
-                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Unarmed hull must keep SCAN enabled");
-                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Unarmed hull must not enable VOLLEY");
-
-                // 2. All-dry armed Arena hull: Player frame tags [DRY], OpsDirectory & SceneIntel tag [ALL DRY] and omit stale 78% hit odds.
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 295, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""armed"": true, ""weapons_free"": false,
-                    ""lock_designator"": ""B1"", ""lock_percent"": 78, ""lock_range_m"": 160,
-                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""hit_percent"": 78 }],
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
-                    ]
-                }"));
-                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
-                StringAssert.Contains("[DRY]", coord.Hud.UnitFrames.PlayerTitleText);
-                Assert.AreEqual("NO AMMO", coord.Hud.UnitFrames.TargetBarText);
 
                 // 3. Space wrecked / docking suppresses strike facet (REAR) in Target Unit Frame & OpsDirectory Naval Intel (plus [IN PDC] on docking)
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
@@ -31357,7 +31086,6 @@ namespace TacSim.Tests
                 Assert.IsNull(arena.State);
                 Assert.DoesNotThrow(() =>
                 {
-                    Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"), "B-34: Null arena State must cleanly return false for assault preset");
                 });
                 arena.ResetSessionState();
             }
@@ -31486,23 +31214,6 @@ namespace TacSim.Tests
                     ""origin_x"": 0, ""origin_y"": 0, ""width"": 10, ""height"": 10, ""span_cells"": 1, ""cell_cm"": 1000,
                     ""heights"": ""AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA""
                 }"));
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 1, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
-                    ""x_cm"": 5000, ""y_cm"": 5000,
-                    ""contacts"": [{ ""designator"": ""ALLY-1"", ""relation"": ""friendly"", ""friendly"": true, ""party"": ""R"", ""cell"": [5, 5], ""range_m"": 10 }]
-                }"));
-                var minimap = rootGo.AddComponent<TacSim.UI.TacSimTacticalMinimap>();
-                minimap.BindWorldSources(null, null, null, arena);
-                minimap.BuildMinimap(rootGo.transform, null);
-                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                bool cellClicked = false;
-                bool contactClicked = false;
-                minimap.OnArenaMinimapCellClicked += (_, __) => cellClicked = true;
-                minimap.OnArenaMinimapContactClicked += _ => contactClicked = true;
-                Assert.IsTrue(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.5f, 0.5f)),
-                    "B-46: Click near non-lockable friendly contact must fall through to arena cell navigation");
-                Assert.IsFalse(contactClicked);
-                Assert.IsTrue(cellClicked);
             }
             finally
             {
@@ -31842,6 +31553,57 @@ namespace TacSim.Tests
                 Assert.IsTrue(parsed[2].IsQuestMarker);
                 Assert.Less(TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(parsed[2], parsed[0]), 0);
                 Assert.Less(TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(parsed[0], parsed[1]), 0);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveJE_HoloStatusBannerHulkRoleOutboundPdcParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJE_Root");
+            try
+            {
+                // Unity 3D Bridge Holo-Tank status banner surfaces derelict hulk count, simultaneous inbound+outbound torpedoes,
+                //    [PDC ALERT], and [HULK] / [ALLY] / [ROCK] lock role tags without altering HoloTankContacts childCount
+                var shipGo = new UnityEngine.GameObject("WaveJE_Ship");
+                shipGo.transform.SetParent(rootGo.transform);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "dray_p");
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_je"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_je"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 24, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_je"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 7 },
+                        { ""id"": ""t_out"", ""relation"": ""friendly"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                var blipsRoot = shipGo.transform.Find("HoloTankPedestal")?.Find("HoloTankContacts");
+                Assert.IsNotNull(blipsRoot);
+                Assert.AreEqual(5, blipsRoot.childCount, "HoloTankContacts childCount invariant must stay exact");
+                StringAssert.Contains("1 HULK", ship.HoloStatusBannerText);
+                StringAssert.Contains("LOCK Drifter [HULK]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+                StringAssert.Contains("1 INBOUND TORPS (T-7s)", ship.HoloStatusBannerText);
+                StringAssert.Contains("1 OUTBOUND SALVO", ship.HoloStatusBannerText);
+                StringAssert.Contains("[PDC ALERT]", ship.HoloStatusBannerText);
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""ally_je"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_je"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                StringAssert.Contains("LOCK Escort [ALLY]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
             }
             finally
             {

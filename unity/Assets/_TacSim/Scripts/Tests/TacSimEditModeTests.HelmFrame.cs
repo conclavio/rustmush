@@ -81,7 +81,6 @@ namespace TacSim.Tests
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += c => cmds.Add(c);
                 hud.Overlays.OnCommandRequested += c => cmds.Add(c);
-                hud.Overlays.OnArenaCockpitVerbRequested += c => cmds.Add(c);
 
                 // 1. Station Walk stance
                 hud.SetWalkQuickActionsVisible(true);
@@ -100,10 +99,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("Space Helm", hud.ActiveActionBarContext);
                 Assert.IsTrue(hud.TriggerContextActionSlot(0));
                 Assert.IsTrue(cmds.Contains("+tac/scan"), "Space Helm slot [1] must trigger +tac/scan");
-                // 4. Ground Combat overlay slot [1] triggers startup cleanly
-                Assert.AreEqual("STARTUP", hud.Overlays.GetOverlayActionSlotLabel("Ground Combat", 0));
-                Assert.IsTrue(hud.Overlays.TriggerArenaActionSlot(0));
-                Assert.IsTrue(cmds.Contains("startup"), "Ground Combat slot [1] must trigger startup");
             }
             finally
             {
@@ -163,22 +158,17 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 Assert.IsNotNull(hud.TacticalBrackets);
                 Assert.IsTrue(hud.TacticalBrackets.HasThemedHudSchematics,
-                    "All TacticalBrackets HUD schematics (quest banner, arena armor, compass tape) must use 9-sliced sci-fi chrome");
+                    "All TacticalBrackets HUD schematics (quest banner) must use 9-sliced sci-fi chrome");
 
-                // 2. Overlay action-bar slots display live readiness badges & cooldown sweep bars at the helm and in a fight
+                // 2. Overlay action-bar slots display live readiness badges & cooldown sweep bars at the helm
                 Assert.IsNotNull(hud.Overlays);
                 hud.Overlays.SetOverlaySlotStatus("Space Helm", 2, "Ready", 0f);
                 hud.Overlays.SetOverlaySlotStatus("Space Helm", 3, "6s", 0.5f);
-                hud.Overlays.SetOverlaySlotStatus("Ground Combat", 0, "84%", 0f);
-                hud.Overlays.SetOverlaySlotStatus("Ground Combat", 4, "Free", 0.65f);
 
                 Assert.AreEqual("Ready", hud.Overlays.GetOverlaySlotStatusBadge("Space Helm", 2));
                 Assert.AreEqual(0f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 2), 0.001f);
                 Assert.AreEqual("6s", hud.Overlays.GetOverlaySlotStatusBadge("Space Helm", 3));
                 Assert.AreEqual(0.5f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 3), 0.001f);
-                Assert.AreEqual("84%", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
-                Assert.AreEqual("Free", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
-                Assert.AreEqual(0.65f, hud.Overlays.GetOverlaySlotCooldownFrac("Ground Combat", 4), 0.001f);
             }
             finally
             {
@@ -243,9 +233,7 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 var cmds = new List<string>();
-                var arenaVerbs = new List<string>();
                 coord.Hud.Overlays.OnCommandRequested += cmds.Add;
-                coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
 
                 // 1. Space Helm: dry railgun [slot 3 = key 4] & dry torpedo [slot 4 = key 5] hotkeys refuse to fire
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
@@ -262,22 +250,6 @@ namespace TacSim.Tests
                 coord.Hud.Overlays.RefreshSpaceFireCard();
                 cmds.Clear();
                 Assert.AreEqual(0, cmds.Count);
-
-                // 2. Ground Combat: wrecked chassis blocks hotkeys [1]-[5] (STARTUP/STOP/SCAN/EMCON/HOLD) while keeping [8] EXIT POD active
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": true, ""ecm"": ""on""
-                }"));
-                coord.Hud.Overlays.RefreshArenaHud();
-                arenaVerbs.Clear();
-                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(0), "Wrecked STARTUP [1] must be blocked");
-                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(1), "Wrecked ALL STOP [2] must be blocked");
-                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(2), "Wrecked SCAN [3] must be blocked");
-                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(3), "Wrecked EMCON [4] must be blocked");
-                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(4), "Wrecked HOLD/FREE [5] must be blocked");
-                Assert.AreEqual(0, arenaVerbs.Count);
-                Assert.IsTrue(coord.Hud.Overlays.TriggerArenaActionSlot(7), "EXIT POD [8] must remain active when wrecked");
-                CollectionAssert.AreEqual(new[] { "exit" }, arenaVerbs);
             }
             finally
             {

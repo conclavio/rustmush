@@ -12,13 +12,6 @@ namespace TacSim.Arena
     /// <summary>What the frame of the cockpit says, read into <see cref="ArenaCockpitState"/>.</summary>
     public sealed partial class OocArenaController
     {
-        public IReadOnlyList<string> TryGetContactScanSections(ArenaContactState contact)
-        {
-            if (contact == null || State == null || contact.ConditionTable < 0 || contact.ConditionTable >= State.ScanTables.Count)
-                return null;
-            return State.ScanTables[contact.ConditionTable];
-        }
-
         private bool _hasPrevArmorSnapshot;
         private ulong _prevArmorMatchId;
         private int _prevArmorFront = 100;
@@ -323,19 +316,16 @@ namespace TacSim.Arena
             if (ecmNode.Kind == JsonKind.String)
             {
                 State.HasEcm = true;
-                State.EcmExplicitlyAbsent = false;
                 State.EmconSilent = string.Equals(ecmNode.AsString(), "off", StringComparison.OrdinalIgnoreCase);
             }
             else if (ecmNode.IsObject)
             {
                 State.HasEcm = true;
-                State.EcmExplicitlyAbsent = false;
                 State.EmconSilent = ecmNode.Bool("emcon", false);
             }
             else
             {
                 State.HasEcm = false;
-                State.EcmExplicitlyAbsent = d.ContainsKey("ecm") && ecmNode.IsNull;
                 State.EmconSilent = false;
             }
 
@@ -594,6 +584,7 @@ namespace TacSim.Arena
                     float bearingDeg = c.Float("bearing_deg", 0f);
                     var cs = new ArenaContactState
                     {
+                        Id = c.Str("id", string.Empty),
                         Designator = desig,
                         ClassLabel = c.Str("class", "tank"),
                         UnitType = c.Str("unit_type", c.Str("class", "line_tank")),

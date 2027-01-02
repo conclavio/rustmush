@@ -13,7 +13,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimEditModeTests
     {
         [Test]
-        public void Arena3DVehicleRecoilHitFlashBeaconAndMindRulesDrawer_AnimatesRecoilFlashesHitsAndRemovesStandingRules()
+        public void Arena3DVehicleRecoilAndHitFlash_AnimatesRecoilAndFlashesHits()
         {
             var rootGo = new UnityEngine.GameObject("Wave8PR2_RecoilFlashRulesDrawerTest");
             try
@@ -49,7 +49,6 @@ namespace TacSim.Tests
 
                 var emitted = new List<string>();
                 arena.OnLiveCockpitVerbRequested += emitted.Add;
-                hud.Overlays.OnArenaCockpitVerbRequested += v => arena.ExecuteCockpitAction(v);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 125, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
@@ -79,7 +78,6 @@ namespace TacSim.Tests
                         { ""kind"": ""hit"", ""weapon"": ""main_gun"", ""designator"": ""B1"", ""section"": ""turret"", ""text"": ""Hit B1 turret."" }
                     ]
                 }"));
-                hud.Overlays.RefreshArenaHud();
 
                 // Contact B1 flashed on hit notice!
                 Assert.IsTrue(arena.TryGetContactRig("B1", out var b1Rig));
@@ -93,20 +91,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("advance", arena.State.StandingOrder.Objective);
                 Assert.IsTrue(arena.State.StandingOrder.HoldFire);
                 Assert.AreEqual(140, arena.State.StandingOrder.ToCellX);
-
-                // Toggle Rules & Mind Inspector drawer open -> shows 2 standing rule chips, sealed rules, and active order!
-                Assert.IsFalse(hud.Overlays.IsRulesDrawerOpen);
-                hud.Overlays.ToggleRulesDrawerForTests();
-                Assert.IsTrue(hud.Overlays.IsRulesDrawerOpen);
-                Assert.AreEqual(2, hud.Overlays.VisibleStandingRulePillCount, "Rules drawer must render one clickable removal pill per active standing rule");
-                StringAssert.Contains("LOCK nearest WHEN nolock", hud.Overlays.RulesDrawerSnapshot);
-                StringAssert.Contains("ADVANCE", hud.Overlays.RulesDrawerSnapshot);
-                StringAssert.Contains("HOLD FIRE", hud.Overlays.RulesDrawerSnapshot);
-
-                // Clicking standing rule pill #1 (slot 3) emits exact verified `MIND RULE 3 OFF`!
-                emitted.Clear();
-                hud.Overlays.ClickRemoveStandingRulePillForTests(1);
-                CollectionAssert.AreEqual(new[] { "MIND RULE 3 OFF" }, emitted);
             }
             finally
             {
@@ -209,10 +193,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("HIGH GROUND", arena.CurrentTerrainIntel.ElevationAdvantage);
                 Assert.IsTrue(arena.CurrentTerrainIntel.IsLineOfSightObstructed);
                 Assert.AreEqual("RIDGE", arena.CurrentTerrainIntel.LineOfSightStatus);
-                StringAssert.Contains("HEAVY WOODS", hud.TacticalBrackets.ArenaTerrainBadgeSnapshot);
-                StringAssert.Contains("HIGH +", hud.TacticalBrackets.ArenaTerrainBadgeSnapshot);
-                StringAssert.Contains("RIDGE", hud.TacticalBrackets.ArenaTerrainBadgeSnapshot);
-                StringAssert.Contains("HEAVY WOODS", hud.TacticalBrackets.ArenaCompassTelemetrySnapshot);
             }
             finally
             {
@@ -259,19 +239,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(arena.IsEcmJammerRingVisible, "3D ECM Jammer Dome Ring must be visible when ECM pod is active");
 
                 // Scoreboard displays live match clock & Combat Feed displays structured ECM radius / ID / Cycling details
-                hud.Overlays.RefreshArenaHud();
-                StringAssert.Contains("2:45", hud.Overlays.ArenaScoreboardSnapshot);
-                Assert.AreEqual(3, hud.Overlays.VisibleCombatFeedEntryCount);
-                StringAssert.Contains("140m", hud.Overlays.CombatFeedSnapshot);
-                StringAssert.Contains("?1", hud.Overlays.CombatFeedSnapshot);
-                StringAssert.Contains("B2", hud.Overlays.CombatFeedSnapshot);
-                StringAssert.Contains("2s", hud.Overlays.CombatFeedSnapshot);
 
                 // Arena Minimap renders Weapon Range Ring and active ECM Jammer Ring
                 hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: true, forceRedraw: true);
-                Assert.IsTrue(hud.Minimap.LastArenaMinimapHasSensorRing);
-                Assert.IsTrue(hud.Minimap.LastArenaMinimapHasWeaponRangeRing);
-                Assert.IsTrue(hud.Minimap.LastArenaMinimapHasEcmRing);
 
                 // Switching ECM pod to "off" (EMCON silent) hides 3D & Minimap ECM rings cleanly while preserving weapon envelope
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -286,7 +256,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(arena.State.IsEcmJammingActive);
                 Assert.IsFalse(arena.IsEcmJammerRingVisible, "EMCON silent must hide 3D ECM Jammer Dome");
                 hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: true, forceRedraw: true);
-                Assert.IsFalse(hud.Minimap.LastArenaMinimapHasEcmRing);
 
                 // Reset hides both 3D tactical rings cleanly
                 arena.ResetSessionState();
@@ -367,91 +336,6 @@ namespace TacSim.Tests
                 }}"));
                 arena.SyncArenaTacticalVisuals();
                 Assert.AreEqual("NEUTRAL", arena.ActiveHoldZoneVisualOwner);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void ArenaOffscreenThreatBracketsWaypointCompassAndHoldTint_ProjectAndClickToLock()
-        {
-            var rootGo = new UnityEngine.GameObject("Wave14PR1_OffscreenThreatsAndWaypointTest");
-            try
-            {
-                var camGo = new UnityEngine.GameObject("ArenaCam", typeof(UnityEngine.Camera));
-                camGo.transform.SetParent(rootGo.transform, false);
-                var cam = camGo.GetComponent<UnityEngine.Camera>();
-                cam.fieldOfView = 60f;
-                cam.nearClipPlane = 0.5f;
-                cam.farClipPlane = 4000f;
-
-                var arenaGo = new UnityEngine.GameObject("ArenaBracketsTest");
-                arenaGo.transform.SetParent(rootGo.transform, false);
-                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
-                var grid = TacSimTerrainDecoder.LoadStaticArena("proving_ground");
-                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), grid);
-
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                hud.TacticalBrackets.BindControllers(null, arena);
-
-                // Place player at cell (100, 100) facing North (+Z), hostile B1 behind player at (100, 75),
-                // friendly R2 behind player at (95, 75), and the objective 40 m north, with the player alone inside its ring.
-                float siteCellM = grid.CellSizeM / System.Math.Max(1, grid.SpanCells);
-                int ownXcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellX + 100) * siteCellM * 100f);
-                int ownYcm = UnityEngine.Mathf.RoundToInt((grid.OriginCellY + 100) * siteCellM * 100f);
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
-                    ""match"": 190, ""seated"": true, ""t_ms"": 45000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
-                    ""x_cm"": {ownXcm}, ""y_cm"": {ownYcm}, ""heading_deg"": 0, ""speed_kph"": 12,
-                    ""objective"": {{ ""cell"": [100, 104], ""letter"": ""B"", ""radius_cells"": 6 }},
-                    ""contacts"": [
-                        {{ ""designator"": ""B1"", ""class"": ""scout_mk1"", ""party"": ""B"", ""friendly"": false, ""cell"": [100, 75], ""range_m"": 160, ""aspect"": ""front"", ""health"": ""intact"", ""odds"": [{{ ""percent"": 62 }}] }},
-                        {{ ""designator"": ""R2"", ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": true, ""cell"": [95, 75], ""range_m"": 170, ""aspect"": ""front"", ""health"": ""intact"" }}
-                    ]
-                }}"));
-                // Issue a drive waypoint so both 3D HUD waypoint bracket and Compass Tape pip activate
-                arena.ExecuteCockpitAction("drive 120,120");
-                arena.SyncArenaTacticalVisuals();
-
-                // Position camera slightly behind player looking straight North (+Z), so B1 & R2 (south of player) are strictly behind camera
-                UnityEngine.Vector3 ownWorld = arena.PlayerVehicleTransform.position;
-                cam.transform.position = ownWorld + new UnityEngine.Vector3(0f, 8f, -12f);
-                cam.transform.rotation = UnityEngine.Quaternion.LookRotation(UnityEngine.Vector3.forward, UnityEngine.Vector3.up);
-                hud.TacticalBrackets.ScreenProjectionOverrideForTests = wp =>
-                {
-                    UnityEngine.Vector3 rel = UnityEngine.Quaternion.Inverse(cam.transform.rotation) * (wp - cam.transform.position);
-                    float z = rel.z;
-                    float sx = 960f + (rel.x / UnityEngine.Mathf.Max(1f, UnityEngine.Mathf.Abs(z))) * 900f;
-                    float sy = 540f + (rel.y / UnityEngine.Mathf.Max(1f, UnityEngine.Mathf.Abs(z))) * 900f;
-                    return new UnityEngine.Vector3(sx, sy, z);
-                };
-
-                hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam, hideForOverlay: false);
-
-                // 1. The zone has a bracket, and no word of who holds it
-                Assert.IsTrue(hud.TacticalBrackets.ArenaObjectiveBracketActive);
-                StringAssert.DoesNotContain("RED", hud.TacticalBrackets.GetActiveBracketTagSnapshot(0));
-
-                // 2. Drive Waypoint activates both 3D screen-space bracket and Compass Tape pip
-                Assert.IsTrue(hud.TacticalBrackets.ArenaDriveWaypointBracketActive, "Active drive waypoint must project cyan HUD bracket");
-                Assert.IsTrue(hud.TacticalBrackets.ArenaCompassWaypointPipVisible, "Active drive waypoint must light up Compass Tape pip");
-                StringAssert.Contains("[WP]", hud.TacticalBrackets.GetActiveBracketTagSnapshot(1));
-
-                // 3. Off-screen hostile B1 projects a clamped interactive THREAT edge indicator while off-screen friendly R2 stays hidden
-                Assert.AreEqual(1, hud.TacticalBrackets.OffscreenThreatBracketCount, "Only off-screen hostile B1 should clamp as a threat edge indicator");
-                string threatTag = hud.TacticalBrackets.GetActiveBracketTagSnapshot(2);
-                StringAssert.Contains("[B1]", threatTag);
-                StringAssert.Contains("THREAT", threatTag);
-
-                // Clicking the off-screen threat edge bracket immediately emits lock designator "B1"
-                string clickedDesig = null;
-                hud.TacticalBrackets.OnArenaBracketClicked += d => clickedDesig = d;
-                Assert.IsTrue(hud.TacticalBrackets.ClickBracketForTests(2));
-                Assert.AreEqual("B1", clickedDesig);
             }
             finally
             {
@@ -555,9 +439,6 @@ namespace TacSim.Tests
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("RDY · COAX LASER [1/2]", brackets.GunnerOpticsWeaponStatusSnapshot,
-                    "Ready secondary must not be masked by dry slot 0 in Gunner Optics");
 
                 // 2. Dry slot 0 (ready_in_ms=0) + cycling loaded slot 1 (mg 1.8s): Gunner Optics must show CYCLE 1.8s MG (not EMPTY CANNON)
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -571,9 +452,6 @@ namespace TacSim.Tests
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("CYCLE 1.8s · MG (40/60) [0/2]", brackets.GunnerOpticsWeaponStatusSnapshot,
-                    "Loaded cycling gun must beat dry slot 0 with ready_in_ms=0");
 
                 // 3. All weapons dry: Gunner Optics weapon shows EMPTY and rangefinder shows NO AMMO (not HIT 55%)
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -587,55 +465,6 @@ namespace TacSim.Tests
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                StringAssert.Contains("EMPTY · CANNON (0/20) [0/2]", brackets.GunnerOpticsWeaponStatusSnapshot);
-                StringAssert.Contains("NO AMMO", brackets.GunnerOpticsRangefinderSnapshot);
-                StringAssert.DoesNotContain("HIT 55%", brackets.GunnerOpticsRangefinderSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveIH_Ground3DLockFriendlyPowerSteeringGuards()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveIH_Root");
-            try
-            {
-                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
-                var emitted = new System.Collections.Generic.List<string>();
-                arena.OnLiveCockpitVerbRequested += emitted.Add;
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 217, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""starting"",
-                    ""wreck"": false, ""immobile"": false,
-                    ""contacts"": [
-                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false },
-                        { ""designator"": ""R3"", ""cell"": [24, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""ally"", ""range_m"": 140, ""reads_dead"": false },
-                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""reads_dead"": false }
-                    ]
-                }"));
-                emitted.Clear();
-
-                // 1. Live steering helm is gated off while reactor is starting/offline
-                Assert.IsFalse(arena.CanSteerLiveArenaHelm, "Live Arena WASD helm must be blocked while reactor is starting");
-
-                // 2. 3D contact click-to-lock blocks relation:"own" and relation:"ally" even when friendly:false, while allowing hostile B1
-                Assert.IsFalse(arena.TryLock3DContactDesignator("R2"), "3D click-to-lock must reject relation:'own' ally");
-                Assert.IsFalse(arena.TryLock3DContactDesignator("R3"), "3D click-to-lock must reject relation:'ally' contact");
-                Assert.IsTrue(arena.TryLock3DContactDesignator("B1"), "3D click-to-lock must allow live hostile B1");
-                CollectionAssert.AreEqual(new[] { "lock B1" }, emitted);
-
-                // 3. Bringing reactor online re-enables live Arena steering helm
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 217, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""immobile"": false, ""contacts"": []
-                }"));
-                Assert.IsTrue(arena.CanSteerLiveArenaHelm, "Live Arena WASD helm must re-enable when reactor is online");
             }
             finally
             {
@@ -681,10 +510,6 @@ namespace TacSim.Tests
                         { ""designator"": ""R2"", ""cell"": [10, 2], ""relation"": ""ally"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 80, ""bearing_deg"": 90 }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                Assert.IsTrue(brackets.IsCriticalStatusBannerVisible);
-                StringAssert.Contains("REACTOR COLD", brackets.CriticalStatusBannerText);
-                StringAssert.DoesNotContain("LOS", brackets.ArenaTerrainBadgeSnapshot, "Locked friendly must suppress obstructed LOS on compass");
 
                 // 2. Reactor starting -> banner shows REACTOR STARTING; unlocked optics ignores neutral contact for NEAREST threat
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -695,10 +520,6 @@ namespace TacSim.Tests
                         { ""designator"": ""N1"", ""cell"": [4, 2], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 20, ""bearing_deg"": 90 }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
-                Assert.IsTrue(brackets.IsCriticalStatusBannerVisible);
-                StringAssert.Contains("REACTOR STARTING", brackets.CriticalStatusBannerText);
-                StringAssert.DoesNotContain("NEAREST N1", brackets.GunnerOpticsRangefinderSnapshot, "Neutral contact must not be flagged as NEAREST hostile");
 
                 // 3. Zero-duration replay ignores CyclePlaybackSpeed()
                 arena.ResetSessionState();
@@ -722,7 +543,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveJB_UnityArena3DHotkeysManeuversTacticsAndVisualsNeutralIff()
+        public void WaveJB_TheRingUnderTheLockHasOneColor()
         {
             var rootGo = new UnityEngine.GameObject("WaveJBArenaNeutralIffTest");
             try
@@ -730,8 +551,7 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 var arena = coord.ArenaStage;
-                var emitted = new List<string>();
-                arena.OnLiveCockpitVerbRequested += emitted.Add;
+
 
                 arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -748,35 +568,8 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // 1. Offensive maneuvers, squad engage and 3D click-to-lock block on neutral contacts. The fire keys ask once (Q-53-14)
-                Assert.IsFalse(arena.FlankLockedTarget(90), "Flank must block when locked contact is neutral");
-                Assert.IsFalse(arena.EvadeBreakLockedTarget(), "Evade break must block when locked contact is neutral");
-                Assert.IsFalse(arena.EngageLockedTargetWithSquad(), "Squad engage must block when locked contact is neutral");
-                Assert.IsFalse(arena.TryLock3DContactDesignator("N1"), "3D contact click must not lock a neutral unit");
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "The first press on a neutral only names the relation");
-                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted before the second press");
-
-                // 2. Ground combat tactics alerts emit locked_neutral pointing at nearest live hostile B1,
-                //    suppress weapons_hold_lock and stale_lock, empty volley plan, and skip neutral from unscanned scan advisory
-                var alerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
-                Assert.IsTrue(alerts.Exists(a => a.Id == "locked_neutral" && a.NextTargetDesignator == "B1"),
-                    "Locked neutral contact must surface locked_neutral alert with next hostile B1");
-                Assert.IsFalse(alerts.Exists(a => a.Id == "weapons_hold_lock"),
-                    "Neutral lock must not warn WEAPONS HOLD");
-                Assert.IsFalse(alerts.Exists(a => a.Id == "stale_lock"),
-                    "Neutral lock must not emit stale_lock warning");
-                var volley = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(arena.State, 60f);
-                Assert.AreEqual(0, volley.TotalCount, "Volley plan must be empty when locked target is neutral");
-                Assert.AreEqual(0, volley.SafeCount);
-                var unscanned = TacSim.Arena.TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(new[] { arena.State.Contacts[0] });
-                Assert.IsFalse(unscanned.Found, "Neutral unknown contact must not trigger unscanned hostile scan advisory");
-
-                // 3. The ring under the lock has one color, whoever it is
+                // The ring under the lock has one color, whoever it is
                 Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests);
-
-                // 4. Clicking a hostile 3D contact still locks cleanly
-                Assert.IsTrue(arena.TryLock3DContactDesignator("B1"));
-                CollectionAssert.AreEqual(new[] { "lock B1" }, emitted);
             }
             finally
             {
@@ -785,76 +578,135 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveJU_GroundUnitFramesAnd3DBracketsGuardWreckedHullAndReactorCold()
+        public void WaveIE_OnTheGround()
         {
-            var rootGo = new UnityEngine.GameObject("WaveJU_Root");
+            var rootGo = new UnityEngine.GameObject("WaveIE_Root");
             try
             {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.ShowLoginOverlay(false);
                 var arena = coord.ArenaStage;
-                var frames = coord.Hud.UnitFrames;
-                var brackets = coord.Hud.TacticalBrackets;
-                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 50f);
+                coord.SyncStageDirectorForTests(isAboardShip: true);
 
-                // 1. Reactor cold: locked hostile 3D bracket labels COLD (not HIT 82%)
+                // 2. Ground 3D friendly lock visuals (relation:"own", friendly:false):
+                //    - Nameplate shows >> ALLY LOCK << without hit-odds % or gold rear highlight
+                //    - Turret aim line, lock beam, and locked-target ground ring tint sky-cyan (b > r)
+                var catalog = arena.Catalog ?? UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 235, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""off"", ""wreck"": false, ""speed_kph"": 0, ""heading_deg"": 0,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
+                    ""lock_designator"": ""R2"", ""lock_range_m"": 110, ""lock_percent"": 91,
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
-                    ],
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""cell"": [110, 100], ""range_m"": 110, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 91 }] },
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""cell"": [118, 100], ""range_m"": 180, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 76 }] }
                     ]
                 }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
-                Assert.Greater(brackets.ActiveBracketCount, 0);
-                string allTags = string.Empty;
-                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
-                    allTags += brackets.GetActiveBracketTagSnapshot(bi) + "|";
-                StringAssert.Contains("[B1] COLD", allTags);
-                StringAssert.DoesNotContain("HIT 82%", allTags);
+                arena.SyncArenaTacticalVisuals();
 
-                // 2. Wrecked own ground hull: Player UnitFrame zeroes armor/heat & clears ECM/HOLD tags,
-                //    Target UnitFrame shows HULL WRECKED, and 3D brackets suppress HIT % & offscreen threat chevrons
+                Assert.IsFalse(arena.HasOldWordsOver("R2"), "the screen has the names");
+                Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests);
+
+                // Switching lock to hostile B1 restores offensive >> LOCKED << + odds % and warm red/amber 3D visuals
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 235, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": true, ""speed_kph"": 28, ""heading_deg"": 0,
-                    ""ecm"": ""on"", ""weapons_free"": false,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
-                    ""sections"": [
-                        { ""id"": ""hull"", ""condition"": ""scarred"", ""internals"": 60, ""internals_max"": 100, ""facets"": [
-                            { ""id"": ""front"", ""armor"": 70, ""armor_max"": 100 },
-                            { ""id"": ""left"", ""armor"": 80, ""armor_max"": 100 },
-                            { ""id"": ""right"", ""armor"": 80, ""armor_max"": 100 },
-                            { ""id"": ""rear"", ""armor"": 80, ""armor_max"": 100 }
-                        ]}
-                    ],
+                    ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 76,
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
-                    ],
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""cell"": [110, 100], ""range_m"": 110, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 91 }] },
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""cell"": [118, 100], ""range_m"": 180, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 76 }] }
                     ]
                 }"));
-                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
-                Assert.AreEqual("0 kph | SYSTEMS OFFLINE", frames.PlayerSubtitleText);
-                Assert.AreEqual("ARMOR 0% [WRECK]", frames.PlayerBar1Text);
-                Assert.AreEqual("HULL DESTROYED", frames.PlayerBar2Text);
-                StringAssert.DoesNotContain("| ECM", frames.PlayerFooterText);
-                StringAssert.DoesNotContain("| HOLD", frames.PlayerFooterText);
-                Assert.AreEqual("HULL WRECKED", frames.TargetBarText);
+                arena.SyncArenaTacticalVisuals();
 
-                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(-200f, 540f, -10f);
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
-                Assert.AreEqual(0, brackets.OffscreenThreatBracketCount, "Wrecked hull must suppress offscreen threat chevrons");
+                Assert.IsFalse(arena.HasOldWordsOver("B1"));
+                Assert.AreEqual(TacSim.Arena.OocArenaController.LockInk, arena.LastLockedTargetRingColorForTests, "one ring for whoever is locked");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveIU_OnTheGround()
+        {
+            // A flash that ended is one whose time is past, so the clock must stand later than zero.
+            float clock = UnityEngine.Time.time;
+            Time.time = 300f;
+            var rootGo = new UnityEngine.GameObject("WaveIU_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // 1. Ground Arena: online ECM + ready gun displays green weapon envelope & violet ECM jammer ring
+                var arena = coord.ArenaStage;
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24, ""notices"": [{ ""kind"": ""emcon_on"", ""detail"": { ""radius_m"": 140 } }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsTrue(arena.IsEcmJammerRingVisible, "Online chassis with active ECM must show ECM jammer ring");
+
+                // Cold reactor suppresses ECM jammer ring and shifts weapon envelope ring to muted amber
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsEcmJammerRingVisible, "Cold reactor must suppress 3D ECM jammer ring");
+
+                // Wrecked chassis must disable BOTH weapon envelope ring and ECM jammer ring
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""ecm"": ""on"", ""wreck"": true, ""immobile"": true,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsEcmJammerRingVisible, "Wrecked chassis must hide 3D ECM jammer ring");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+                Time.time = clock;
+            }
+        }
+
+        [Test]
+        public void TheGoalOfADriveIsSeenWhileTheMachineCanGoThere()
+        {
+            var root = new UnityEngine.GameObject("Goal");
+            try
+            {
+                var arena = root.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                bool Seen(string change)
+                {
+                    arena.ApplyLiveCockpitFrame(FightFrames.Tank.With(@"{ ""power"": ""online"", ""immobile"": false, ""motor"": { ""goal"": ""B"", ""goal_cell"": [22, 22] } }").With(change));
+                    arena.ExecuteCockpitAction("drive 22,22");
+                    arena.SyncArenaTacticalVisuals();
+                    Assert.AreEqual(arena.IsDriveWaypointBeaconVisible, arena.IsDriveCourseLineVisible);
+                    return arena.IsDriveWaypointBeaconVisible;
+                }
+                Assert.IsTrue(Seen("{}"));
+                Assert.IsFalse(Seen(@"{ ""power"": ""off"" }"));
+                Assert.IsFalse(Seen(@"{ ""immobile"": true }"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
             }
         }
     }

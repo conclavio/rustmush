@@ -8,63 +8,16 @@ using UnityEngine;
 
 namespace TacSim.Tests
 {
-    /// <summary>A player in a fight with the real cards of the orders, the squad and the drawer. What goes out to the server is in <see cref="Sent"/>.</summary>
-    public abstract class TacSimFightCommandSeat
+    /// <summary>A player in a fight with the real cards of the orders, the squad and the drawer.</summary>
+    public abstract class TacSimFightCommandSeat : FightSeat
     {
-        private GameObject _root;
-        private protected TacSimGameCoordinator Game { get; private set; }
-        private protected List<string> Sent { get; } = new List<string>();
-        private protected TacSimHudController Hud => Game.Hud;
-        private protected TacSimFight Fight => Hud.Fight;
         private protected TacSimOrderToMe ToMe => (TacSimOrderToMe)Fight.PartOf(TacSimFightPlace.Order);
         private protected TacSimSquadCard Squad => (TacSimSquadCard)Fight.PartOf(TacSimFightPlace.Squad);
         private protected TacSimRulesDrawer Drawer => (TacSimRulesDrawer)Fight.PartOf(TacSimFightPlace.Drawer);
         private protected TacSimCommandPalette Palette => Hud.CommandPalette;
 
-        [SetUp]
-        public void SetUp()
-        {
-            Time.unscaledTime = 100f;
-            _root = new GameObject("FightCommand");
-            Game = _root.AddComponent<TacSimGameCoordinator>();
-            Game.EnsureSubsystems();
-            Hud.ShowLoginOverlay(false);
-            Game.ArenaStage.OnLiveCockpitVerbRequested += line =>
-            {
-                Sent.Add(line);
-                Fight.HearSent(line);
-            };
-            Hud.HudSizeForTests = new Vector2(1600f, 900f);
-            Sent.Clear();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            TacSimSecondPress.DropWaiting();
-            Object.DestroyImmediate(_root);
-            Time.unscaledTime = 0f;
-        }
-
-        private protected void Tick(float seconds = 0.02f)
-        {
-            Time.unscaledTime += seconds;
-            ScreenStage.AMoment();
-            Hud.LayOutChat();
-            Hud.FollowHelm();
-            Hud.FollowGround();
-            Hud.FollowFight();
-        }
-
-        private protected void Push(JsonNode frame)
-        {
-            Game.ArenaStage.ApplyLiveCockpitFrame(frame);
-            Tick();
-        }
-
         private protected void Sit(JsonNode frame, bool hasGround = true)
         {
-            FightStandIn.Fill(Hud);
             Game.ArenaStage.ApplyLiveCockpitFrame(frame);
             if (hasGround)
             {

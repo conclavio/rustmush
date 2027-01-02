@@ -88,8 +88,6 @@ namespace TacSim.UI
         internal ITacSimGroundPart PartOf(TacSimFightPlace where) => _parts.TryGetValue(where, out var part) ? part : null;
         private ITacSimGroundCard CardOf(TacSimFightPlace where) => (ITacSimGroundCard)PartOf(where);
 
-        /// <summary>All the places have a part. Until then the older screen stands, and the two are never there together.</summary>
-        internal bool Stands => _parts.Count == Enum.GetValues(typeof(TacSimFightPlace)).Length;
         /// <summary>The player sits in a fight now, and sees it.</summary>
         internal bool IsShown { get; private set; }
 
@@ -160,7 +158,7 @@ namespace TacSim.UI
             }
         }
 
-        private bool _drawerIsOpen, _bodyIsOpen, _moreIsOpen, _placesAreOpen, _theyHoldFire;
+        private bool _showsFoot, _drawerIsOpen, _bodyIsOpen, _moreIsOpen, _placesAreOpen, _theyHoldFire;
         private string _slotPicked, _squadPicked;
         private int _percent = 60;
 
@@ -173,7 +171,16 @@ namespace TacSim.UI
 
         /// <summary>The drawer with the rules and the mind.</summary>
         internal bool DrawerIsOpen { get => _drawerIsOpen; set => Set(ref _drawerIsOpen, value); }
-        internal bool BodyIsOpen { get => _bodyIsOpen; set => Set(ref _bodyIsOpen, value); }
+        internal bool BodyIsOpen
+        {
+            get => _bodyIsOpen;
+            set
+            {
+                _showsFoot = value && !_bodyIsOpen;
+                Set(ref _bodyIsOpen, value);
+            }
+        }
+
         /// <summary>The list of more acts over the strip of the drive.</summary>
         internal bool MoreIsOpen
         {
@@ -261,7 +268,6 @@ namespace TacSim.UI
         private void LeaveSeat()
         {
             (Frame, SetKph, EndWords, _refusedLater, _askedBy, _slotPicked, _squadPicked) = (null, null, null, default, null, null, null);
-            Ordered.Clear();
             Clock.Forget();
             _guns.Forget();
         }
@@ -275,7 +281,7 @@ namespace TacSim.UI
         internal void Follow()
         {
             if (Frame != null && Arena?.IsArenaActive != true) LeaveSeat();
-            bool shows = Stands && Frame != null && Arena.IsArenaActive && !_hud.IsCinematicHudActive;
+            bool shows = Frame != null && Arena.IsArenaActive && !_hud.IsCinematicHudActive;
             if (shows != IsShown) Turn(shows);
             if (!shows) return;
             Acts.TickInFrame();
@@ -367,9 +373,13 @@ namespace TacSim.UI
                 cards.Add((where, high));
                 if (high <= 0f) Switch(where, false);
             }
-            var placed = TacSimSideColumn.Share(cards, GiveWay, where => CardOf(where).Least(ColumnWidth), where => CardOf(where).Grows, room, Between);
+            var placed = TacSimSideColumn.Share(cards, GiveWay, where => CardOf(where).Least(ColumnWidth), where => CardOf(where).Grows, room, Between, isWholeOrFolded: where => where == TacSimFightPlace.Body);
             foreach (var (where, top, high) in placed) PutIn(where, new Rect(0f, top, ColumnWidth, high));
-            TacSimKitScroll.Fit(_scroll, ColumnWidth, placed.Count == 0 ? 0f : placed[placed.Count - 1].Top + placed[placed.Count - 1].High, room);
+            float foot = placed.Count == 0 ? 0f : placed[placed.Count - 1].Top + placed[placed.Count - 1].High;
+            TacSimKitScroll.Fit(_scroll, ColumnWidth, foot, room);
+            // The last card was opened by a press: where the column has no room for it, it comes into sight and does not open below the edge.
+            if (_showsFoot) TacSimKitScroll.ScrollTo(_scroll, foot, foot, room);
+            _showsFoot = false;
         }
 
         /// <summary>The slots, over them the strip of the drive, and over that the line of alerts, which grows upward.</summary>

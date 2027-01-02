@@ -158,7 +158,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaReplayTheaterMarkersSpectatorMinimapAndOverviewScanSort_JumpsEventsFocusesBlipsAndAvoidsMinimapOverlap()
+        public void ArenaReplayTheaterMarkersAndSpectatorMinimap_JumpsEventsFocusesBlipsAndAvoidsMinimapOverlap()
         {
             var rootGo = new UnityEngine.GameObject("Wave8PR1_ReplayAndOverviewTest");
             try
@@ -176,40 +176,10 @@ namespace TacSim.Tests
                 hud.Minimap.BindWorldSources(null, null, null, arena);
                 hud.TacticalOverview.BindControllers(null, arena);
 
-                // 1. Arena Tactical Overview: non-overlap shifting, ODDS sorting, and secondary SCAN action
-                var scanned = new List<string>();
-                var locked = new List<string>();
-                hud.TacticalOverview.OnArenaContactLockClicked += locked.Add;
-                hud.TacticalOverview.OnArenaContactScanClicked += scanned.Add;
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 120, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
-                    ""contacts"": [
-                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [110, 100], ""range_m"": 100, ""bearing_deg"": 90, ""facing"": ""front"", ""aspect"": ""front"", ""band"": ""close"", ""health"": ""intact"", ""odds"": [{ ""weapon"": ""main_gun"", ""percent"": 38 }] },
-                        { ""designator"": ""B2"", ""class"": ""biped_mk1"", ""party"": ""B"", ""friendly"": false, ""cell"": [128, 100], ""range_m"": 280, ""bearing_deg"": 90, ""facing"": ""rear"", ""aspect"": ""rear"", ""band"": ""medium"", ""moving"": true, ""health"": ""scarred"", ""odds"": [{ ""weapon"": ""main_gun"", ""percent"": 88 }] }
-                    ]
-                }"));
-
                 hud.TacticalOverview.SetAvoidMidLeftMinimap(true);
                 Assert.IsTrue(hud.TacticalOverview.IsAvoidingMidLeftMinimap);
-                hud.TacticalOverview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
-                Assert.AreEqual("B1", hud.TacticalOverview.FirstRowId, "Default DIST sort puts nearer B1 (100m) first");
 
-                // Toggle to ODDS sort -> B2 (88%) rises above B1 (38%)!
-                hud.TacticalOverview.ToggleSortMode();
-                Assert.IsTrue(hud.TacticalOverview.SortArenaByOdds);
-                Assert.AreEqual("B2", hud.TacticalOverview.FirstRowId, "ODDS sort must rank higher-odds B2 (88%) first");
-
-                // Primary row click emits LOCK; secondary row click emits SCAN!
-                Assert.IsTrue(hud.TacticalOverview.ClickRowByIndex(0));
-                Assert.IsTrue(hud.TacticalOverview.ClickRowSecondaryByIndex(0));
-                CollectionAssert.AreEqual(new[] { "B2" }, locked);
-                CollectionAssert.AreEqual(new[] { "B2" }, scanned);
-
-                // 2. Exit live cockpit -> load 3D Replay Document with hits & wrecks
-                arena.ExitArena();
+                // A replay document with hits & wrecks
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
                     ""match"": 77, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
@@ -432,8 +402,6 @@ namespace TacSim.Tests
                 // 3. 3D Spectator Brackets hide live cockpit widgets and project clickable [CAM] + unit brackets
                 arena.SelectReplayFocusUnit(0);
                 hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam, hideForOverlay: false);
-                Assert.IsFalse(hud.TacticalBrackets.IsArenaArmorSchematicVisible, "Live armor schematic must hide during Replay Theater");
-                Assert.IsFalse(hud.TacticalBrackets.IsArenaCompassVisible, "Live compass tape must hide during Replay Theater");
                 Assert.AreEqual(3, hud.TacticalBrackets.ActiveBracketCount, "All 3 active replay rigs must project clickable 3D brackets");
                 StringAssert.Contains("[CAM]", hud.TacticalBrackets.GetActiveBracketTagSnapshot(0));
                 StringAssert.Contains("R1", hud.TacticalBrackets.GetActiveBracketTagSnapshot(0));
@@ -754,18 +722,10 @@ namespace TacSim.Tests
                         ""voyage_pct"": 64
                     }
                 }"));
-                hud.Overlays.RefreshArenaHud();
 
                 Assert.IsTrue(arena.State.IsShipSimPod, "ship_sim payload must mark cockpit as onboard ship sim pod");
                 Assert.AreEqual("gunnery", arena.State.ActiveDrillId);
                 Assert.AreEqual(64, arena.State.ShipSimVoyageProgressPct);
-                Assert.IsTrue(hud.Overlays.IsShipSimDrillBannerVisible, "Onboard Drill & Transit banner must show during ship sim pod session");
-                StringAssert.Contains("Belt Gunnery Qualification", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("3:00", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("64%", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("+222s lag", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("PB #1 (10400)", hud.Overlays.ShipSimDrillBannerSnapshot);
 
                 // 2. Non-ship-sim cockpit frame hides the Onboard Drill & Transit banner cleanly
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -773,9 +733,7 @@ namespace TacSim.Tests
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
                     ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 0
                 }"));
-                hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(arena.State.IsShipSimPod);
-                Assert.IsFalse(hud.Overlays.IsShipSimDrillBannerVisible, "OOC/field cockpit frame must hide ship sim drill banner");
 
                 // 3. Filterable Async Tournament Leaderboard tabs switch between ALL summary and specific drill rankings
                 arena.TournamentDrills.Clear();
@@ -939,9 +897,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("#1 Ghost", arena.State.DrillPaceTargetLabel);
                 Assert.AreEqual(58, arena.State.DrillPaceTargetSeconds);
 
-                hud.Overlays.RefreshArenaHud();
-                StringAssert.Contains("[Gold]", hud.Overlays.ShipSimDrillBannerSnapshot);
-                StringAssert.Contains("Pace +14s vs #1 Ghost 0:58", hud.Overlays.ShipSimDrillBannerSnapshot);
 
                 // 2. Post-drill debrief decodes Medal + NextMedal gap and renders in LobbyShipSimDebriefBox
                 arena.LastShipSimDebrief = TacSimShipSimDebrief.TryParse(JsonNode.Parse(@"{
@@ -1264,17 +1219,9 @@ namespace TacSim.Tests
                 coord.Hud.UnitFrames.TriggerTargetAction(1);
                 Assert.AreEqual(1, coord.ArenaStage.ReplayFocusUnitIndex, "Target Frame NEXT must cycle spectator focus to B1");
 
-                // 2. Ground Combat Player Unit Frame surfaces [IMMOB] tag when immobile
                 coord.ArenaStage.CloseReplayOrObserver();
-                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 97, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""wreck"": false, ""immobile"": true, ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60
-                }"));
-                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
-                StringAssert.Contains("[IMMOB]", coord.Hud.UnitFrames.PlayerTitleText);
 
                 // 3. Space Mount zero-round guard disables fire even when state == ready, and salvo auto-clamps when rounds drop
-                coord.ArenaStage.ExitArena();
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
                 coord.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 100, ""emcon"": ""combat"",
@@ -1365,7 +1312,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIG_ReplayZeroDurationHotkeysMinimapPowerGuardAndHolotankIffParity()
+        public void WaveIG_ReplayZeroDurationHotkeysAndHolotankIffParity()
         {
             var rootGo = new UnityEngine.GameObject("WaveIG_Root");
             try
@@ -1375,37 +1322,9 @@ namespace TacSim.Tests
                 coord.Hud.ShowLoginOverlay(false);
 
                 var arena = coord.ArenaStage;
-                var minimap = coord.Hud.Minimap;
-                var overview = coord.Hud.TacticalOverview;
                 var ship = coord.ShipInterior;
 
-                // 1. Arena Minimap click-to-drive blocked when reactor is offline/starting, while hostile click-to-lock still works
-                var catalog = arena.Catalog ?? UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
-                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
-                int driveClicks = 0;
-                minimap.OnArenaMinimapCellClicked += (_, __) => driveClicks++;
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 215, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""offline"",
-                    ""immobile"": false, ""wreck"": false,
-                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 0,
-                    ""contacts"": [
-                        { ""designator"": ""R3"", ""cell"": [112, 100], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""ally"", ""range_m"": 120, ""reads_dead"": false },
-                        { ""designator"": ""B1"", ""cell"": [125, 100], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 250, ""reads_dead"": false }
-                    ]
-                }"));
-                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
-                Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.15f, 0.15f)),
-                    "Arena minimap click-to-drive must be blocked while reactor power is offline");
-                Assert.AreEqual(0, driveClicks);
-
-                // Ground Tactical Overview filter counts recognize relation:"ally" under ALLY (1) and FOES (1)
-                overview.SyncOverview(TacSimActiveStage.SimulatorArena);
-                StringAssert.Contains("FOES (1)", overview.GetFilterTabLabelForTests(1));
-                StringAssert.Contains("ALLY (1)", overview.GetFilterTabLabelForTests(2));
-
                 // 2. Zero-duration replay rejects timeline transport hotkeys (Space/Arrows/Brackets/W/R/0)
-                arena.ResetSessionState();
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
                     ""match"": 216, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
@@ -1496,29 +1415,7 @@ namespace TacSim.Tests
                 }
                 Assert.IsTrue(sawNeutClean && sawAllyTag && sawFoePdc);
 
-                // 2. Ground 3D brackets: unlocked friendly & neutral contacts show ALLY / NEUT tags
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 175, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false,
-                    ""contacts"": [
-                        { ""designator"": ""R2"", ""cell"": [12, 10], ""relation"": ""friend"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 80, ""bearing_deg"": 45 },
-                        { ""designator"": ""N1"", ""cell"": [14, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 110, ""bearing_deg"": 90 }
-                    ]
-                }"));
-                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
-                bool sawGroundAlly = false;
-                bool sawGroundNeut = false;
-                for (int i = 0; i < brackets.ActiveBracketCount; i++)
-                {
-                    string tag = brackets.GetActiveBracketTagSnapshot(i);
-                    if (tag.Contains("[R2] ALLY")) sawGroundAlly = true;
-                    if (tag.Contains("[N1] NEUT")) sawGroundNeut = true;
-                }
-                Assert.IsTrue(sawGroundAlly, "Unlocked friendly ground bracket must display ALLY tag");
-                Assert.IsTrue(sawGroundNeut, "Unlocked neutral ground bracket must display NEUT tag");
-
                 // 3. Replay spectator 3D brackets: focused unit shows TRACKING instead of CLICK CAM
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{ ""seated"": false }"));
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
                     ""match"": 320, ""mode"": ""skirmish"", ""arena"": ""proving_ground"",
@@ -1653,6 +1550,135 @@ namespace TacSim.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void TheButtonsOfAReplayAreOffWhereTheyWouldDoNothing()
+        {
+            var root = new UnityEngine.GameObject("ReplayButtons");
+            try
+            {
+                var game = root.AddComponent<TacSimGameCoordinator>();
+                game.EnsureSubsystems();
+                var (hud, arena) = (game.Hud, game.ArenaStage);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 81, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 10000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [20, 20, 270]]] ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayKeysLegendVisible);
+                hud.ReplayHud.ToggleReplayKeysLegend();
+                Assert.IsTrue(hud.ReplayHud.IsReplayKeysLegendVisible);
+                StringAssert.Contains("SPC Play/Pause", hud.ReplayHud.ReplayKeysLegendText);
+
+                arena.HandleObserverPanelFrame(JsonNode.Parse(@"{
+                    ""watching"": true, ""match"": 82, ""arena"": ""proving_ground"", ""now_ms"": 14000, ""tempo"": ""live"", ""in_flight"": 2,
+                    ""units"": [ [""R1"", ""R"", 12, 12, 90, 301, ""p""], [""B1"", ""B"", 24, 12, 270, 302, ""p""] ]
+                }"));
+                hud.ReplayHud.RefreshView();
+                Assert.IsTrue(hud.ReplayHud.IsReplayUnitFocusInteractable, "UNIT [TAB] must remain interactable in Live Observer with 2+ units");
+                StringAssert.Contains("Stop Live Watch", hud.ReplayHud.ReplayKeysLegendText);
+                hud.ReplayHud.ResetSessionState();
+                Assert.IsFalse(hud.ReplayHud.IsReplayKeysLegendVisible, "ResetSessionState must hide Keys legend");
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 77, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 90000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""R2"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [10, 14, 90], [42, 10, 270]]],
+                        [90000, [[18, 10, 90], [18, 14, 90], [36, 10, 270]]]
+                    ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                arena.SeekReplayMs(30000f);
+                hud.ReplayHud.RefreshView();
+                StringAssert.Contains("RED +1", hud.ReplayHud.HeaderBannerText);
+                StringAssert.Contains("-1:00", hud.ReplayHud.ClockText);
+                arena.ResetSessionState();
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 78, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 60000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [60000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                arena.SeekReplayMs(0f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayRestartInteractable, "At 0:00 restart must disable");
+                Assert.IsFalse(hud.ReplayHud.IsReplayBack10Interactable, "At 0:00 -10s must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayFwd10Interactable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayJumpEndInteractable);
+                arena.SeekReplayMs(60000f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsTrue(hud.ReplayHud.IsReplayRestartInteractable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayBack10Interactable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayFwd10Interactable, "At end +10s must disable");
+                Assert.IsFalse(hud.ReplayHud.IsReplayJumpEndInteractable, "At end Jump End must disable");
+                arena.ResetSessionState();
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 85, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [10000, 0, 1, ""hit""] ],
+                    ""best_unit"": 0, ""score_text"": { ""units"": [], ""red"": ""Red: r"", ""blue"": ""Blue: b"", ""best"": ""Top Gun: R1, x"", ""report"": ""The report."" },
+                    ""destroyed"": [ [20000, 1] ]
+                }"));
+                arena.SeekReplayMs(0f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayPrevEventInteractable, "At 0:00 prev event must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayNextEventInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayPrevWreckInteractable, "At 0:00 prev wreck must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayNextWreckInteractable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayUnitFocusInteractable);
+
+                arena.SeekReplayMs(25000f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsTrue(hud.ReplayHud.IsReplayPrevEventInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayNextEventInteractable, "Past last event next event must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayPrevWreckInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayNextWreckInteractable, "Past last wreck next wreck must disable");
+
+                hud.ReplayHud.CyclePlaybackSpeed();
+                Assert.IsTrue(hud.ReplayHud.IsReplayNonUnitSpeedSnapshot, "2x playback speed must set IsReplayNonUnitSpeedSnapshot");
+                arena.SelectReplayFocusUnit(1);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayFollowingTopGunSnapshot);
+                hud.ReplayHud.ClickFocusTopGunForTests();
+                Assert.IsTrue(hud.ReplayHud.IsReplayFollowingTopGunSnapshot, "Focusing Top Gun must set IsReplayFollowingTopGunSnapshot");
+                arena.ResetSessionState();
+                hud.Minimap.ResetSessionState();
+                Assert.IsTrue(hud.Minimap.IsZoomInInteractable);
+                Assert.IsTrue(hud.Minimap.IsZoomOutInteractable);
+                hud.Minimap.AdjustZoom(-2.0f);
+                Assert.IsFalse(hud.Minimap.IsZoomOutInteractable, "Minimap zoom-out must disable at min zoom");
+                Assert.IsTrue(hud.Minimap.IsZoomInInteractable);
+                hud.Minimap.AdjustZoom(+5.0f);
+                Assert.IsFalse(hud.Minimap.IsZoomInInteractable, "Minimap zoom-in must disable at max zoom");
+                Assert.IsTrue(hud.Minimap.IsZoomOutInteractable);
+                hud.Minimap.ResetSessionState();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
             }
         }
     }

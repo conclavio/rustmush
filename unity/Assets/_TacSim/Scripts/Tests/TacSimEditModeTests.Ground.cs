@@ -189,14 +189,9 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.PlanetarySurface, forceImmediate: true);
                 Assert.IsFalse(hud.TacticalOverview.IsVisible);
 
-                // 3. Arena stage sorts nearest hostile first & dispatches lock
+                // 3. Neither is it there in a live fight, which has a list of its own.
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, forceImmediate: true);
-                Assert.AreEqual(2, hud.TacticalOverview.VisibleRowCount);
-                Assert.AreEqual("B1", hud.TacticalOverview.FirstRowId, "Nearest arena target (180m) must sort first");
-                string lockedArena = null;
-                hud.TacticalOverview.OnArenaContactLockClicked += d => lockedArena = d;
-                Assert.IsTrue(hud.TacticalOverview.ClickRowByIndex(0));
-                Assert.AreEqual("B1", lockedArena);
+                Assert.IsFalse(hud.TacticalOverview.IsVisible);
             }
             finally
             {
