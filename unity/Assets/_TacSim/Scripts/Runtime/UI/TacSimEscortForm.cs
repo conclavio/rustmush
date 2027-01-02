@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
+using static TacSim.UI.TacSimMoneyRows;
 using static TacSim.UI.TacSimTreasury;
 
 namespace TacSim.UI
@@ -15,6 +17,8 @@ namespace TacSim.UI
         public TacSimEscortOf Of;
         /// <summary>An organization by its number, or null for the player.</summary>
         public string For, ForName;
+        /// <summary>Why nobody can tell now for which organization it is, and why there is no board to post at. Null when nothing is in the way.</summary>
+        public string WhyFor, WhyNoBoard;
         public TacSimFormHull Hull;
         /// <summary>As it is called in the list, with its number where two have one name.</summary>
         public string HullName;
@@ -26,15 +30,19 @@ namespace TacSim.UI
         public string Fee = string.Empty;
     }
 
-    /// <summary>The lists, the words and the act of an escort that the player posts. It can be posted from anywhere: the passage begins where the ship lies, and not where the player stands.</summary>
+    /// <summary>The lists, the words and the act of an escort that the player posts. That of a haul can be posted from anywhere. The others need a board: the market where the player stands, or the port where the ship that they command is docked. The passage begins where the guarded ship lies.</summary>
     internal static class TacSimEscortForm
     {
-        internal const string PostId = "post:escort", PickWhat = "Pick what to guard.", PickPort = "Pick the port.", PickSite = "Pick the landing site.", HaulNote = "It is guarded for the same one for whom it was posted. The game checks that.";
+        internal const string PostId = "post:escort", PickWhat = "Pick what to guard.", PickPort = "Pick the port.", PickSite = "Pick the landing site.", NoBoardHere = "An escort is posted at a market, or while the ship that you command is docked.", HaulNote = "It is guarded for the same one for whom it was posted. The game checks that.";
         /// <summary>How long it waits for somebody to take it, and how long the journey has after that, in game days. And how much of the journey the escort stays near for. A test holds each to the server.</summary>
         internal const int WaitDays = 28, TermDays = 28, NearPermille = 900;
         /// <summary>A fee over this asks for a bond, which is this share of it.</summary>
         internal const long BondAboveMinor = 1_000_000L, BondPermille = 200L;
         private static readonly string[] Open = { "posted", "taken", "aboard" };
+
+        /// <summary>Why an escort of a ship or a rig has no board now, or null, also while nobody has told where the ships are.</summary>
+        internal static string NoBoard(TacSimTradeAndShipState trade, JsonNode ships) => trade == null || TacSimHaulForm.IsAshore(trade) || ships == null || LeftOutOf(ships).Any()
+            || TacSimFeedWords.Rows(ships).Exists(row => IsTrue(row, "is_commanded") && (row.Str("berth_state") == "docked" || row.Str("berth_state") == "settled")) ? null : NoBoardHere;
 
         /// <summary>The ships, or the ships and rigs, that can be guarded for the player or for an organization.</summary>
         internal static List<TacSimFormHull> Hulls(List<TacSimFormHull> all, TacSimEscortOf of, string organization) => of == TacSimEscortOf.Field ? TacSimFormHulls.ToGuardInField(all, organization) : TacSimFormHulls.ToGuardOnPassage(all, organization);
@@ -66,7 +74,8 @@ namespace TacSim.UI
             bool isHaul = draft.Of == TacSimEscortOf.Haul, isField = draft.Of == TacSimEscortOf.Field;
             int? fee = TacSimPostWords.WholeCredits(draft.Fee);
             string price = fee is { } credits ? TacSimKitWords.Credits(credits * 100L) : null;
-            string why = (isHaul ? draft.Haul == null : draft.Hull == null) ? PickWhat : isHaul ? null : isField ? draft.Site == null ? PickSite : null : draft.Port == null ? PickPort : null;
+            string why = draft.WhyFor ?? (isHaul ? null : draft.WhyNoBoard);
+            why ??= (isHaul ? draft.Haul == null : draft.Hull == null) ? PickWhat : isHaul ? null : isField ? draft.Site == null ? PickSite : null : draft.Port == null ? PickPort : null;
             why ??= fee == null ? TacSimPostWords.NoFee : draft.For == null && creditsMinor is { } has && has < fee.Value * 100L ? TacSimPostWords.Short(fee.Value * 100L - has) : null;
             if (why != null) return TacSimMoneyRows.Dressed(TacSimAct.Off(label, why), PostId, price);
             string command = TacSimEconomyParsers.FormatEscortPostByModeCommand(isHaul ? "haul" : isField ? "field" : "passage", draft.Hull?.Id, draft.Port, draft.Site, isHaul ? draft.Haul.Str("job") : null, fee.Value, true, draft.For == null ? null : TacSimNamedOnes.Organization + draft.For);

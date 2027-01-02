@@ -69,7 +69,7 @@ namespace TacSim.Tests
             Fill(stage);
             StringAssert.Contains("25 cr a tonne", Page(stage));
             StringAssert.Contains("20 t and 40 m³ at most", Page(stage));
-            PressTwice(stage, PostHaul, "posts a haul of 10 t of metal concentrate to Stickney Yards. The fee of 250 cr is held now.", "+haul/post 10 metals to=stickney fee=250 go");
+            PressTwice(stage, PostHaul, "posts a haul of 10 t of metal concentrate to Stickney Yards, at the highest declared value that the game allows, of which the hauler leaves a quarter as the bond. The fee of 250 cr is held now.", "+haul/post 10 metals to=stickney fee=250 go");
             string asked = string.Join("\n", Asked(stage));
             StringAssert.Contains("work", asked);
             StringAssert.Contains("board", asked);
@@ -80,7 +80,7 @@ namespace TacSim.Tests
         {
             Fill(stage, value: "1,000");
             StringAssert.Contains("a bond of 250 cr", Page(stage));
-            PressTwice(stage, PostHaul, "posts a haul of 10 t of metal concentrate to Stickney Yards, with a declared value of 1,000 cr. The fee of 250 cr is held now.", "+haul/post 10 metals to=stickney fee=250 value=1000 go");
+            PressTwice(stage, PostHaul, "posts a haul of 10 t of metal concentrate to Stickney Yards, with a declared value of 1,000 cr, of which the hauler leaves 250 cr as the bond. The fee of 250 cr is held now.", "+haul/post 10 metals to=stickney fee=250 value=1000 go");
         }, Has(10, 0));
 
         /// <summary>Nothing is filled in, and no line names a good or a port that nobody picked.</summary>
@@ -225,9 +225,9 @@ namespace TacSim.Tests
             StringAssert.Contains("The goods come from the vault of Larkline at Ceres Freeport, and the fee from its account. The game checks both.", Page(stage));
             Fill(stage, good: "structural_alloys", amount: "50");
             Assert.AreEqual("30", View(stage).Into.Picked.Id, "it begins with the same one");
-            PressTwice(stage, PostHaul, "posts a haul of 50 t of structural alloy stock to Stickney Yards for Larkline. The fee of 250 cr is held now.", "+haul/post 50 structural_alloys to=stickney fee=250 as=org:30 go");
+            PressTwice(stage, PostHaul, "posts a haul of 50 t of structural alloy stock to Stickney Yards for Larkline, at the highest declared value that the game allows, of which the hauler leaves a quarter as the bond. The fee of 250 cr is held now.", "+haul/post 50 structural_alloys to=stickney fee=250 as=org:30 go");
             View(stage).Into.Pick("31");
-            PressTwice(stage, PostHaul, "posts a haul of 50 t of structural alloy stock to Stickney Yards for Larkline, into the vault of House Kestrel.", "+haul/post 50 structural_alloys to=stickney fee=250 as=org:30 into=org:31 go");
+            PressTwice(stage, PostHaul, "posts a haul of 50 t of structural alloy stock to Stickney Yards for Larkline, into the vault of House Kestrel, at the highest declared value", "+haul/post 50 structural_alloys to=stickney fee=250 as=org:30 into=org:31 go");
             View(stage).For.Pick(TacSimPostWords.You);
             Assert.IsNull(View(stage).Good.Id, "somebody else has other goods");
             StringAssert.DoesNotContain("into=", TacSimHaulForm.Post(new TacSimHaulDraft { Good = "metals", Amount = "4", Port = "stickney", PortName = "Stickney Yards", Fee = "20", Into = "31", IntoName = "House Kestrel" }, stage.Hud.Trade, null).Command);
@@ -242,9 +242,137 @@ namespace TacSim.Tests
         public void AnOrganization_ShipsNoParts() =>
             Assert.IsFalse(TacSimHaulForm.Goods(new TacSimHaulDraft { For = "30" }, null).SelectMany(group => group.Rows).Any(good => good.Id.StartsWith("tacsim.part")));
 
+        private static void OnlyTheOwnAccount(ScreenStage stage) => stage.Server.Frames["port.finance"]["accounts"] = BookFeed.List(stage.Server.Frames["port.finance"]["accounts"]["rows"][0].Clone());
+
+        private static void Type(TacSimPickRow row, string word)
+        {
+            row.Pick(TacSimAccountPicks.ByNumber);
+            row.Field.Input.text = word;
+        }
+
+        /// <summary>Who may post for an organization need not see its account, and the goods may go to the vault of any other one.</summary>
+        [TestCase("occator", "isidis_tank_farm", "for occator, into the vault of isidis_tank_farm", "as=org:occator into=org:isidis_tank_farm")]
+        [TestCase("org:12", "#31", "for organization #12, into the vault of organization #31", "as=org:12 into=org:31")]
+        [TestCase("12", "12", "for organization #12", "as=org:12")]
+        public void AnOrganizationThatNoAccountNames_IsTyped(string whom, string into, string words, string options) => On(stage =>
+        {
+            Assert.AreEqual(TacSimPostWords.You, View(stage).For.Picked.Words);
+            Type(View(stage).For, whom);
+            Fill(stage);
+            Assert.AreEqual(1, View(stage).Into.Picked.Words.Split('\n').Length, "it begins with the same one");
+            Assert.IsTrue(ActButton(stage, PostHaul).Button.interactable);
+            Type(View(stage).Into, into);
+            PressTwice(stage, PostHaul, $"posts a haul of 10 t of metal concentrate to Stickney Yards {words}, at the highest", $"+haul/post 10 metals to=stickney fee=250 {options} go");
+        }, OnlyTheOwnAccount);
+
         [Test]
-        public void WithoutAnOrganization_TheRowStaysAway() => On(stage => CollectionAssert.DoesNotContain(Page(stage).Split('\n'), "FOR"),
-            stage => stage.Server.Frames["port.finance"]["accounts"] = BookFeed.List(stage.Server.Frames["port.finance"]["accounts"]["rows"][0].Clone()));
+        public void WordsThatNameNoOrganization_PostNothing() => On(stage =>
+        {
+            foreach (string word in new[] { "", "two words", "org:" })
+            {
+                Type(View(stage).For, word);
+                Fill(stage);
+                StringAssert.Contains(TacSimPostWords.NoOrganization, Page(stage), word);
+                Assert.IsFalse(ActButton(stage, PostHaul).Button.interactable, word);
+                CollectionAssert.DoesNotContain(Page(stage).Split('\n'), "INTO VAULT OF");
+            }
+            Type(View(stage).For, "Larkline");
+            Assert.IsNull(View(stage).Good.Id, "somebody else has other goods");
+            Fill(stage);
+            Assert.IsTrue(ActButton(stage, PostHaul).Button.interactable);
+            Type(View(stage).Into, "two words");
+            StringAssert.Contains(TacSimPostWords.NoOrganization, Page(stage));
+            Assert.IsFalse(ActButton(stage, PostHaul).Button.interactable);
+            View(stage).For.Pick("30");
+            Assert.AreEqual("30", View(stage).Into.Id, "and another vault");
+        }, Has(10, 0));
+
+        /// <summary>The name of one that the accounts have is known, so its ships are found too.</summary>
+        [Test]
+        public void ATypedOrganization_ThatIsKnown_IsThatOne() => On(stage =>
+        {
+            Type(View(stage).For, "larkline");
+            Fill(stage);
+            PressTwice(stage, PostHaul, "posts a haul of 10 t of metal concentrate to Stickney Yards for Larkline, at", "+haul/post 10 metals to=stickney fee=250 as=org:30 go");
+        }, Has(10, 0));
+
+        // What takes the organization off the accounts while the form stands there.
+        private static void Renounced(ScreenStage stage)
+        {
+            OnlyTheOwnAccount(stage);
+            stage.Server.Change("port.finance/accounts");
+            stage.Pass(ScreenStage.SettleMs);
+        }
+
+        /// <summary>The server began to count anew, and the finance feed is refused.</summary>
+        private static void Refused(ScreenStage stage)
+        {
+            // It answers for no section of that feed any more.
+            stage.Server.Frames["port.finance"]["params"]["sections"] = JsonNode.NewArray();
+            stage.Server.Change();
+            stage.Server.StartedUtc += 60;
+            stage.Server.Change();
+            stage.Pass(ScreenStage.SettleMs);
+        }
+
+        /// <summary>A job for an organization never turns into one of the player, who would pay for it.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnOrganizationThatNobodyNamesNow_IsStillTheOnePicked(bool refused) => On(stage =>
+        {
+            View(stage).For.Pick("30");
+            Fill(stage);
+            Press(stage, PostHaul);
+            if (refused) Refused(stage);
+            else Renounced(stage);
+            StringAssert.Contains("Larkline, not told now", View(stage).For.Shown);
+            StringAssert.Contains(refused ? "Whether you have an account of Larkline is not told now. Invalid port finance query." : "Your accounts do not name Larkline now.", Page(stage));
+            StringAssert.DoesNotContain("Press again", Page(stage));
+            Assert.IsFalse(ActButton(stage, PostHaul).Button.interactable);
+            StringAssert.DoesNotContain("your locker", Page(stage));
+            CollectionAssert.IsEmpty(Sent(stage));
+            View(stage).For.Pick(TacSimPostWords.You);
+            Fill(stage);
+            Assert.IsTrue(ActButton(stage, PostHaul).Button.interactable, "the player can take it over");
+        }, Has(10, 0));
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnEscortForAnOrganizationThatNobodyNamesNow_IsNotPosted(bool refused) => On(stage =>
+        {
+            View(stage).Turn(TacSimPostJobView.Escort);
+            View(stage).TurnOf(TacSimEscortOf.Haul);
+            stage.Pass(ScreenStage.SettleMs);
+            View(stage).For.Pick("30");
+            View(stage).HaulRow.Pick("31");
+            View(stage).Fee.Input.text = "300";
+            Assert.IsTrue(ActButton(stage, PostEscort).Button.interactable);
+            if (refused) Refused(stage);
+            else Renounced(stage);
+            Assert.AreEqual("31", View(stage).HaulRow.Picked?.Id);
+            StringAssert.Contains(refused ? "Whether you have an account of Larkline is not told now." : "Your accounts do not name Larkline now.", Page(stage));
+            Assert.IsFalse(ActButton(stage, PostEscort).Button.interactable);
+        }, stage => Frame(stage)["work"]["rows"].Add(Job("work", "18", @"{""job"":""31"",""roles"":[""poster""],""stage"":""posted"",""stage_text"":""posted, waiting for a hauler""}")));
+
+        /// <summary>Nor do the goods go into another vault than the one that was picked.</summary>
+        [Test]
+        public void AVaultThatNobodyNamesNow_IsStillTheOnePicked() => On(stage =>
+        {
+            View(stage).For.Pick("30");
+            Fill(stage);
+            View(stage).Into.Pick("31");
+            var accounts = stage.Server.Frames["port.finance"]["accounts"];
+            stage.Server.Frames["port.finance"]["accounts"] = BookFeed.List(accounts["rows"][0].Clone(), accounts["rows"][1].Clone());
+            stage.Server.Change("port.finance/accounts");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("30", View(stage).For.Picked.Id);
+            StringAssert.Contains("Your accounts do not name House Kestrel now.", Page(stage));
+            Assert.IsFalse(ActButton(stage, PostHaul).Button.interactable);
+        }, Has(10, 0, and: stage =>
+        {
+            var accounts = stage.Server.Frames["port.finance"]["accounts"]["rows"];
+            accounts.Add(Like(accounts[1], @"{""id"":48,""organization_id"":31,""organization_name"":""House Kestrel""}"));
+        }));
 
         // ---- Away from a port -------------------------------------------------------------------------------------------
 
@@ -268,6 +396,38 @@ namespace TacSim.Tests
             View(stage).Hull.Pick(hull);
             View(stage).To.Pick(port);
             View(stage).Fee.Input.text = fee;
+        }
+
+        /// <summary>The board is that of the market here, or that of the port where the commanded ship is docked. An escort of a haul goes onto the board where the haul began.</summary>
+        [TestCase("docked", true, null)]
+        [TestCase("settled", true, null)]
+        [TestCase("under_way", true, TacSimEscortForm.NoBoardHere)]
+        [TestCase("docked", false, TacSimEscortForm.NoBoardHere)]
+        public void AwayFromAMarket_TheCommandedShipHasToBeDocked(string berth, bool commanded, string why) => On(stage =>
+        {
+            View(stage).Turn(TacSimPostJobView.Escort);
+            foreach (var of in new[] { TacSimEscortOf.Passage, TacSimEscortOf.Field })
+            {
+                View(stage).TurnOf(of);
+                stage.Pass(ScreenStage.SettleMs);
+                if (why == null) StringAssert.DoesNotContain(TacSimEscortForm.NoBoardHere, Page(stage));
+                else StringAssert.Contains(why, Page(stage));
+            }
+            View(stage).TurnOf(TacSimEscortOf.Haul);
+            StringAssert.DoesNotContain(TacSimEscortForm.NoBoardHere, Page(stage));
+        }, stage =>
+        {
+            FullHoldFeed.StepAboard(stage.Server.Frames["port.trade"]);
+            Set(stage.Server.Frames["port.fleet"]["hulls"]["rows"][0], $@"{{""berth_state"":""{berth}"",""is_commanded"":{(commanded ? "true" : "false")}}}");
+        });
+
+        [Test]
+        public void WhereTheShipsAre_IsNoReasonWhileNobodyHasTold()
+        {
+            var aboard = new TacSimTradeAndShipState();
+            Assert.IsNull(TacSimEscortForm.NoBoard(aboard, null));
+            Assert.AreEqual(TacSimEscortForm.NoBoardHere, TacSimEscortForm.NoBoard(aboard, BookFeed.List()));
+            Assert.IsNull(TacSimEscortForm.NoBoard(aboard, JsonNode.Parse(@"{""rows"":[],""total"":null,""truncated"":false,""record_unreadable"":true}")));
         }
 
         /// <summary>The player stands at Ceres and the ship lies at Stickney: the passage begins there.</summary>

@@ -85,7 +85,7 @@ namespace TacSim.Tests
 
         // ---- A contest --------------------------------------------------------------------------------------------------
 
-        [TestCase("", "+salvage/contest #896 go", "Contest", "on the strongest ground that you hold")]
+        [TestCase("", "+salvage/contest #896 go", "Contest", "on your title alone. A title alone never defeats a lawful claim")]
         [TestCase("recovery", "+salvage/contest #896=recovery go", "Contest: recovery", "on its unlawful recovery")]
         [TestCase("procedure", "+salvage/contest #896=procedure go", "Contest: procedure", "on its procedure")]
         [TestCase("right", "+salvage/contest #896=right go", "Contest: right", "on your own right")]
@@ -103,16 +103,47 @@ namespace TacSim.Tests
             Assert.IsNull(Row(Theirs).Acts[1].Command, "the closed one opens the grounds");
         }
 
-        /// <summary>The flag is for the one without a ground alone. For the others the server answers.</summary>
+        /// <summary>While the window runs the flag is for the one without a ground alone. For the others the server answers. This is a landholder who has no evidence.</summary>
         [Test]
         public void TheFlagOfTheServer_IsForTheOneWithoutAGround()
         {
-            const string why = "You hold no evidence and no title that would carry it.";
+            const string why = "You hold neither evidence of how the Belt Raider was recovered nor its title.";
             var contests = new TacSimSalvageRows.Contests { Open = "#896", Ground = string.Empty };
-            var rows = Of(Hull($@"{{""roles"":[""title""],""can_file"":null,""can_contest"":false,""contest_blocked_text"":""{why}""}}"), contests: contests);
+            var rows = Of(Hull($@"{{""roles"":[""landholder""],""can_file"":null,""can_contest"":false,""contest_blocked_text"":""{why}""}}"), contests: contests);
             Assert.AreEqual((true, why, true), (rows.Single(row => row.Key == "hull:#896:ground:").Radio == null, rows.Single(row => row.Key == "hull:#896:ground:").Cells[2].Words, rows.Single(row => row.Key == "hull:#896:ground:").Open == null));
             Assert.AreEqual(3, rows.Count(row => row.Key.Contains(":ground:") && row.Radio == false && row.Open != null));
             Assert.IsNull(rows.Single(row => row.Key == "hull:#896").Acts[1].Command, "a pick that the server closed sends nothing");
+        }
+
+        /// <summary>The command looks at no ground before the claim is filed, while its window is paused, and after it: then there is none to open.</summary>
+        [TestCase("owed", "null", "null", "No claim on the Belt Raider has been filed yet.", 0d, null)]
+        [TestCase("owed", "null", "null", null, 0d, TacSimSalvageRows.NotFiled)]
+        [TestCase("filed", "null", "true", "The registry's books are closed while the world clock is stopped; the Belt Raider's contest window is paused.", 0d, null)]
+        [TestCase("filed", "null", "true", null, 0d, TacSimSalvageRows.IsPaused)]
+        [TestCase("filed", "400", "false", "The contest window on the Belt Raider has closed.", 0d, null)]
+        [TestCase("filed", "null", "false", "The contest window on the Belt Raider has closed.", 0d, null)]
+        [TestCase("filed", "1673", "false", null, 1_200d, TacSimSalvageRows.WindowOver)]
+        [TestCase("filed", "1673", "false", "You hold neither evidence of how the Belt Raider was recovered nor its title.", 1_200d, TacSimSalvageRows.WindowOver)]
+        public void WithoutAnOpenWindow_NoGroundIsOffered(string status, string ends, string paused, string blocked, double passed, string own)
+        {
+            string fields = $@"{{""roles"":[""title"",""evidence""],""can_file"":null,""file_blocked_text"":null,""claim_status"":""{status}"",""claim_window_ends_utc"":{ends},""claim_window_paused"":{paused},""can_contest"":{(blocked == null ? "true" : "false")},""contest_blocked_text"":{(blocked == null ? "null" : $@"""{blocked}""")}}}";
+            foreach (string open in new[] { null, "#896" })
+            {
+                var rows = Of(Hull(fields), passed, new TacSimSalvageRows.Contests { Open = open, Ground = open == null ? null : "procedure" });
+                var act = rows.Single(row => row.Key == "hull:#896").Acts.Single(one => one.Label == "Contest");
+                Assert.AreEqual((false, own ?? blocked), (act.IsOn, act.Reason));
+                Assert.AreEqual(0, rows.Count(row => row.Key.Contains(":ground:")));
+            }
+        }
+
+        [TestCase(@"[""title""]", TacSimSalvageRows.TitleAlone, "contests the claim on the Belt Raider on your title alone. A title alone never defeats a lawful claim.")]
+        [TestCase(@"[""title"",""evidence""]", "the registry takes the strongest that you hold", "contests the claim on the Belt Raider on the strongest ground that you hold.")]
+        [TestCase(@"[""evidence""]", "the registry takes the strongest that you hold", "contests the claim on the Belt Raider on the strongest ground that you hold.")]
+        public void ATitleAlone_IsSaidToWinNothing(string roles, string rests, string names)
+        {
+            var rows = Of(Hull($@"{{""roles"":{roles},""can_file"":null,""can_contest"":true,""contest_blocked_text"":null}}"), contests: new TacSimSalvageRows.Contests { Open = "#896", Ground = string.Empty });
+            Assert.AreEqual(rests, rows.Single(row => row.Key == "hull:#896:ground:").Cells[2].Words);
+            Assert.AreEqual(names, rows.Single(row => row.Key == "hull:#896").Acts[1].Names);
         }
 
         // ---- For sale ---------------------------------------------------------------------------------------------------
@@ -149,13 +180,26 @@ namespace TacSim.Tests
         [Test]
         public void EachForm_OffersWhatItsCommandTakes()
         {
-            Assert.AreEqual("Charter Moth, Far Moth, Flown Moth, Lark Moth, Lark rig, Leased rig, Lent rig, Own Moth, Own rig", Names(TacSimFormHulls.ToAuthorize(Fleet)));
+            Assert.AreEqual("Charter Moth, Far Moth, Flown Moth, Lark Moth, Lark rig, Leased rig, Own Moth, Own rig", Names(TacSimFormHulls.ToAuthorize(Fleet)), "the lent one is for who holds the title");
             Assert.AreEqual("Charter Moth, Far Moth, Own Moth, Own rig", Names(TacSimFormHulls.ToBringIn(Fleet, _ => false)), "no leased rig and no lent one");
             Assert.AreEqual("Charter Moth, Far Moth, Lark Moth, Lark rig, Own Moth, Own rig", Names(TacSimFormHulls.ToBringIn(Fleet, organization => organization == "30")));
             Assert.AreEqual("Charter Moth, Flown Moth, Own Moth", Names(TacSimFormHulls.ToGuardOnPassage(Fleet, null)), "only docked ones");
             Assert.AreEqual("Lark Moth", Names(TacSimFormHulls.ToGuardOnPassage(Fleet, "30")));
             Assert.AreEqual("Charter Moth, Far Moth, Flown Moth, Leased rig, Own Moth, Own rig", Names(TacSimFormHulls.ToGuardInField(Fleet, null)));
             Assert.AreEqual("Lark Moth, Lark rig", Names(TacSimFormHulls.ToGuardInField(Fleet, "30")));
+            Assert.AreEqual("Lark Moth, Lark rig", Names(TacSimFormHulls.ToGuardInField(Fleet, "larkline")), "one that was typed by its name");
+            Assert.AreEqual(string.Empty, Names(TacSimFormHulls.ToGuardInField(Fleet, string.Empty)), "one that no word names has none");
+        }
+
+        /// <summary>What an organization lends to somebody who is none of its own is not theirs to let go. A charter and a lease make them answer all the same, and so does a seat in the organization.</summary>
+        [Test]
+        public void WhatIsOnlyLent_IsNotThePlayersToAuthorize()
+        {
+            JsonNode Lent(string id, string name, string kind, string owner, bool mayAssign) => Like(Asset(id, name, kind, owner), $@"{{""assignment"":{{""to"":{{""kind"":""object"",""id"":""{Me}"",""name"":""Ann""}},""purpose"":""work"",""until_utc"":null}},""can_assign"":{(mayAssign ? "true" : "false")}}}");
+            var all = TacSimFormHulls.Of(BookFeed.List(Ship("#1", "Charter Moth", "charter", true), Ship("#21", "Mate's Moth", "title", true)), BookFeed.List(Rig("#11", "Leased rig")), BookFeed.List(
+                Lent("#1", "Charter Moth", "ship", "30", false), Lent("#11", "Leased rig", "rig", "30", false), Lent("#21", "Mate's Moth", "ship", "#4", false), Lent("#22", "Lark's rig", "rig", "30", false), Lent("#23", "Officer's rig", "rig", "30", true)), Me);
+            Assert.AreEqual("Charter Moth, Leased rig, Officer's rig", Names(TacSimFormHulls.ToAuthorize(all)));
+            Assert.AreEqual("Charter Moth, Leased rig, Mate's Moth", Names(TacSimFormHulls.ToGuardInField(all, null)), "whoever commands it can have it guarded");
         }
 
         // ---- The acts of the forms --------------------------------------------------------------------------------------

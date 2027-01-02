@@ -584,11 +584,13 @@ can withdraw it. A survey counts its pockets with a bar.
 held, not held yet, paid, going back or unknown. Wages that are owed stand in red with a sign and the link `Debts`. `Ask to leave the rig` is there only for somebody who sits in one.
 
 **`Salvage`** (`TacSimSalvageView`, `TacSimSalvageForm`) has each hull that the player has a part in, also before a claim. Whoever holds it files, and the others contest: `Contest` opens the four grounds, and the one that is
-picked names the button. Under them stand the restored hulls for sale. Buttons at the foot open a form: who may recover something of the player's, a retrieval, and, for who holds evidence, handing it over. A retrieval waits 28 game
+picked names the button. Before a claim is filed, while its time is paused and after it `Contest` is off, for the server takes none on any ground then. Of somebody who holds the title and no evidence the page says that
+a title alone never defeats a lawful claim. Under them stand the restored hulls for sale. Buttons at the foot open a form: who may recover something of the player's, a retrieval, and, for who holds evidence, handing it over. A retrieval waits 28 game
 days and cannot be withdrawn, and the form says so. Its fee has to be typed. `Ask for the quote` has the answer in the log.
 
-**`Post a job`** (`TacSimPostJobView`, `TacSimHaulForm`, `TacSimEscortForm`) posts a haul out of the locker here, or an escort from anywhere. The form has a port of its own, and the one of the planned trip only bears the word
-`your trip`. An escort begins where the ship lies. For an organization the goods come from its vault and the fee from its account, which the server checks. What the locker lacks has its remedy beside the reason: `Open a locker`,
+**`Post a job`** (`TacSimPostJobView`, `TacSimHaulForm`, `TacSimEscortForm`) posts a haul out of the locker here, or an escort. That of a haul can be posted from anywhere, and the others at a market or while the ship that the player commands is docked. The form has a port of its own, and the one of the planned trip only bears the word
+`your trip`. An escort begins where the ship lies. For an organization the goods come from its vault and the fee from its account, which the server checks. An organization that the accounts do not name can be typed. One that was picked stays picked
+when the accounts cannot be read, and nothing is posted until they name it again or the player picks another: the job never turns into one that the player pays for. What the locker lacks has its remedy beside the reason: `Open a locker`,
 or `Move 6 t into the locker`. How long a job waits for a taker stands beside the form.
 
 ## The sailing plan

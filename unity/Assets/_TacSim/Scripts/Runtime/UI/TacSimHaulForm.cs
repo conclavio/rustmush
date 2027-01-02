@@ -13,6 +13,8 @@ namespace TacSim.UI
     {
         /// <summary>An organization by its number, or null for the player. <see cref="Into"/> is the one whose vault gets the goods, and null for the same.</summary>
         public string For, ForName, Into, IntoName;
+        /// <summary>Why nobody can tell now for which organization it is, or into whose vault the goods go. Null when that is clear.</summary>
+        public string WhyFor, WhyInto;
         public string Good, Port, PortName;
         public string Amount = string.Empty, Fee = string.Empty, Value = string.Empty;
     }
@@ -81,6 +83,10 @@ namespace TacSim.UI
         internal static string BondHint(TacSimHaulDraft draft) => TacSimPostWords.WholeCredits(draft.Value) is { } value ? $"a bond of {TacSimKitWords.Credits(value * 100L * TacSimReference.Constant("haul_bond_permille") / 1000L)}" : $"the hauler leaves {ShareWords} of it as the bond";
         private static string ShareWords => TacSimReference.Constant("haul_bond_permille") is var permille && permille == 250 ? "a quarter" : $"{(permille / 10m).ToString("0.#", CultureInfo.InvariantCulture)}%";
 
+        /// <summary>At which value it is posted, and what the hauler leaves. Nobody sends the highest one before it is posted, so without a value there is no figure.</summary>
+        private static string ValueWords(int credits) => credits > 0 ? $", with a declared value of {TacSimKitWords.Credits(credits * 100L)}, of which the hauler leaves {TacSimKitWords.Credits(credits * 100L * TacSimReference.Constant("haul_bond_permille") / 1000L)} as the bond"
+            : $", at the highest declared value that the game allows, of which the hauler leaves {ShareWords} as the bond";
+
         internal static List<string> Notes(TacSimHaulDraft draft, string here) => new List<string>
         {
             draft.For == null ? "It ships from your locker here. A locker of yours at the other port opens with it." : $"The goods come from the vault of {draft.ForName} {(string.IsNullOrEmpty(here) ? "here" : $"at {here}")}, and the fee from its account. The game checks both.",
@@ -125,14 +131,14 @@ namespace TacSim.UI
         internal static TacSimAct Post(TacSimHaulDraft draft, TacSimTradeAndShipState trade, long? creditsMinor)
         {
             const string label = "Post the haul";
-            string why = !IsAshore(trade) ? Ashore : WhyNoLocker(draft, trade) ?? WhyMissing(draft) ?? (draft.For == null && IsTooMuch(draft) ? $"A locker holds {Most} at most." : WhyTooLittle(draft, trade));
+            string why = !IsAshore(trade) ? Ashore : draft.WhyFor ?? WhyNoLocker(draft, trade) ?? WhyMissing(draft) ?? draft.WhyInto ?? (draft.For == null && IsTooMuch(draft) ? $"A locker holds {Most} at most." : WhyTooLittle(draft, trade));
             int fee = TacSimPostWords.WholeCredits(draft.Fee) ?? 0;
             if (why == null && draft.For == null && creditsMinor is { } has && has < fee * 100L) why = TacSimPostWords.Short(fee * 100L - has);
             if (why != null) return TacSimMoneyRows.Dressed(TacSimAct.Off(label, why), PostId, fee > 0 ? TacSimKitWords.Credits(fee * 100L) : null);
             int many = TacSimKitAmount.AmountIn(draft.Amount).Value, value = TacSimPostWords.WholeCredits(draft.Value) ?? 0;
             string price = TacSimKitWords.Credits(fee * 100L), into = draft.For == null || draft.Into == draft.For ? null : draft.Into;
             string command = TacSimEconomyParsers.FormatHaulPostCommand(many, draft.Good, draft.Port, fee, true, value, draft.For == null ? null : TacSimNamedOnes.Organization + draft.For, into == null ? null : TacSimNamedOnes.Organization + into);
-            string names = $"posts a haul of {TacSimTradeWords.Goods(many, UnitOf(draft.Good), NameOf(draft.Good))} to {draft.PortName}{(draft.For == null ? string.Empty : $" for {draft.ForName}")}{(into == null ? string.Empty : $", into the vault of {draft.IntoName}")}{(value > 0 ? $", with a declared value of {TacSimKitWords.Credits(value * 100L)}" : string.Empty)}. The fee of {price} is held now.";
+            string names = $"posts a haul of {TacSimTradeWords.Goods(many, UnitOf(draft.Good), NameOf(draft.Good))} to {draft.PortName}{(draft.For == null ? string.Empty : $" for {draft.ForName}")}{(into == null ? string.Empty : $", into the vault of {draft.IntoName}")}{ValueWords(value)}. The fee of {price} is held now.";
             return TacSimMoneyRows.Dressed(TacSimAct.From(label, new PortGateButton(true, true, null), command, names), PostId, price);
         }
 

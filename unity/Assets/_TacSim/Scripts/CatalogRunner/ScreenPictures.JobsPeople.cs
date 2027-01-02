@@ -55,6 +55,15 @@ namespace TacSim.Tests
                 // Made: a second organization, whose vault gets the goods.
                 AddMoneyRow(stage, "accounts", LikeMoneyRow(stage, "accounts", 1, @"{""id"":48,""name"":""Kestrel/root"",""organization_id"":31,""organization_name"":""House Kestrel"",""scope_id"":31}"));
             }, Settles, stage => stage.Hud.JobsPost.For.Pick("30"), FillHaul("metals", "10", "stickney", "250", "1000"), stage => stage.Hud.JobsPost.Into.Pick("31"), OneAct("post:haul")),
+            OfJobs("post-haul-typed", TacSimJobsSection.Post, "Press again to send: posts a haul of 10 t of metal concentrate to Stickney Yards for occator, into the vault of isidis_tank_farm", stage => OwnHaul(stage, 10, 0), Settles, stage =>
+            {
+                stage.Hud.JobsPost.For.Pick(TacSimAccountPicks.ByNumber);
+                stage.Hud.JobsPost.For.Field.Input.text = "occator";
+            }, FillHaul("metals", "10", "stickney", "250", string.Empty), stage =>
+            {
+                stage.Hud.JobsPost.Into.Pick(TacSimAccountPicks.ByNumber);
+                stage.Hud.JobsPost.Into.Field.Input.text = "isidis_tank_farm";
+            }, OneAct("post:haul")),
             OfJobs("post-haul-aboard", TacSimJobsSection.Post, TacSimHaulForm.Ashore, stage => FullHoldFeed.StepAboard(stage.Server.Frames["port.trade"])),
             OfJobs("post-escort", TacSimJobsSection.Post, "Press again to send: posts an escort for the Passenger Moth on its next passage, from Stickney Yards to Ceres Freeport.", OwnHulls, stage => stage.Hud.JobsPost.Turn(TacSimPostJobView.Escort), Settles, stage =>
             {
@@ -147,8 +156,8 @@ namespace TacSim.Tests
             var custody = stage.Server.Frames[OperationsFeed]["salvage"]["custody"];
             var row = custody["rows"][0];
             long now = stage.Server.Frames[OperationsFeed].Long("now_utc");
-            var theirs = Like(row, $@"{{""roles"":[""title""],""can_file"":null,""file_blocked_text"":null,""can_contest"":false,""contest_blocked_text"":""You hold no evidence and no title that would carry a contest of the Belt Raider."",""claim_window_ends_utc"":{now + 169_200},""carrier_name"":""Red Moth""}}");
-            var proof = Like(row, $@"{{""hull_id"":""#897"",""hull_name"":""Dust Mule"",""roles"":[""evidence""],""can_file"":null,""file_blocked_text"":null,""can_contest"":true,""claim_window_paused"":true,""claim_window_ends_utc"":null,""claim_contest_count"":1,""in_space"":false,""port_name"":""Ceres Freeport"",""carrier_name"":""Red Moth""}}");
+            var theirs = Like(row, $@"{{""roles"":[""title""],""can_file"":null,""file_blocked_text"":null,""can_contest"":true,""contest_blocked_text"":null,""claim_window_ends_utc"":{now + 169_200},""carrier_name"":""Red Moth""}}");
+            var proof = Like(row, $@"{{""hull_id"":""#897"",""hull_name"":""Dust Mule"",""roles"":[""evidence""],""can_file"":null,""file_blocked_text"":null,""can_contest"":false,""contest_blocked_text"":""The registry's books are closed while the world clock is stopped; the Dust Mule's contest window is paused."",""claim_window_paused"":true,""claim_window_ends_utc"":null,""claim_contest_count"":1,""in_space"":false,""port_name"":""Ceres Freeport"",""carrier_name"":""Red Moth""}}");
             var held = Like(row, @"{""hull_id"":""#898"",""hull_name"":""Drifter"",""claim_status"":""owed"",""claim_contract_id"":null,""claim_window_ends_utc"":null,""claim_window_paused"":null,""claim_contest_count"":null,""can_file"":true,""file_blocked_text"":null}");
             custody["rows"] = ListOfRows(held, theirs, proof);
             custody["total"] = JsonNode.FromLong(3);

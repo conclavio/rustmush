@@ -53,7 +53,8 @@ namespace TacSim.UI
             Words = row["fare_minor"].IsNumber ? TacSimKitWords.Credits(row.Long("fare_minor")) : Unknown, IsFigure = row["fare_minor"].IsNumber, Ink = row["fare_minor"].IsNumber ? TacSimKitInk.Plain : TacSimKitInk.Quiet, Second = FareState(row),
         };
 
-        private static string FareState(JsonNode row) => row.Str("phase") == "canceled" ? "it goes back" : IsTrue(row, "paid") ? "paid" : IsTrue(row, "fare_reserved") ? "held until arrival"
+        /// <summary>A canceled one has the same answer whether its fare was ever held or not.</summary>
+        private static string FareState(JsonNode row) => row.Str("phase") == "canceled" ? "goes back if it was held" : IsTrue(row, "paid") ? "paid" : IsTrue(row, "fare_reserved") ? "held until arrival"
             : IsFalse(row, "fare_reserved") ? "not held yet" : "unknown whether it is held";
 
         private static TacSimAct Invite(JsonNode row, string id)
@@ -63,9 +64,11 @@ namespace TacSim.UI
             return act.Offered ? act : null;
         }
 
+        private static string FareAfterCancel(JsonNode row) => IsTrue(row, "fare_reserved") ? "The fare goes back to the traveler." : IsFalse(row, "fare_reserved") ? "No fare is held yet." : "A fare that is held goes back to the traveler.";
+
         private static TacSimAct Cancel(JsonNode row, string id, string name)
         {
-            var act = Red(TacSimAct.From("Cancel", PortGateButton.From(row, "can_cancel"), id == null ? null : $"+passage/cancel {id}", $"ends the passage of {name}. The fare goes back."), $"fare:{id}:cancel");
+            var act = Red(TacSimAct.From("Cancel", PortGateButton.From(row, "can_cancel"), id == null ? null : $"+passage/cancel {id}", $"ends the passage of {name}. {FareAfterCancel(row)}"), $"fare:{id}:cancel");
             return act.Offered ? act : null;
         }
     }

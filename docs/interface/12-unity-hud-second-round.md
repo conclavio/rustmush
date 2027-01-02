@@ -859,7 +859,7 @@ What they do is in [07](07-unity-client.md#jobs-and-crew). The pictures to put b
 | 11-2 | `trade-jobs-work`, `jobs-withdraw` |
 | 11-3 | `trade-jobs-crew`, `crew-hire`, `crew-owed`, `trade-jobs-passengers`, `passengers-finished` |
 | 11-4 | `trade-jobs-salvage`, `salvage-contest`, `salvage-authorize`, `salvage-retrieval`, `salvage-evidence` |
-| 11-5 | `post-haul`, `post-haul-empty`, `post-haul-short`, `post-haul-no-locker`, `post-haul-org`, `post-escort`, `post-escort-haul`, `post-escort-field` |
+| 11-5 | `post-haul`, `post-haul-empty`, `post-haul-short`, `post-haul-no-locker`, `post-haul-org`, `post-haul-typed`, `post-escort`, `post-escort-haul`, `post-escort-field` |
 | Without a board | `post-haul-aboard` |
 
 The server was recorded without goods in a locker, a claim of somebody else, and ships and rigs of the player's own. Those frames are made.
@@ -891,9 +891,9 @@ The owner can overrule each.
 | 11-4 | No grounds of a contest | Four rows with a mark under the hull | The pick can be changed, and the reason of the server has room |
 | 11-4 | No fee of a retrieval | It has to be typed. `Ask for the quote` has the answer in the log | No feed has the quote of the recovery house, and the second press has to name the sum |
 | 11-5 | The form filled in | Empty | Before, it opened with 10 t of volatiles for 250 cr |
-| 11-5 | No limit for the declared value | `At most what the goods are worth by the game's own reference, and that when it is empty.` | No feed says that price. The refusal names it |
+| 11-5 | No limit for the declared value | `The declared value is at most what the goods are worth by the game's own reference, and that when it is empty.` | No feed says that price. The refusal names it |
 | 11-5 | The lines about the locker under the fields | Beside the form, with how long it waits for a taker | Under the eight rows of an organization they would have to be scrolled to |
-| 11-5 | `For`, one player | `you`, or an organization | The server has no haul for one player |
+| 11-5 | `For`, one player | `you`, or an organization. One that the accounts do not name can be typed, here and under `Into vault of` | The server has no haul for one player. It lets members post who cannot see the account, and deliver into the vault of another organization |
 | None | | No box at the foot for the replies of the server | The log has every line, and a refusal stands under its row |
 
 ### What the player had and finds elsewhere
@@ -911,13 +911,16 @@ The owner can overrule each.
 
 - **Gone by the rule that nothing is advised:** what the haul would bring at the other port, and the net of it. `Prices` has what other ports pay.
 - **Gone:** the numbers of jobs, hulls and persons, except where two rows read the same. To whom the wage of somebody already hired goes, and the contract number of a claim.
-- **The first press of a form** sent its line without `go`, and the log had the server's preview. The second press names all of that now.
+- **The first press of a form** sent its line without `go`, and the log had the server's preview. The second press names what the client knows of that. Two sums are missing, since no feed
+  has them: the declared value and the bond of a haul whose value was left empty (the sentence says that it is the highest one that the game allows, and that the hauler leaves a quarter of it),
+  and the quote of Tycho Mutual for a retrieval (`Ask for the quote` has the answer in the log).
 
 ### Left
 
 - **Not from the server:** for which organization a job was posted, the worth up to which a haul can be declared, the quote of the recovery house, how many jobs of each kind a full board has, and flags for the grounds of a contest and the black box.
 - **The wait of a retrieval** can be set on a server (`retrieval_window_ic_days`). The client says 28 game days, as the server does when nobody has set it.
-- **Typed:** `as=` when a job is taken for an organization, `+salvage/ask` and `+salvage/refuse` for the consent of a landholder, `until=` of an authorization, and the log of the registry.
+- **Typed:** `as=` when a job is taken for an organization, `+salvage/ask` and `+salvage/refuse` for the consent of a landholder, `until=` of an authorization, and the log of the registry. Also an escort for the ship or the rig of an organization whose things the player cannot see: an
+  organization can be typed in `For`, and no ship.
 - **While one kind of a board with more than 32 jobs is open,** `All 41` is the number of the last whole board.
 - **The quest `Work worth signing`** still tells the player to finish within seven game days. The server gives 28.
 - **The web and the terminal** keep their own desk of the jobs, and `jobs_desk_words.json` holds those two alone.

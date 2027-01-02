@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.World;
 using static TacSim.UI.TacSimTreasury;
 
@@ -10,7 +11,9 @@ namespace TacSim.UI
     /// <summary>What the forms that post a job have in common: a sum that was typed, whose money it is, and the ports and the organizations to pick from. None of it fills anything in.</summary>
     internal static class TacSimPostWords
     {
-        internal const string You = "you", NoFee = "Type the fee in whole credits.", YourTrip = "your trip", FeeLabel = "Fee", FromTheirAccount = "The fee comes from the account of {0}.";
+        internal const string You = "you", NoFee = "Type the fee in whole credits.", YourTrip = "your trip", FeeLabel = "Fee", FromTheirAccount = "The fee comes from the account of {0}.",
+            TypeOrganization = "Type another organization", OrganizationHint = "number or alias", NoOrganization = "Type the organization as its number, or as an alias of one word.";
+        private const string SomeOrganization = "that organization";
 
         /// <summary>Whole credits, as these commands take them, or null for anything else.</summary>
         internal static int? WholeCredits(string typed) => TacSimKitAmount.AmountIn(typed);
@@ -29,12 +32,48 @@ namespace TacSim.UI
             return all.All.Select(one => (one.Key.Substring(TacSimNamedOnes.Organization.Length), one.Value ?? HiddenOrganization)).OrderBy(one => one.Item2, StringComparer.OrdinalIgnoreCase).ThenBy(one => one.Item1, StringComparer.Ordinal).ToList();
         }
 
-        /// <summary>The player first, whose number is <see cref="You"/>, and then each organization by name.</summary>
+        /// <summary>The player first, whose number is <see cref="You"/>, then each organization by name, and one to type: who may post for an organization need not see its account.</summary>
         internal static List<TacSimKitPickGroup> ForWhom(JsonNode accounts)
         {
             var groups = new List<TacSimKitPickGroup> { new TacSimKitPickGroup { Rows = { new TacSimKitPick { Id = You, Words = You } } } };
             groups.AddRange(OfOrganizations(accounts));
+            return WithTyped(groups);
+        }
+
+        /// <summary>Whose vault can get the goods: any organization that the server lets the player know of, so one can be typed too. That for which the job is stands there in any case.</summary>
+        internal static List<TacSimKitPickGroup> IntoWhose(JsonNode accounts, string id, string name)
+        {
+            var groups = OfOrganizations(accounts);
+            if (!groups.Exists(group => group.Rows.Exists(pick => pick.Id == id))) groups.Insert(0, new TacSimKitPickGroup { Rows = { new TacSimKitPick { Id = id, Words = name } } });
+            return WithTyped(groups);
+        }
+
+        private static List<TacSimKitPickGroup> WithTyped(List<TacSimKitPickGroup> groups)
+        {
+            groups.Add(new TacSimKitPickGroup { Head = "Other", Rows = { new TacSimKitPick { Id = TacSimAccountPicks.ByNumber, Words = TypeOrganization } } });
             return groups;
+        }
+
+        /// <summary>
+        /// The organization that a row names, as a command takes it behind `org:`. One that was picked and that nobody names now is still that one, and
+        /// <c>Why</c> says what is to be done. It never turns into the player, who would pay then.
+        /// </summary>
+        /// <param name="last">What the row named at the last draw.</param>
+        /// <returns>An id that is null for no pick, and empty for words that name none.</returns>
+        internal static (string Id, string Name, string Why) OrganizationOf(TacSimPickRow row, PortSectionView accounts, (string Id, string Name) last)
+        {
+            if (row.IsTyped)
+            {
+                string word = row.Typed.StartsWith(TacSimNamedOnes.Organization, StringComparison.OrdinalIgnoreCase) ? row.Typed.Substring(TacSimNamedOnes.Organization.Length) : row.Typed;
+                word = word.TrimStart('#');
+                if (word.Length == 0 || word.Any(char.IsWhiteSpace)) return (string.Empty, SomeOrganization, NoOrganization);
+                var known = Organizations(accounts.Data).Find(one => one.Id == word || string.Equals(one.Name, word, StringComparison.OrdinalIgnoreCase));
+                return known.Id != null ? (known.Id, known.Name, null) : (word, word.All(char.IsDigit) ? $"organization #{word}" : word, null);
+            }
+            if (row.Id == null || row.Id == You) return default;
+            if (row.Picked is { } pick) return (pick.Id, pick.Words, null);
+            string name = last.Id == row.Id ? last.Name : SomeOrganization;
+            return (row.Id, name, accounts.Data == null ? $"Whether you have an account of {name} is not told now. {accounts.Notice}" : $"Your accounts do not name {name} now. Pick another one, or type it.");
         }
 
         internal static List<TacSimKitPickGroup> OfOrganizations(JsonNode accounts)

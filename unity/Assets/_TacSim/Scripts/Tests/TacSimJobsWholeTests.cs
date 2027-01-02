@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
+using UnityEngine.UI;
 using static TacSim.Tests.JobsStage;
 
 namespace TacSim.Tests
@@ -60,6 +62,7 @@ namespace TacSim.Tests
         [TestCase("salvage-evidence", "salvage:report", Twice, "+salvage/report #897=Mara Lindqvist go")]
         [TestCase("post-haul", "post:haul", Twice, "+haul/post 10 metals to=stickney fee=250 value=1000 go")]
         [TestCase("post-haul-org", "post:haul", Twice, "+haul/post 10 metals to=stickney fee=250 value=1000 as=org:30 into=org:31 go")]
+        [TestCase("post-haul-typed", "post:haul", Twice, "+haul/post 10 metals to=stickney fee=250 as=org:occator into=org:isidis_tank_farm go")]
         [TestCase("post-haul-no-locker", "post:locker", Once, "+locker/open")]
         [TestCase("post-haul-short", "post:move", Once, @"@inv/move \d+/metals:6=\d+")]
         [TestCase("post-escort", "post:escort", Twice, "+escort/post #449 to=ceres fee=12000 go")]
@@ -86,16 +89,27 @@ namespace TacSim.Tests
         private static IEnumerable<string> WordsOfTheServer(ScreenStage stage) =>
             stage.Server.Frames.Values.SelectMany(frame => Regex.Matches(frame.ToJson(), @"""\w+_text"":""((?:[^""\\]|\\.)*)""").Cast<Match>()).Select(match => Regex.Unescape(match.Groups[1].Value)).Where(words => words.Length > 0).OrderByDescending(words => words.Length);
 
+        /// <summary>The quest's color itself, and each fill and border that is made of it on the panel.</summary>
+        private static bool IsAmber(Color color) => Enumerable.Range(1, 20).Select(step => TacSimPalette.OnPanel(TacSimPalette.Amber, step / 20f)).Append(TacSimPalette.QuestFill).Any(amber => Near(color, amber));
+        private static bool Near(Color one, Color other) => Mathf.Abs(one.r - other.r) < 0.02f && Mathf.Abs(one.g - other.g) < 0.02f && Mathf.Abs(one.b - other.b) < 0.02f;
+        private static readonly string AmberInText = "#" + string.Concat(new[] { TacSimPalette.Amber.r, TacSimPalette.Amber.g, TacSimPalette.Amber.b }.Select(part => Mathf.RoundToInt(part * 255f).ToString("X2")));
+
+        /// <summary>The check above finds the amber that is there: that of the band.</summary>
+        [Test]
+        public void TheBandOfTheQuest_IsAmber() => Of("trade-jobs", stage => Assert.IsTrue(stage.Hud.Jobs.Host.BandInto.GetComponentsInChildren<Graphic>().Any(one => IsAmber(one.color))));
+
         [Test]
         public void NoPicture_SaysAWordThatWent_AndNoneHasAmberOutsideTheBand()
         {
-            Assert.GreaterOrEqual(Pictures.Length, 27);
+            Assert.GreaterOrEqual(Pictures.Length, 29);
             foreach (var picture in Pictures) Of(picture.Id, stage =>
             {
                 string own = WordsOfTheServer(stage).Aggregate(Page(stage), (page, words) => page.Replace(words, string.Empty));
                 foreach (string word in new[] { "she", "her", "hers", "he", "his", "him", "IC", "obligation", "weapon", "best", "recommended" }) Assert.IsFalse(Regex.IsMatch(own, $@"\b{word}\b", word == "IC" ? RegexOptions.None : RegexOptions.IgnoreCase), $"{picture.Id}: {word}\n{own}");
                 Assert.IsFalse(Regex.IsMatch(own, @"\[[A-Z]"), $"{picture.Id} has a mark in brackets");
                 var band = stage.Hud.Jobs.Host.BandInto;
+                foreach (var graphic in stage.Hud.Jobs.Body.GetComponentsInChildren<Graphic>().Where(one => one.enabled && one.color.a > 0f && !one.transform.IsChildOf(band)))
+                    Assert.IsFalse(IsAmber(graphic.color) || graphic is Text { supportRichText: true } text && text.text.IndexOf(AmberInText, StringComparison.OrdinalIgnoreCase) >= 0, $"{picture.Id}: {graphic.name} is amber");
                 foreach (var button in stage.Hud.Jobs.Body.GetComponentsInChildren<TacSimKitTouch>().Select(one => one.On).Where(one => one != null && !one.Root.IsChildOf(band)))
                 {
                     Assert.IsFalse(button.Kind == TacSimKitKind.Quest || button.Kind == TacSimKitKind.Way, $"{picture.Id}: {button.Label}");

@@ -14,7 +14,8 @@ namespace TacSim.UI
     /// </summary>
     internal static class TacSimSalvageRows
     {
-        internal const string ClaimsHead = "Your claims", SaleHead = "Restored hulls for sale", NoClaim = "You have a part in no salvage claim.", NoHull = "No recovery house has a hull for sale.", PickGround = "Pick a ground.";
+        internal const string ClaimsHead = "Your claims", SaleHead = "Restored hulls for sale", NoClaim = "You have a part in no salvage claim.", NoHull = "No recovery house has a hull for sale.", PickGround = "Pick a ground.",
+            NotFiled = "No claim has been filed yet.", IsPaused = "The time to contest it is paused.", WindowOver = "The time to contest it is over.", TitleAlone = "your title alone, which never defeats a lawful claim";
         private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly IReadOnlyList<TacSimKitColumn> Columns = new[] { new TacSimKitColumn { Head = "Hull", Grows = true, Least = 220f }, new TacSimKitColumn { Head = "State", Least = 110f }, new TacSimKitColumn { Head = "Time, or price", Least = 216f }, new TacSimKitColumn() };
@@ -35,7 +36,7 @@ namespace TacSim.UI
         private static string NumberOf(IReadOnlyList<JsonNode> all, JsonNode row) => TacSimJobWords.Number(all, row, NameOf, "hull_id") is { } number ? $" ({number})" : string.Empty;
 
         /// <summary>Whether the player holds evidence of how the hull was recovered, and can hand it to somebody.</summary>
-        internal static bool HasEvidence(JsonNode row) => IdOf(row) != null && row["roles"].AsArray()?.Exists(one => one.AsString() == "evidence") == true;
+        internal static bool HasEvidence(JsonNode row) => IdOf(row) != null && Has(row, "evidence");
 
         // ---- Claims -----------------------------------------------------------------------------------------------------
 
@@ -85,22 +86,42 @@ namespace TacSim.UI
                 },
             };
             var contest = PortGateButton.From(row, "can_contest");
-            bool isOpen = contest.Offered && id != null && contests.Open == id;
+            string closed = contest.Offered ? WhyClosed(row, look, contest.Reason) : null;
+            bool isOpen = contest.Offered && closed == null && id != null && contests.Open == id;
             var box = Reads($"hull:{id}:box", "Read the black box", id == null ? null : TacSimEconomyParsers.FormatSalvageInspectCommand(id));
-            look.Put(made, box, File(row, id, number), contest.Offered ? Contest(row, id, number, contest, isOpen, contests) : null);
+            look.Put(made, box, File(row, id, number), contest.Offered ? Contest(row, id, number, contest, closed, isOpen, contests) : null);
             yield return made;
             if (!isOpen) yield break;
             foreach (var (word, name, says) in Grounds)
             {
-                // Only the one without a ground has a flag. The server answers for the others.
+                // While the claim can be contested at all, only the one without a ground has a flag. The server answers for the others.
                 bool can = word.Length > 0 || contest.Interactable;
+                string rests = word.Length == 0 && IsTitleAlone(row) ? TitleAlone : says;
                 yield return new TacSimKitTableRow
                 {
                     Key = $"hull:{id}:ground:{word}", Set = 1, Radio = can ? contests.Ground == word : (bool?)null, Open = can && contests.Ground != word ? () => contests.Pick(word) : (Action)null,
-                    Cells = new[] { null, new TacSimKitCell { Words = name, IsWhole = true, Ink = can ? TacSimKitInk.Plain : TacSimKitInk.Second }, new TacSimKitCell { Words = can ? says : contest.Reason ?? PortGateButton.NotSaid, Ink = TacSimKitInk.Quiet, Span = 2 } },
+                    Cells = new[] { null, new TacSimKitCell { Words = name, IsWhole = true, Ink = can ? TacSimKitInk.Plain : TacSimKitInk.Second }, new TacSimKitCell { Words = can ? rests : contest.Reason ?? PortGateButton.NotSaid, Ink = TacSimKitInk.Quiet, Span = 2 } },
                 };
             }
         }
+
+        private static bool Has(JsonNode row, string role) => row["roles"].AsArray()?.Exists(one => one.AsString() == role) == true;
+        /// <summary>Without evidence the server takes the title as the ground, and that one never wins.</summary>
+        private static bool IsTitleAlone(JsonNode row) => Has(row, "title") && !Has(row, "evidence");
+
+        /// <summary>Why the claim can be contested on no ground at all now, or null. The command asks for an open window before it looks at a ground.</summary>
+        /// <param name="reason">That of the server, which is the same for each ground then.</param>
+        private static string WhyClosed(JsonNode row, TacSimJobsLook look, string reason)
+        {
+            if (row.Str("claim_status") == "owed") return reason ?? NotFiled;
+            if (IsTrue(row, "claim_window_paused")) return reason ?? IsPaused;
+            if (!IsWindowOver(row, look)) return null;
+            // The window can have run out since the answer, and its reason was for another thing then.
+            bool wasOver = !(row["claim_window_ends_utc"].IsNumber && look.Frame["now_utc"].IsNumber && row.Long("claim_window_ends_utc") > look.Frame.Long("now_utc"));
+            return wasOver && reason != null ? reason : WindowOver;
+        }
+
+        private static bool IsWindowOver(JsonNode row, TacSimJobsLook look) => row.Str("claim_status") == "filed" && (WindowOf(row, look) is { } left ? left <= 0d : IsFalse(row, "claim_window_paused") && IsNullField(row, "claim_window_ends_utc"));
 
         private static string Where(JsonNode row)
         {
@@ -132,14 +153,15 @@ namespace TacSim.UI
         }
 
         /// <summary>The button opens the grounds, and sends with one that is picked.</summary>
-        private static TacSimAct Contest(JsonNode row, string id, string number, PortGateButton gate, bool isOpen, Contests contests)
+        private static TacSimAct Contest(JsonNode row, string id, string number, PortGateButton gate, string closed, bool isOpen, Contests contests)
         {
             TacSimAct act;
-            if (!isOpen) act = new TacSimAct { Label = "Contest", Local = id == null ? (Action)null : () => contests.Turn(id) };
+            if (closed != null) act = TacSimAct.Off("Contest", closed);
+            else if (!isOpen) act = new TacSimAct { Label = "Contest", Local = id == null ? (Action)null : () => contests.Turn(id) };
             else if (contests.Ground == null || contests.Ground.Length == 0 && !gate.Interactable) act = TacSimAct.Off("Contest", PickGround);
             else
             {
-                string word = contests.Ground, on = word == "recovery" ? "on its unlawful recovery" : word == "procedure" ? "on its procedure" : word == "right" ? "on your own right" : "on the strongest ground that you hold";
+                string word = contests.Ground, on = word == "recovery" ? "on its unlawful recovery" : word == "procedure" ? "on its procedure" : word == "right" ? "on your own right" : IsTitleAlone(row) ? "on your title alone. A title alone never defeats a lawful claim" : "on the strongest ground that you hold";
                 act = TacSimAct.From(word.Length == 0 ? "Contest" : $"Contest: {word}", new PortGateButton(true, true, null), TacSimEconomyParsers.FormatSalvageContestCommand(id, word, true), $"contests the claim on the {NameOf(row)}{number} {on}.");
             }
             act.Id = $"hull:{id}:contest";

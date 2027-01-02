@@ -41,7 +41,7 @@ namespace TacSim.Tests
         [TestCase(@"{""fare_reserved"":true}", "350 cr | held until arrival")]
         [TestCase(@"{""fare_reserved"":false}", "350 cr | not held yet")]
         [TestCase(@"{""phase"":""delivered"",""paid"":true}", "350 cr | paid")]
-        [TestCase(@"{""phase"":""canceled"",""fare_reserved"":false}", "350 cr | it goes back")]
+        [TestCase(@"{""phase"":""canceled"",""fare_reserved"":false}", "350 cr | goes back if it was held")]
         [TestCase(@"{""fare_reserved"":null}", "350 cr | unknown whether it is held")]
         [TestCase(@"{""fare_minor"":null}", "unknown | held until arrival")]
         public void TheFare_HasFiveStates(string fields, string words)
@@ -49,6 +49,13 @@ namespace TacSim.Tests
             var fare = Row(fields).Cells[3];
             Assert.AreEqual(words, $"{fare.Words} | {fare.Second}");
         }
+
+        /// <summary>Nothing goes back that was never held.</summary>
+        [TestCase("true", "The fare goes back to the traveler.")]
+        [TestCase("false", "No fare is held yet.")]
+        [TestCase("null", "A fare that is held goes back to the traveler.")]
+        public void TheSecondPressOfCancel_GoesByWhetherTheFareIsHeld(string held, string words) =>
+            Assert.AreEqual($"ends the passage of Leila Mensah-Kovács. {words}", Row($@"{{""fare_reserved"":{held},""can_cancel"":true,""cancel_blocked_text"":null}}").Acts.Single(act => act.Label == "Cancel").Names);
 
         [Test]
         public void TheTime_RunsDown_AndOneThatNobodyTold_IsUnknown()
@@ -67,7 +74,7 @@ namespace TacSim.Tests
         [Test]
         public void TheActs_GoOutByteForByte() => On(stage =>
         {
-            PressTwice(stage, "fare:#801:cancel", "ends the passage of Leila Mensah-Kovács. The fare goes back.", "+passage/cancel #801");
+            PressTwice(stage, "fare:#801:cancel", "ends the passage of Leila Mensah-Kovács. The fare goes back to the traveler.", "+passage/cancel #801");
             stage.Server.Commands.Clear();
             Press(stage, "fare:#801:board");
             CollectionAssert.AreEqual(new[] { "+passage/board #801" }, Sent(stage), "one press");

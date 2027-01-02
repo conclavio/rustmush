@@ -27,6 +27,8 @@ namespace TacSim.UI
         private readonly TacSimHaulDraft _typed = new TacSimHaulDraft();
         private readonly TacSimEscortDraft _escort = new TacSimEscortDraft();
         private bool _isEscort;
+        /// <summary>The organizations that the two rows named at the last draw, by number and name.</summary>
+        private (string Id, string Name) _forWhom, _intoWhom;
         /// <summary>The jobs in hand when this form was sent. One more, and it begins anew.</summary>
         private TacSimPostWent _went;
 
@@ -41,6 +43,7 @@ namespace TacSim.UI
             TacSimPickRow Row(string name, Action changed = null) => new TacSimPickRow(on, tab.Host.Lists, name, font, changed ?? Changed, Redraw);
             _for = Row(ForName, ForChanged);
             (_good, _hull, _haul, _to, _site, _into) = (Row(WhatName), Row($"{WhatName}Hull"), Row($"{WhatName}Haul"), Row(ToName), Row($"{ToName}Site"), Row(IntoName));
+            (_for.TypesBeside, _into.TypesBeside) = (true, true);
             TacSimKitFormRow Line(string name) => new TacSimKitFormRow(on, $"{name}_Row", font);
             (_amountRow, _feeRow, _valueRow) = (Line(AmountName), Line(FeeName), Line(ValueName));
             TacSimKitField Field(TacSimKitFormRow row, string name) => new TacSimKitField(row.Root, name, font, () => null) { SaysWhy = false };
@@ -51,7 +54,6 @@ namespace TacSim.UI
 
         // ---- For the tests ----------------------------------------------------------------------------------------------
 
-        internal bool IsEscort => _isEscort;
         internal TacSimPickRow For => _for;
         internal TacSimPickRow Good => _good;
         internal TacSimPickRow Hull => _hull;
@@ -145,6 +147,7 @@ namespace TacSim.UI
             base.Reset();
             Empty();
             _for.Forget();
+            (_forWhom, _intoWhom) = (default, default);
             (_isEscort, _escort.Of) = (false, TacSimEscortOf.Passage);
         }
 
@@ -210,20 +213,19 @@ namespace TacSim.UI
             _block.Y += row.LayOut(label, field.Root, FieldWide, hint, Pad, _block.Y, _block.Room) + TacSimPickRow.Between;
         }
 
-        /// <summary>For whom it is posted. Without an organization there is nothing to pick.</summary>
-        private (string Id, string Name) DrawFor()
+        /// <summary>For whom it is posted: the player, until they pick an organization. One that was picked stays that one while nobody names it, and then nothing is posted.</summary>
+        private (string Id, string Name, string Why) DrawFor()
         {
-            var whom = TacSimPostWords.ForWhom(State.Accounts.Data);
-            if (whom.Count == 1)
-            {
-                // The accounts can have failed for a while, and the pick is there again with them.
-                _for.Hide();
-                return default;
-            }
             if (_for.Id == null) _for.PickAtOnce(TacSimPostWords.You);
-            Pick(_for, "For", null, whom);
-            return _for.Picked is { } pick && pick.Id != TacSimPostWords.You ? (pick.Id, pick.Words) : default;
+            PickOrganization(_for, "For", TacSimPostWords.ForWhom(State.Accounts.Data), _forWhom.Name);
+            var whom = TacSimPostWords.OrganizationOf(_for, State.Accounts, _forWhom);
+            _forWhom = (whom.Id, whom.Name);
+            return whom;
         }
+
+        /// <param name="last">What was picked, which stands there in the quiet ink of a hint while nobody names it.</param>
+        private void PickOrganization(TacSimPickRow row, string label, List<TacSimKitPickGroup> groups, string last) =>
+            _block.Y += row.Draw(label, last == null ? "Pick an organization" : $"{last}, not told now", groups, null, TacSimPostWords.OrganizationHint, Pad, _block.Y, _block.Room);
 
         private void Foots(TacSimAct post, params TacSimAct[] more)
         {
@@ -271,7 +273,7 @@ namespace TacSim.UI
                 _block.Foot.Button(Ashore(trade));
                 return new List<string>();
             }
-            (_typed.For, _typed.ForName) = DrawFor();
+            (_typed.For, _typed.ForName, _typed.WhyFor) = DrawFor();
             var goods = TacSimHaulForm.Goods(_typed, trade);
             Pick(_good, "Good", "Pick a good", goods, goods.Count == 0 ? "nothing to ship" : null);
             _typed.Good = _good.Picked?.Id;
@@ -281,13 +283,19 @@ namespace TacSim.UI
             (_typed.Port, _typed.PortName) = (_to.Picked?.Id, _to.Picked?.Words);
             Type(_fee, _feeRow, TacSimPostWords.FeeLabel, "cr", TacSimHaulForm.FeeHint(_typed), _typed.Fee, words => _typed.Fee = words);
             Type(_value, _valueRow, "Declared value", "cr", TacSimHaulForm.BondHint(_typed), _typed.Value, words => _typed.Value = words);
-            if (_typed.For == null) _into.Hide();
+            if (string.IsNullOrEmpty(_typed.For))
+            {
+                _into.Hide();
+                _intoWhom = default;
+                (_typed.Into, _typed.IntoName, _typed.WhyInto) = (null, null, null);
+            }
             else
             {
                 if (_into.Id == null) _into.PickAtOnce(_typed.For);
-                Pick(_into, "Into vault of", "Pick an organization", TacSimPostWords.OfOrganizations(State.Accounts.Data));
+                PickOrganization(_into, "Into vault of", TacSimPostWords.IntoWhose(State.Accounts.Data, _typed.For, _typed.ForName), _intoWhom.Name);
+                (_typed.Into, _typed.IntoName, _typed.WhyInto) = TacSimPostWords.OrganizationOf(_into, State.Accounts, _intoWhom);
+                _intoWhom = (_typed.Into, _typed.IntoName);
             }
-            (_typed.Into, _typed.IntoName) = (_typed.For == null ? null : _into.Picked?.Id, _into.Picked?.Words);
             _block.Y -= TacSimPickRow.Between;
 
             Foots(TacSimHaulForm.Post(_typed, trade, TacSimPostWords.CreditsOf(State.Accounts.Data)), TacSimHaulForm.Open(_typed, trade), TacSimHaulForm.Move(_typed, trade));
@@ -306,7 +314,7 @@ namespace TacSim.UI
             _of.Show(new[] { new TacSimKitChoice(nameof(TacSimEscortOf.Passage), "A ship on its next passage"), new TacSimKitChoice(nameof(TacSimEscortOf.Haul), "A haul that you posted"), new TacSimKitChoice(nameof(TacSimEscortOf.Field), "A ship or rig in a field") }, _escort.Of.ToString());
             _of.LayOut(Pad, _block.Y, _block.Room, SegmentsHigh);
             _block.Y += SegmentsHigh + 12f;
-            (_escort.For, _escort.ForName) = DrawFor();
+            (_escort.For, _escort.ForName, _escort.WhyFor) = DrawFor();
             bool isHaul = _escort.Of == TacSimEscortOf.Haul, isField = _escort.Of == TacSimEscortOf.Field;
             (_escort.Hull, _escort.Haul, _escort.Port, _escort.Site) = (null, null, null, null);
             if (isHaul)
@@ -339,6 +347,7 @@ namespace TacSim.UI
             }
             Type(_fee, _feeRow, TacSimPostWords.FeeLabel, "cr", "in whole credits", _typed.Fee, words => _typed.Fee = words);
             _escort.Fee = _typed.Fee;
+            _escort.WhyNoBoard = TacSimEscortForm.NoBoard(Hud.Trade, State.Ships.Data);
             _block.Y -= TacSimPickRow.Between;
             Foots(TacSimEscortForm.Post(_escort, TacSimPostWords.CreditsOf(State.Accounts.Data)));
             return TacSimEscortForm.Notes(_escort);

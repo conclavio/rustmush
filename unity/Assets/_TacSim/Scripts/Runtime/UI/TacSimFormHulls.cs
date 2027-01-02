@@ -17,6 +17,8 @@ namespace TacSim.UI
         public bool IsTitled, IsChartered, IsLeased, IsCommanded;
         /// <summary>The player only serves aboard, or sails it for the fleet.</summary>
         public bool IsOfOthers;
+        /// <summary>The title is another one's, who only lets the player use it.</summary>
+        public bool IsLent;
         /// <summary>The organization that holds the title, by its number, and its name. Null for none, and while nobody has said.</summary>
         public string Owner, OwnerName;
         /// <summary>The port that it is docked at, by the word of a command and by its name, or null.</summary>
@@ -66,21 +68,24 @@ namespace TacSim.UI
                 string kind = row.Str("kind");
                 if (kind != "ship" && kind != "rig" || !(One(row, "object_id", "object_name", kind == "rig") is { } hull)) continue;
                 var owner = row["owner"];
+                // An organization lends to people who are none of its own. Whoever may lend its things on is one of them.
+                if (owner.Str("kind") == "organization") hull.IsLent = me != null && row["assignment"]["to"].Str("id") == me && !IsTrue(row, "can_assign");
                 if (owner.Str("kind") == "organization") (hull.Owner, hull.OwnerName) = (TacSimAccountPicks.Number(owner, "id"), IsText(owner, "name") ? owner.Str("name") : HiddenOrganization);
                 // A thing that somebody lent to the player is `is_personal` too, and the title is not theirs.
                 else if (IsTrue(row, "is_personal") && (me == null || owner.Str("id") == me)) hull.IsTitled = true;
+                else hull.IsLent = true;
             }
             return all.Values.OrderBy(hull => hull.Name, StringComparer.OrdinalIgnoreCase).ThenBy(hull => hull.Id, StringComparer.Ordinal).ToList();
         }
 
-        /// <summary>Whoever answers for the title lets somebody recover it, and for a leased rig that is the player.</summary>
-        internal static List<TacSimFormHull> ToAuthorize(List<TacSimFormHull> all) => all.FindAll(hull => !hull.IsOfOthers || hull.IsTitled || hull.Owner != null);
+        /// <summary>Whoever answers for the title lets somebody recover it: who holds it, the members of the organization that does, and with a live charter or lease the player. Who was only lent the thing does not.</summary>
+        internal static List<TacSimFormHull> ToAuthorize(List<TacSimFormHull> all) => all.FindAll(hull => hull.IsTitled || hull.IsChartered || hull.IsLeased || !hull.IsLent && (hull.Owner != null || !hull.IsOfOthers));
 
         /// <summary>A retrieval is for the one with the title, or with a charter of the Co-op. The owner brings a leased rig in.</summary>
         /// <param name="mayPayFor">Whether the player may pay from an account of the organization with this number.</param>
         internal static List<TacSimFormHull> ToBringIn(List<TacSimFormHull> all, Func<string, bool> mayPayFor) => all.FindAll(hull => hull.IsTitled || !hull.IsRig && hull.IsChartered || hull.Owner != null && mayPayFor(hull.Owner));
 
-        private static bool IsOf(TacSimFormHull hull, string organization) => organization != null ? hull.Owner == organization : hull.IsTitled || hull.IsCommanded || hull.IsChartered;
+        private static bool IsOf(TacSimFormHull hull, string organization) => organization != null ? organization.Length > 0 && (hull.Owner == organization || string.Equals(hull.OwnerName, organization, StringComparison.OrdinalIgnoreCase)) : hull.IsTitled || hull.IsCommanded || hull.IsChartered;
 
         /// <summary>For an escort of the next passage: a ship that is docked somewhere, of the player or of this organization.</summary>
         internal static List<TacSimFormHull> ToGuardOnPassage(List<TacSimFormHull> all, string organization) => all.FindAll(hull => !hull.IsRig && hull.Venue != null && IsOf(hull, organization));
