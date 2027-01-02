@@ -63,7 +63,7 @@ namespace TacSim.Tests
             stowage["cargo_l"] = JsonNode.FromLong(lots.Sum(lot => lot.Long("total_volume_l")));
             stowage["cargo_limit_kg"] = JsonNode.FromLong(limit * 1000L);
             // The recorded ship is a Dray, whose hold takes no ore. One that has ore aboard is another ship.
-            if (lots.Any(lot => World.TacSimReference.Text("goods", lot.Str("good"), "stowage") == "stow.ore")) Accepts(trade, "stow.bulk", "stow.ore", "stow.propellant", "stow.provisions");
+            if (lots.Any(lot => World.TacSimReference.HasGood(lot.Str("good")) && World.TacSimReference.Text("goods", lot.Str("good"), "stowage") == "stow.ore")) Accepts(trade, "stow.bulk", "stow.ore", "stow.propellant", "stow.provisions");
         }
 
         /// <summary>The kinds of stowage that the ship takes.</summary>

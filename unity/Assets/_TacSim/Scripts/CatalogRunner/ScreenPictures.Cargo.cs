@@ -62,7 +62,11 @@ namespace TacSim.Tests
                 var ship = stage.Server.Frames["port.trade"]["ship"];
                 (ship["berth_state"], ship["voyage"]) = (JsonNode.FromString("elsewhere"), JsonNode.Null);
             }, room: "underWay"),
-            CargoWindow("cargo-lost-connection", "Nothing can be sent now.", NoShipButALocker, stage => stage.SetConnection(MushWsConnectionState.Reconnecting, 7.0)),
+            CargoWindow("cargo-lost-connection", "Nothing can be sent now.", NoShipButALocker, stage =>
+            {
+                stage.SetConnection(MushWsConnectionState.Reconnecting, 7.0);
+                stage.Hud.Cargo.Desk.Tick();
+            }),
             CargoWindow("cargo-aboard", "You are aboard: goods are moved and sold from the port.", stage =>
             {
                 OwnShip(stage);
