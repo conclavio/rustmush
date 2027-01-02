@@ -420,12 +420,15 @@ namespace TacSim.UI
                     if (gun == "hold" || gun == "free") return Gate.Command != $"fire {gun}" || Took(Gate);
                     int slot = State.Guns.ToList().FindIndex(one => one.Id == gun);
                     return slot >= 0 && Took(Shoot(slot + 1));
+                // Alone it turns the jammer over, as the key does.
+                case "emcon" when words.Length == 1: return Took(Jammer);
                 case "order": return TakesOrder(words);
                 default: return false;
             }
         }
 
-        private bool Took(TacSimAct act)
+        /// <summary>The act as another window gives it: it goes as if it were pressed here, and one that is off says why on the line of alerts.</summary>
+        internal bool Took(TacSimAct act)
         {
             if (act != null && Acts.CanGo(act)) Acts.Press(act);
             else if (act?.Reason != null) _refusedLater = (act.Reason, TacSimKitDesk.Presses);

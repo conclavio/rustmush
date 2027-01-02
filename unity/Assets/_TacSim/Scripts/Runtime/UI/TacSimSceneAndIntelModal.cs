@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
-using TacSim.Arena;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -154,7 +155,6 @@ namespace TacSim.UI
         private Text _refreshOrEmconBtnLabel;
         private RectTransform _contactRows;
         private readonly List<PooledContactRow> _contactRowPool = new List<PooledContactRow>();
-        private readonly List<ArenaContactState> _arenaSortedContacts = new List<ArenaContactState>(24);
         private string _selectedContactId = string.Empty;
         private GameObject _reportRow;
         private InputField _reportRecipientInput;
@@ -258,7 +258,6 @@ namespace TacSim.UI
         private readonly TacSimSentWords _sentBrief = new TacSimSentWords(TacSimSiteBuilder.ProposalsWithBrief);
         private readonly TacSimSentWords _sentToAgent = new TacSimSentWords(TacSimSiteBuilder.RepliesWith);
 
-        private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextArenaIntelRefreshAt;
 
@@ -273,7 +272,7 @@ namespace TacSim.UI
         internal Func<long> NowUtc = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         public bool IsSceneBannerVisible => _pill != null && _pill.IsShown;
         internal TacSimScenePill Pill => _pill;
-        public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
+        public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _fight?.IsShown == true;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
         public ActiveRpSceneState ActiveScene => _scene;
         internal TacSimActRows SiteRowsForTests => _siteRows;
@@ -333,7 +332,7 @@ namespace TacSim.UI
             if (_ticketReplyBtn.interactable) _ticketReplyBtn.onClick.Invoke();
         }
         public void ClickEndUserActionForTests() => HandleEndUserActionClicked();
-        public int SignalContactCount => IsArenaSignalModeActive ? (_arena.State != null ? _arena.State.Contacts.Count : 0) : TacSimFeedWords.Rows(ContactsView.Data).Count;
+        public int SignalContactCount => IsArenaSignalModeActive ? _fight.Contacts.Count : TacSimFeedWords.Rows(ContactsView.Data).Count;
         public string ContactsHeaderSnapshot => _contactsHeaderText != null ? _contactsHeaderText.text : string.Empty;
         public string ContactDetailSnapshot => _contactDetailText != null ? _contactDetailText.text : string.Empty;
         public bool IsIntelPrimaryActionInteractable => _ordersOrScanBtn != null && _ordersOrScanBtn.interactable;
@@ -410,12 +409,6 @@ namespace TacSim.UI
                 return !string.IsNullOrEmpty(_localCharName) &&
                        string.Equals(_scene.CurrentActor.Name, _localCharName, StringComparison.OrdinalIgnoreCase);
             }
-        }
-
-        public void BindArena(OocArenaController arena)
-        {
-            _arena = arena;
-            RefreshContactsUi();
         }
 
         /// <summary>The connection that the feeds come over.</summary>
@@ -1403,8 +1396,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
-                if (_arena?.State != null && _arena.State.IsWreck) return;
-                OnCommandRequested?.Invoke("scan");
+                if (_fight?.IsShown == true) _fight.Took(_fight.Scan);
                 return;
             }
             OnOrdersDeskRequested?.Invoke();
@@ -1414,8 +1406,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
-                if (_arena?.State != null && (_arena.State.IsWreck || !_arena.State.HasEcm)) return;
-                OnCommandRequested?.Invoke("emcon");
+                if (_fight?.IsShown == true) _fight.Took(_fight.Jammer);
                 return;
             }
             _contactsFeed.Refresh();
@@ -1425,24 +1416,10 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
-                if (!MushProtocol.TryValidateSafeCommandToken(rawContactId, out string safeDesig, maxLen: 24))
-                    return;
-                _selectedContactId = safeDesig;
+                _selectedContactId = rawContactId;
+                // Any contact but a wreck, a friend or a neutral too, as on the list of the screen. It asks there where a rule would fire.
+                if (_fight.Lock(rawContactId) is { } act && _fight.Acts.CanGo(act)) _fight.Took(act);
                 RefreshContactsUi();
-                var st = _arena != null ? _arena.State : null;
-                if (st == null || st.IsWreck)
-                    return;
-                for (int i = 0; i < st.Contacts.Count; i++)
-                {
-                    var c = st.Contacts[i];
-                    if (c != null && string.Equals(c.Designator, safeDesig, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (c.Friendly || c.IsWreck)
-                            return;
-                        break;
-                    }
-                }
-                OnCommandRequested?.Invoke($"lock {safeDesig}");
                 return;
             }
             _selectedContactId = rawContactId;
@@ -2364,167 +2341,61 @@ namespace TacSim.UI
 
         private PortSectionView ContactsView => _contactsFeed.View(PortFeedStore.WholeFrame);
 
+        private TacSimFight _fight;
+        internal void BindFight(TacSimFight fight) => _fight = fight;
+
+        /// <summary>What is on the sensors of the machine, as its screen has it: the same rows in the same order, without a chance to hit.</summary>
         private void RefreshArenaSignalIntelUi()
         {
-            var st = _arena != null ? _arena.State : null;
-            if (st == null) return;
+            var frame = _fight.Frame;
+            string Plain(string words) => MushProtocol.EscapeUnityRichText(words ?? string.Empty);
+            string Joined(params string[] parts) => string.Join(" · ", parts.Where(words => !string.IsNullOrEmpty(words)));
             if (_reportRow != null) _reportRow.SetActive(false);
-
-            bool arenaWreck = st.IsWreck;
-            bool arenaPowerCold = !arenaWreck && _arena != null && _arena.IsPowerNotOnline;
-            bool arenaPowerStarting = arenaPowerCold && string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-            bool arenaUnarmed = !arenaWreck && _arena != null && _arena.IsUnarmedHull;
-            bool arenaAllDry = !arenaWreck && !arenaUnarmed && _arena != null && _arena.AreAllArenaWeaponsDry();
-            bool suppressOdds = arenaWreck || arenaPowerCold || arenaUnarmed || arenaAllDry;
-
-            if (_arenaMindCardBtn != null && !_arenaMindCardBtn.gameObject.activeSelf)
-                _arenaMindCardBtn.gameObject.SetActive(true);
-            if (_ordersOrScanBtn != null) _ordersOrScanBtn.interactable = !arenaWreck;
-            if (_refreshOrEmconBtn != null) _refreshOrEmconBtn.interactable = !arenaWreck && st.HasEcm;
+            if (_arenaMindCardBtn != null) _arenaMindCardBtn.gameObject.SetActive(true);
+            if (_ordersOrScanBtn != null) _ordersOrScanBtn.interactable = _fight.Acts.CanGo(_fight.Scan);
             if (_ordersOrScanBtnLabel != null) _ordersOrScanBtnLabel.text = "SCAN";
-            if (_refreshOrEmconBtnLabel != null) _refreshOrEmconBtnLabel.text = st.EmconSilent ? "ECM ON" : "EMCON";
+            if (_refreshOrEmconBtn != null) _refreshOrEmconBtn.interactable = _fight.Acts.CanGo(_fight.Jammer);
+            if (_refreshOrEmconBtnLabel != null) _refreshOrEmconBtnLabel.text = _fight.Jammer.Label.ToUpperInvariant();
 
-            if (_contactsHeaderText != null)
-            {
-                string scopeTag = string.IsNullOrEmpty(st.Scope) ? "CLEAR" : st.Scope.ToUpperInvariant();
-                string rigStateTag = arenaWreck
-                    ? " [WRECKED]"
-                    : (arenaPowerCold
-                        ? (arenaPowerStarting ? " [BOOT]" : " [COLD]")
-                        : (arenaUnarmed
-                            ? " [UNARMED]"
-                            : (arenaAllDry ? " [ALL DRY]" : string.Empty)));
-                _contactsHeaderText.text = $"ARENA #{st.MatchId}{rigStateTag} SIGNAL & DETACHMENT INTEL  |  SCOPE: {scopeTag}  |  SIGHT: {st.SightMeters:0}m  |  CONTACTS: {st.Contacts.Count}";
-            }
+            string sight = frame.SightM is { } reach ? reach > 0 ? $"Sight {reach} m" : "No sight" : null;
+            if (_contactsHeaderText != null) _contactsHeaderText.text = Joined("ON YOUR SENSORS", TacSimFightWords.Count(frame.Contacts.Count, "contact"), sight);
 
-            _arenaSortedContacts.Clear();
-            for (int i = 0; i < st.Contacts.Count; i++)
-            {
-                if (st.Contacts[i] != null && !string.IsNullOrEmpty(st.Contacts[i].Designator))
-                    _arenaSortedContacts.Add(st.Contacts[i]);
-            }
-            _arenaSortedContacts.Sort((a, b) =>
-            {
-                int wa = a.IsWreck ? 2 : (a.Friendly ? 1 : 0);
-                int wb = b.IsWreck ? 2 : (b.Friendly ? 1 : 0);
-                int cmp = wa.CompareTo(wb);
-                if (cmp != 0) return cmp;
-                return a.RangeM.CompareTo(b.RangeM);
-            });
-
-            ArenaContactState focusContact = null;
-            string focusDesig = !string.IsNullOrEmpty(_selectedContactId) ? _selectedContactId : st.LockedDesignator;
-            int shown = _contactRows != null ? _arenaSortedContacts.Count : 0;
+            var contacts = _fight.Contacts;
+            var focus = contacts.FirstOrDefault(one => one.Name == _selectedContactId) ?? frame.Lock;
+            int shown = _contactRows != null ? contacts.Count : 0;
             for (int i = 0; i < shown; i++)
             {
-                var c = _arenaSortedContacts[i];
-                var slot = ContactRow(i);
-                bool isLocked = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                                string.Equals(st.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
-                bool isSelected = !string.IsNullOrEmpty(focusDesig) &&
-                                  string.Equals(focusDesig, c.Designator, StringComparison.OrdinalIgnoreCase);
-                if (isSelected) focusContact = c;
-
-                string relCol = c.IsWreck ? "#888899" : (c.Friendly ? "#55CCFF" : (string.Equals(c.Relation, "hostile", StringComparison.OrdinalIgnoreCase) ? "#FF6655" : "#FFCC55"));
-                string aspUpper = string.IsNullOrEmpty(c.Aspect) ? "FRONT" : c.Aspect.ToUpperInvariant();
-                string aspCol = aspUpper == "REAR" ? "#FFEE55" : (aspUpper == "LEFT" || aspUpper == "RIGHT" || aspUpper == "FLANK" ? "#FFAA44" : "#99BBCC");
-                string oddsPart = !suppressOdds && !c.Friendly && !c.IsWreck && c.HitOddsPct > 0 ? $"  |  ODDS: <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
-                string movePart = c.Moving ? " ▶" : string.Empty;
-                string agePart = c.AgeMs >= 1000 ? $"  ({c.AgeMs / 1000f:0.0}s)" : string.Empty;
-                string lockTag = isLocked ? "<color=#FFEE55>[LOCKED] </color>" : string.Empty;
-                string healthTxt = string.IsNullOrEmpty(c.HealthWord) ? (c.IsWreck ? "WRECK" : "INTACT") : c.HealthWord.ToUpperInvariant();
-
-                slot.ContactId = c.Designator;
-                slot.Label.text =
-                    $"{lockTag}<color={relCol}><b>{MushProtocol.EscapeUnityRichText(c.Designator)}</b></color>{movePart}  " +
-                    $"{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(c.ClassLabel) ? c.UnitType : c.ClassLabel)}  |  " +
-                    $"<b>{c.RangeM:0}m</b> {c.BearingDeg:000}°  |  <color={aspCol}><b>{aspUpper}</b></color>{oddsPart}  |  {MushProtocol.EscapeUnityRichText(healthTxt)}{agePart}";
-                slot.Background.color = isLocked
-                    ? new Color(0.36f, 0.24f, 0.12f, 0.96f)
-                    : (isSelected ? new Color(0.18f, 0.34f, 0.46f, 0.96f) : new Color(0.08f, 0.14f, 0.22f, 0.92f));
+                var (one, slot) = (contacts[i], ContactRow(i));
+                bool isLocked = one.Id == frame.LockId;
+                slot.ContactId = one.Name;
+                slot.Label.text = $"<b>{Plain(one.Name)}</b>  " + Joined(Plain(TacSimFightWords.Machine(one.UnitType)), one.IsWreck ? "wreck" : TacSimContacts.WordOf(one.Side), isLocked ? "the lock" : null,
+                    ((isLocked ? frame.LockRangeM : null) ?? one.RangeM) is { } range ? $"{range} m" : null, one.BearingDeg is { } bearing ? $"{bearing:000}°" : null, one.Aspect.Length > 0 ? $"{Plain(one.Aspect)} to you" : null, one.Moves == true ? "moves" : one.Moves == false ? "stands" : null, Plain(one.Health));
+                slot.Background.color = isLocked ? new Color(0.18f, 0.34f, 0.46f, 0.96f) : new Color(0.08f, 0.14f, 0.22f, 0.92f);
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
             }
             for (int i = shown; i < _contactRowPool.Count; i++)
-            {
                 if (_contactRowPool[i].Root.activeSelf) _contactRowPool[i].Root.SetActive(false);
-            }
             if (_contactsEmptyText != null)
             {
-                _contactsEmptyText.text = "No Arena contacts currently on scope — click SCAN to pulse active sensors.";
+                _contactsEmptyText.text = frame.IsWreck ? TacSimFightWords.NoSensors : "Nothing on sensors.";
                 _contactsEmptyText.gameObject.SetActive(shown == 0);
             }
+            if (_contactDetailText == null) return;
 
-            if (_contactDetailText != null)
+            var lines = new List<string>
             {
-                var sb = new StringBuilder(320);
-                string ecmTxt = !st.HasEcm
-                    ? "NONE"
-                    : (st.EmconSilent ? "<color=#88CCFF>SILENT (EMCON)</color>" : $"<color=#CC88FF>JAMMING ({st.EcmRadiusMeters:0}m)</color>");
-                string rxTxt = st.HasReceiver
-                    ? $"<b>{st.ReceiverReachPercent}%</b> ({st.ReceiverBudget}/{st.ReceiverBudgetMax})"
-                    : "NONE";
-                sb.AppendLine(
-                    $"<color=#66EECC><b>SENSORS:</b></color> Sight <b>{st.SightMeters:0}m</b> · Mast <b>{st.SensorHeightM:0.0}m</b> · " +
-                    $"ECM: {ecmTxt} · Receiver: {rxTxt}");
-
-                if (st.Detachment != null)
-                {
-                    sb.Append($"<color=#FFCC55><b>DETACHMENT #{MushProtocol.EscapeUnityRichText(st.Detachment.Id)}</b></color> ({st.Detachment.Slots.Count} units): ");
-                    for (int i = 0; i < st.Detachment.Slots.Count; i++)
-                    {
-                        var sl = st.Detachment.Slots[i];
-                        if (i > 0) sb.Append(", ");
-                        bool isLeader = st.Detachment.LeaderSlot.HasValue && st.Detachment.LeaderSlot.Value == sl.Slot;
-                        string ctrlTag = sl.Controller == "player" ? "P" : (sl.Controller == "npc" ? "NPC" : "AI");
-                        sb.Append($"{(isLeader ? "*" : "")}{MushProtocol.EscapeUnityRichText(sl.Callsign)}[{ctrlTag}]");
-                    }
-                    if (st.Detachment.MyOrder != null)
-                    {
-                        sb.Append($"  |  <color=#FFEE66>ORDER ({MushProtocol.EscapeUnityRichText(st.Detachment.MyOrder.From)}): {MushProtocol.EscapeUnityRichText(st.Detachment.MyOrder.Objective)}</color>");
-                    }
-                    sb.AppendLine();
-                }
-                else if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
-                {
-                    sb.AppendLine(
-                        $"<color=#FFCC55><b>STANDING ORDER [{MushProtocol.EscapeUnityRichText(st.StandingOrder.Squad)}]:</b></color> " +
-                        $"{MushProtocol.EscapeUnityRichText(st.StandingOrder.Objective)} {MushProtocol.EscapeUnityRichText(st.StandingOrder.Target)}");
-                }
-                else
-                {
-                    sb.AppendLine(
-                        $"<color=#99CCEE><b>POSTURE:</b></color> {MushProtocol.EscapeUnityRichText(st.Posture.ToUpperInvariant())} · " +
-                        $"Squad: <b>{MushProtocol.EscapeUnityRichText(st.SquadPosture)}</b> · Power: <b>{MushProtocol.EscapeUnityRichText(st.Power.ToUpperInvariant())}</b>");
-                }
-
-                if (focusContact != null)
-                {
-                    string cond = string.IsNullOrEmpty(focusContact.ConditionBands)
-                        ? (string.IsNullOrEmpty(focusContact.HealthWord) ? "intact" : focusContact.HealthWord)
-                        : focusContact.ConditionBands;
-                    string detailOddsPart = !suppressOdds && !focusContact.Friendly && !focusContact.IsWreck && focusContact.HitOddsPct > 0
-                        ? $" · Odds <b>{focusContact.HitOddsPct}%</b>"
-                        : string.Empty;
-                    sb.Append(
-                        $"<color=#FFEE66><b>TARGET {MushProtocol.EscapeUnityRichText(focusContact.Designator)}</b></color> " +
-                        $"({MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(focusContact.ClassLabel) ? focusContact.UnitType : focusContact.ClassLabel)}) · " +
-                        $"{focusContact.RangeM:0}m brg {focusContact.BearingDeg:000}° · Aspect <b>{(focusContact.Aspect ?? "front").ToUpperInvariant()}</b>" +
-                        $"{detailOddsPart} · Cond: {MushProtocol.EscapeUnityRichText(cond)}");
-                }
-                else if (st.Mind != null)
-                {
-                    string mName = string.IsNullOrEmpty(st.Mind.Name) ? "OWN MIND" : st.Mind.Name;
-                    string prof = st.Mind.IsOff ? "OFF" : (string.IsNullOrEmpty(st.Mind.ActiveProfileName) ? st.Posture : st.Mind.ActiveProfileName);
-                    string chans = st.Mind.Channels.Count > 0 ? string.Join(", ", st.Mind.Channels) : "none";
-                    sb.Append($"<color=#88DDFF><b>MIND:</b></color> {MushProtocol.EscapeUnityRichText(mName)} [<b>{MushProtocol.EscapeUnityRichText(prof.ToUpperInvariant())}</b>] · Channels: {MushProtocol.EscapeUnityRichText(chans)}");
-                }
-                else
-                {
-                    sb.Append("Click any Arena contact above to lock and inspect its full telemetry.");
-                }
-
-                _contactDetailText.text = sb.ToString();
+                "<b>SENSORS</b>  " + Joined(sight, frame.JammerOn is { } on ? on ? "jammer on" : "jammer off" : null, frame.ReachPercent is { } left ? $"sight jammed, {left}% of its reach left" : null),
+            };
+            if (_fight.Detachment is { } all)
+            {
+                lines.Add($"<b>PRACTICE DETACHMENT</b>  {Plain(TacSimSquadWords.Leads(all, frame.Callsign))}: " + string.Join(", ", all.Slots.Select(slot => $"{Plain(slot.Callsign)} ({Plain(slot.Callsign == frame.Callsign ? "you" : slot.Pilot ?? TacSimSquadWords.AMachine)})")));
+                if (all.MyOrder is { } order) lines.Add($"<b>ORDER</b>  {Plain(TacSimSquadWords.OrderFrom(order))}: {Plain(TacSimFightWords.OrderOf(order.Objective, _fight.Ground).Words)}, {TacSimSquadWords.Answered(order)}");
             }
+            else if (_fight.IsUnreadable) lines.Add(TacSimFightWords.NotReadable);
+            if (focus != null)
+                lines.Add($"<b>{Plain(focus.Name)}</b>  " + Joined(Plain(TacSimFightWords.Machine(focus.UnitType)), focus.IsWreck ? "wreck" : TacSimContacts.WordOf(focus.Side), (focus.Id == frame.LockId ? frame.LockRangeM : null) is { } near ? $"{near} m" : focus.RangeM is { } far ? $"{far} m" : null, focus.Health != null ? Plain(focus.Health) : focus.Read == null ? "no reading yet" : null));
+            else if (frame.Mind != null) lines.Add("<b>MIND</b>  " + Joined(Plain(frame.Mind.Name), frame.Mind.IsBuiltIn ? "the built-in mind flies" : Plain(frame.Mind.Profile), Plain(frame.Posture), TacSimFightWords.Count(frame.Rules.Count, "rule")));
+            _contactDetailText.text = string.Join("\n", lines);
         }
 
         private static void ParseObjRefArray(List<JsonNode> arr, List<MushObjRef> dest)

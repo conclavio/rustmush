@@ -20,7 +20,7 @@ namespace TacSim.UI
         private static readonly string[] DefaultCommands = { "+ship", "+quest", "+credit", "+tac/scan" };
         private static readonly string[] NavalPresetLabels = { "Tac Scan", "PDC Auto", "EMCON Combat", "Cut Thrust" };
         private static readonly string[] NavalPresetCommands = { "+tac/scan", "+tac/pdc auto", "+helm/emcon combat", "+helm/thrust 0" };
-        private static readonly string[] ArenaPresetLabels = { "Sensor Scan", "EMCON Toggle", "Squad Engage", "All Stop" };
+        private static readonly string[] ArenaPresetLabels = { "Scan", "Jammer", "Squad Engage", "Stop" };
         private static readonly string[] ArenaPresetCommands = { "scan", "emcon", "order all engage", "speed 0" };
 
         public event Action<string, string> OnMacroTriggered; // (slotLabel, command)
@@ -254,7 +254,7 @@ namespace TacSim.UI
             for (int i = 0; i < MacroSlotCount; i++)
                 SetMacroSlot(i, ArenaPresetLabels[i], ArenaPresetCommands[i], persist);
             if (_saveStatusText != null)
-                _saveStatusText.text = "Loaded Arena Combat F5–F8 macro preset (scan / emcon / engage / stop).";
+                _saveStatusText.text = "Loaded the F5–F8 macros for a fight (scan / jammer / engage / stop).";
         }
 
         public void ApplySpaceMacroPreset(bool persist = true)

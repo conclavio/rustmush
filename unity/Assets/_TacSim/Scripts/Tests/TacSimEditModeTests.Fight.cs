@@ -2023,7 +2023,6 @@ namespace TacSim.Tests
                 var overlays = coord.Hud.Overlays;
                 var frames = coord.Hud.UnitFrames;
                 var overview = coord.Hud.TacticalOverview;
-                var pal = coord.Hud.CommandPalette;
 
                 arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -2049,14 +2048,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("FIRE", frames.TargetAction1Label, "FIRE button must stay available on neutral lock (Q-53-14)");
                 Assert.AreEqual("SCAN", frames.TargetAction2Label, "SCAN button must stay available on neutral lock");
                 Assert.AreEqual("VOLLEY", frames.TargetAction3Label, "VOLLEY button must stay available on neutral lock (Q-53-14)");
-
-                // 2. Command Palette offers Fire Main Weapon and Volley All Weapons while locked on neutral
-                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
-                pal.SetOpen(true);
-                pal.SetQuery(string.Empty);
-                var arenaTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must keep Fire Main Weapon in palette");
-                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must keep Volley All Weapons in palette");
 
                 // 3. Tactical Overview excludes civilian/neutral from FOES count, tags [NEUT], and disables click-to-lock while keeping SCAN
                 overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
@@ -5210,7 +5201,7 @@ namespace TacSim.Tests
                 coord.Hud.OpsDirectory.SetOpen(false);
 
                 // 2. Ground cold reactor disables FIRE/VOLLEY on Target Unit Frame, flags [COLD] in Player Frame & Overview,
-                //    disables Ops Directory waypoint DRIVE, and Overview LOCK BEST skips neutral contact
+                //    and Overview LOCK BEST skips neutral contact
                 coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 228, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
@@ -5228,12 +5219,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Cold reactor must disable Target Frame FIRE");
                 Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Cold reactor must keep Target Frame SCAN enabled");
                 Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Cold reactor must disable Target Frame VOLLEY");
-
-                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
-                coord.Hud.OpsDirectory.SetOpen(true);
-                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Cold reactor must disable Ops Directory waypoint DRIVE");
-                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Cold reactor must keep Ops Directory SQUAD ADV enabled");
-                coord.Hud.OpsDirectory.SetOpen(false);
 
                 string lockedBest = null;
                 coord.Hud.TacticalOverview.OnArenaContactLockClicked += d => lockedBest = d;

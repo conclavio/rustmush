@@ -34,7 +34,6 @@ namespace TacSim.UI
         public event Action<string, string, bool> OnPresenceTargetRequested; // (id, name, isPlayer)
         public event Action<string> OnPrefillChatRequested;
         public event Action<string> OnCommandRequested;
-        public event Action<string> OnArenaActionRequested;
         public event Action<string> OnOpenNpcQuestDialogRequested;
 
         private const int MaxDirectoryRows = 24;
@@ -313,11 +312,9 @@ namespace TacSim.UI
                     }
                     else if (row.BoundIsArenaSpot)
                     {
-                        if (_arena?.State != null && _arena.State.IsWreck)
-                            return;
+                        if (_fight?.IsShown != true) return;
                         SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
-                            OnArenaActionRequested?.Invoke($"{ResolveArenaAllOrderPrefix()}advance {safeSpot}");
+                        _fight.Took(_fight.Order("advance", row.BoundId));
                     }
                     else if (row.BoundIsShip)
                     {
@@ -347,11 +344,9 @@ namespace TacSim.UI
                     }
                     else if (row.BoundIsArenaSpot)
                     {
-                        if (_arena != null && ((_arena.State != null && (_arena.State.IsWreck || _arena.State.Immobile)) || _arena.IsPowerNotOnline))
-                            return;
+                        if (_fight?.IsShown != true) return;
                         SetOpen(false);
-                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
-                            OnArenaActionRequested?.Invoke($"drive {safeSpot}");
+                        _fight.Took(_fight.DriveTo(row.BoundId));
                     }
                     else if (row.BoundIsShip)
                     {
@@ -471,10 +466,10 @@ namespace TacSim.UI
             ahlg.childControlHeight = true;
             ahlg.childForceExpandWidth = true;
 
-            _arenaScanOpsBtn = CreateButton(_arenaOpsActionsRow.transform, "SCAN SECTOR", new Color(0.14f, 0.44f, 0.52f), () =>
+            _arenaScanOpsBtn = CreateButton(_arenaOpsActionsRow.transform, "SCAN", new Color(0.14f, 0.44f, 0.52f), () =>
             {
                 SetOpen(false);
-                OnArenaActionRequested?.Invoke("scan");
+                if (_fight?.IsShown == true) _fight.Took(_fight.Scan);
             });
             CreateButton(_arenaOpsActionsRow.transform, "SIM STATUS", new Color(0.18f, 0.38f, 0.52f), () => OnCommandRequested?.Invoke("sim status"));
             CreateButton(_arenaOpsActionsRow.transform, "MATCH HISTORY", new Color(0.26f, 0.34f, 0.50f), () => OnCommandRequested?.Invoke("sim history"));
@@ -663,70 +658,65 @@ namespace TacSim.UI
             return true;
         }
 
-        private string ResolveArenaAllOrderPrefix()
+        private TacSimFight _fight;
+        internal void BindFight(TacSimFight fight) => _fight = fight;
+
+        /// <summary>The places of the ground of a fight, with the two acts that its screen has for them. What the server has not told of the ground is not here.</summary>
+        private int WriteFightPlaces()
         {
-            var det = _arena?.State?.Detachment;
-            if (det != null && !_arena.State.DetachmentProjectionInvalid && !string.IsNullOrEmpty(det.AllOrderPrefill))
-                return det.AllOrderPrefill;
-            return "order all ";
+            var ground = _fight.Ground;
+            if (_modalMetaText != null) _modalMetaText.text = ground == null ? TacSimFightWords.AskingForMap : "THE PLACES OF THIS GROUND";
+            int used = 0;
+            foreach (var place in ground?.Places ?? Array.Empty<TacSimFightMapData.Place>())
+            {
+                if (used == MaxDirectoryRows) break;
+                var row = _dirPool[used++];
+                (row.BoundId, row.BoundIsShip, row.BoundIsArenaSpot, row.BoundIsSpaceContact, row.BoundIsSpaceRock) = (place.Letter, false, true, false, false);
+                TacSimOrderButton.Clear(row.TrailButton);
+                TacSimOrderButton.Clear(row.WalkButton);
+                bool isZone = _fight.Frame.Objective?.Letter == place.Letter;
+                string away = _fight.At is { } at ? $" · {Vector2.Distance(at, place.At):0} m" : string.Empty;
+                row.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(place.Letter)}  {MushProtocol.EscapeUnityRichText(place.Name)}</b>{(isZone ? " · the zone to hold" : string.Empty)}   <color=#99CCEE>{TacSimFightWords.Square(place.Cell)}{away}</color>";
+                row.Background.color = new Color(0.07f, 0.12f, 0.19f, 0.92f);
+                if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "SQUAD ADV";
+                if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = "DRIVE";
+                // Nobody has this button who can order nobody now.
+                row.TrailButton.gameObject.SetActive(_fight.WhyNoOrders == null);
+                row.TrailButton.interactable = _fight.Acts.CanGo(_fight.Order("advance", place.Letter));
+                row.WalkButton.interactable = _fight.Acts.CanGo(_fight.DriveTo(place.Letter));
+                row.Root.SetActive(true);
+            }
+            return used;
+        }
+
+        /// <summary>What the machine is and what it does, out of the frame alone: no chance to hit, and nothing that the client would have to guess.</summary>
+        private void WriteFight(StringBuilder sb)
+        {
+            var frame = _fight.Frame;
+            string Plain(string words) => MushProtocol.EscapeUnityRichText(words ?? string.Empty);
+            sb.AppendLine($"<b>{(frame.IsField ? "IN AN OPEN FIELD" : "IN A MATCH")}</b>");
+            sb.AppendLine("• " + string.Join(" · ", new[] { $"<b>{Plain(frame.Callsign)}</b>", Plain(TacSimFightWords.Machine(frame.UnitType)), Plain(TacSimFightWords.SideOf(frame)), frame.IsWreck ? "a wreck" : frame.Power switch { TacSimFightPower.Off => "power off", TacSimFightPower.Starting => "power coming up", _ => string.Empty } }.Where(words => words.Length > 0)));
+            if (!string.IsNullOrEmpty(frame.Score)) sb.AppendLine($"• {Plain(frame.Score)}");
+            if (frame.Lock is { } one) sb.AppendLine("• " + string.Join(" · ", new[] { $"Target {Plain(one.Name)}", one.IsWreck ? "a wreck" : TacSimContacts.WordOf(one.Side), (frame.LockRangeM ?? one.RangeM) is { } range ? $"{range} m" : string.Empty }.Where(words => words.Length > 0)));
+            if (frame.SightM is { } sight) sb.AppendLine(sight > 0 ? $"• Sight {sight} m, {TacSimFightWords.Count(frame.Contacts.Count, "contact")}" : "• No sight");
+            sb.AppendLine("• " + string.Join(" · ", new[] { Plain(frame.Mind?.Profile), TacSimFightWords.Count(frame.Rules.Count, "rule"), frame.FireIsFree == false ? "fire is held" : string.Empty }.Where(words => words.Length > 0)));
+            sb.AppendLine();
         }
 
         private void RefreshDirectoryTab()
         {
-            bool inArena = _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.TerrainGrid != null;
+            bool inArena = _fight?.IsShown == true;
             bool inSpaceContacts = _activeStage == TacSimActiveStage.ShipHelmSeated &&
                                    _space != null &&
                                    _space.RadarBlips != null &&
                                    _space.RadarBlips.Count > 0;
             bool aboardShip = _activeStage == TacSimActiveStage.ShipInteriorWalk || _activeStage == TacSimActiveStage.ShipHelmSeated;
             int used = 0;
+            foreach (var row in _dirPool) TacSimKitWords.Switch(row.TrailButton, true);
 
             if (inArena)
             {
-                string arenaName = !string.IsNullOrEmpty(_arena.TerrainGrid.DisplayName)
-                    ? _arena.TerrainGrid.DisplayName
-                    : (!string.IsNullOrEmpty(_arena.TerrainGrid.Id) ? _arena.TerrainGrid.Id : "BATTLEFIELD");
-                if (_modalMetaText != null) _modalMetaText.text = $"ARENA SECTOR: {arenaName.ToUpperInvariant()}";
-
-                var spots = _arena.TerrainGrid.KeySpots;
-                if (spots != null)
-                {
-                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective ? _arena.State.ObjectiveLetter : string.Empty;
-                    Vector3 ownLocal = _arena.PlayerVehicleTransform != null
-                        ? _arena.PlayerVehicleTransform.position - OocArenaController.ArenaStageOrigin
-                        : (_arena.State != null ? _arena.ArenaWorldMetersToLocalPos(_arena.State.Xm, _arena.State.Zm) : Vector3.zero);
-
-                    for (int i = 0; i < spots.Count && used < MaxDirectoryRows; i++)
-                    {
-                        var sp = spots[i];
-                        if (sp == null || string.IsNullOrWhiteSpace(sp.Letter)) continue;
-                        bool isObj = !string.IsNullOrEmpty(activeHold) &&
-                                     string.Equals(sp.Letter, activeHold, StringComparison.OrdinalIgnoreCase);
-                        Vector3 spotLocal = _arena.TerrainGrid.SiteCellToLocalPos(sp.CellX, sp.CellY, 0f);
-                        float distM = Vector2.Distance(new Vector2(ownLocal.x, ownLocal.z), new Vector2(spotLocal.x, spotLocal.z));
-
-                        var row = _dirPool[used++];
-                        row.BoundId = sp.Letter.Trim();
-                        row.BoundIsShip = false;
-                        row.BoundIsArenaSpot = true;
-                        row.BoundIsSpaceContact = false;
-                        TacSimOrderButton.Clear(row.TrailButton);
-                        TacSimOrderButton.Clear(row.WalkButton);
-                        row.BoundIsSpaceRock = false;
-                        string objTag = isObj ? " <color=#FFDD55>[OBJECTIVE]</color>" : string.Empty;
-                        string spotTitle = string.IsNullOrWhiteSpace(sp.Name) ? $"Sector {row.BoundId}" : sp.Name;
-                        row.Label.text = $"<color=#66EEFF>[{MushProtocol.EscapeUnityRichText(row.BoundId)}]</color> <b>{MushProtocol.EscapeUnityRichText(spotTitle)}</b>{objTag}   <color=#99CCEE>({sp.CellX},{sp.CellY}) · {distM:0}m</color>";
-                        row.Background.color = isObj ? new Color(0.24f, 0.20f, 0.08f, 0.96f) : new Color(0.07f, 0.12f, 0.19f, 0.92f);
-                        bool arenaWrecked = _arena.State != null && _arena.State.IsWreck;
-                        bool arenaImmobile = _arena.State != null && _arena.State.Immobile;
-                        bool arenaPowerNotOnline = _arena.IsPowerNotOnline;
-                        if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "SQUAD ADV";
-                        if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = "DRIVE";
-                        row.TrailButton.interactable = !arenaWrecked;
-                        row.WalkButton.interactable = !arenaWrecked && !arenaImmobile && !arenaPowerNotOnline;
-                        row.Root.SetActive(true);
-                    }
-                }
+                used = WriteFightPlaces();
             }
             else if (inSpaceContacts)
             {
@@ -1090,7 +1080,7 @@ namespace TacSim.UI
             if (_opsSummaryText == null) return;
             var sb = new StringBuilder(640);
 
-            bool inArena = _arena != null && _arena.IsArenaActive && _arena.State != null;
+            bool inArena = _fight?.IsShown == true;
             bool inSimLobby = _lastRoomView != null &&
                               _lastRoomView.Atlas != null &&
                               string.Equals(_lastRoomView.Atlas.Entry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase);
@@ -1104,75 +1094,12 @@ namespace TacSim.UI
             if (_arenaScanOpsBtn != null)
             {
                 _arenaScanOpsBtn.gameObject.SetActive(inArena);
-                _arenaScanOpsBtn.interactable = inArena && !_arena.State.IsWreck;
+                _arenaScanOpsBtn.interactable = inArena && _fight.Acts.CanGo(_fight.Scan);
             }
 
             if (inArena)
             {
-                var st = _arena.State;
-                var ti = _arena.CurrentTerrainIntel;
-                bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
-                bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-                bool arenaUnarmed = !st.IsWreck && _arena.IsUnarmedHull;
-                bool arenaAllDry = !st.IsWreck && !arenaUnarmed && _arena.AreAllArenaWeaponsDry();
-                bool arenaWeaponsOffline = st.IsWreck || _arena.IsPowerNotOnline || arenaUnarmed || arenaAllDry;
-                string lockDesc = !string.IsNullOrEmpty(st.LockedDesignator)
-                    ? (arenaWeaponsOffline
-                        ? $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m"
-                        : $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m · {st.LockHitPercent}%")
-                    : "NO LOCK";
-                string coverDesc = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                string losDesc = ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus)
-                    ? $" · {ti.LineOfSightStatus} LOS"
-                    : (ti.HasTargetSample ? " · CLEAR LOS" : string.Empty);
-
-                string arenaHdrTag = st.IsWreck
-                    ? " [WRECKED]"
-                    : (arenaPowerOff
-                        ? " [COLD]"
-                        : (arenaPowerStarting
-                            ? " [BOOT]"
-                            : (arenaUnarmed
-                                ? " [UNARMED]"
-                                : (arenaAllDry ? " [ALL DRY]" : string.Empty))));
-                sb.AppendLine(st.IsWreck
-                    ? $"<color=#FF6655><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>"
-                    : $"<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>");
-                sb.AppendFormat("• MATCH #{0} — <b>{1}</b> ({2})  |  RED {3} vs BLUE {4}\n",
-                    st.MatchId,
-                    MushProtocol.EscapeUnityRichText(st.Callsign ?? "R1"),
-                    MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
-                    st.RedAliveCount,
-                    st.BlueAliveCount);
-                sb.AppendFormat("• Combat: <b>{0}</b>  |  {1}\n",
-                    string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText, lockDesc);
-                sb.AppendFormat("• Terrain & Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
-                    MushProtocol.EscapeUnityRichText(coverDesc),
-                    MushProtocol.EscapeUnityRichText(losDesc),
-                    st.SightMeters,
-                    MushProtocol.EscapeUnityRichText((st.Scope ?? "clear").ToUpperInvariant()));
-
-                if (st.StandingOrder != null)
-                {
-                    string ordTarget = !string.IsNullOrEmpty(st.StandingOrder.Target)
-                        ? $" -> {MushProtocol.EscapeUnityRichText(st.StandingOrder.Target)}"
-                        : (st.StandingOrder.HasToCell ? $" -> ({st.StandingOrder.ToCellX},{st.StandingOrder.ToCellY})" : string.Empty);
-                    sb.AppendFormat("• Standing Order: <b>{0}</b> {1}{2}\n",
-                        MushProtocol.EscapeUnityRichText((st.StandingOrder.Squad ?? "UNIT").ToUpperInvariant()),
-                        MushProtocol.EscapeUnityRichText((st.StandingOrder.Objective ?? "HOLD").ToUpperInvariant()),
-                        ordTarget);
-                }
-                if (st.Mind != null)
-                {
-                    string mindTitle = string.IsNullOrWhiteSpace(st.Mind.Name) ? "OWN MIND" : st.Mind.Name;
-                    string prof = string.IsNullOrWhiteSpace(st.Mind.ActiveProfileName) ? "DEFAULT" : st.Mind.ActiveProfileName;
-                    sb.AppendFormat("• Mind Doctrine: <b>{0}</b> (Profile: <b>{1}</b> · Rules: {2})\n",
-                        MushProtocol.EscapeUnityRichText(mindTitle),
-                        MushProtocol.EscapeUnityRichText(prof),
-                        st.Rules.Count);
-                }
-                sb.AppendLine();
+                WriteFight(sb);
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null)
             {

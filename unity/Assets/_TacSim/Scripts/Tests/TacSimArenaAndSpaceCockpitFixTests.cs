@@ -517,13 +517,6 @@ namespace TacSim.Tests
                 .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).onClick.Invoke();
             bool Live(string field) => ((Button)typeof(TacSimMissionOverlays)
                 .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).interactable;
-            void Palette(string query)
-            {
-                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.SimulatorArena);
-                coord.Hud.CommandPalette.SetOpen(true);
-                coord.Hud.CommandPalette.SetQuery(query);
-                Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected(), query);
-            }
             var controls = new Dictionary<string, (System.Action press, string[] orders)>
             {
                 ["Space"] = (() => arena.HandleArenaCombatHotkey(KeyCode.Space), new[] { "fire" }),
@@ -534,8 +527,6 @@ namespace TacSim.Tests
                 ["slot 2"] = (() => overlays.ClickWeaponSlotButtonForTests(1), new[] { "fire mg" }),
                 ["frame fire"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(0), new[] { "fire" }),
                 ["frame volley"] = (() => coord.Hud.UnitFrames.TriggerTargetAction(2), new[] { "fire all" }),
-                ["palette fire"] = (() => Palette("Fire Main Weapon"), new[] { "fire" }),
-                ["palette volley"] = (() => Palette("Volley All Weapons"), new[] { "fire all" }),
             };
             void Frame(string frame)
             {

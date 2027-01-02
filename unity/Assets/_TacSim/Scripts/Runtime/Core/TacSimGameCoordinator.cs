@@ -871,7 +871,6 @@ namespace TacSim.Core
                 Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, _) => PickPresent(id, name);
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.OpsDirectory.OnCommandRequested += cmd => GivePanelCommand(cmd);
-                Hud.OpsDirectory.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.OpsDirectory.OnOpenNpcQuestDialogRequested += npcId => Hud?.QuestJournal?.OpenNpcQuestDialog(npcId);
             }
 
@@ -883,7 +882,6 @@ namespace TacSim.Core
                 Hud.CommandPalette.OnPlotStationRoomRequested += roomId => PlotStationWayfinderRoute(roomId, autoWalk: true);
                 Hud.CommandPalette.OnPlotShipCompartmentRequested += compId => PlotShipWayfinderRoute(compId, autoWalk: true);
                 Hud.CommandPalette.OnInspectSolarPortRequested += portSlug => Hud.SolarMap?.FocusPort(portSlug);
-                Hud.CommandPalette.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CommandPalette.OnReplayFollowUnitRequested += idx =>
                 {
                     if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
@@ -981,7 +979,6 @@ namespace TacSim.Core
 
             if (Hud.SceneIntelModal != null)
             {
-                Hud.SceneIntelModal.BindArena(ArenaStage);
                 Hud.SceneIntelModal.BindFeeds(_ws);
                 Hud.SceneIntelModal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.SceneIntelModal.OnOrdersDeskRequested += () =>
