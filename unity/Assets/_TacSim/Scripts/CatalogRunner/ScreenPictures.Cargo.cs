@@ -44,7 +44,7 @@ namespace TacSim.Tests
                 LockerHas(stage);
             }),
             CargoWindow("cargo-charter-locker", "On a charter they stay there until they are sold", CharterBesideLocker, PressesCargo("cargo:out:metals")),
-            CargoWindow("cargo-charter-all", "of reaction mass and 10 crew-days of provisions go into the Salt Moth.", stage =>
+            CargoWindow("cargo-charter-all", "of reaction mass and 10 crew-days of voyage provisions go into the Salt Moth.", stage =>
             {
                 CharterBesideLocker(stage);
                 LockerHas(stage, FullHoldFeed.Held("metals", 5, 20_000), FullHoldFeed.Held("propellant", 8, 4_000), FullHoldFeed.Held("provisions", 10, 1_000));
