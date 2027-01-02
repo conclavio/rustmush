@@ -54,13 +54,14 @@ use super::tick::{
 };
 use super::view::MountFamily;
 use super::weapons::LaserMode;
+use super::wreck_wait::{meant_derelict, pilot_ends_approach};
 use crate::arena::party::Relation;
 
 /// The helm command verb (`+helm`).
 pub const HELM_VERB: &str = "+helm";
 
 /// All switches supported by `+helm`.
-pub const HELM_SWITCHES: [&str; 18] = [
+pub const HELM_SWITCHES: [&str; 19] = [
     "status",
     "station",
     "heading",
@@ -72,6 +73,7 @@ pub const HELM_SWITCHES: [&str; 18] = [
     "burn",
     "autopilot",
     "approach",
+    "resume",
     "match",
     "submit",
     "run",
@@ -102,6 +104,9 @@ pub const HELM_HELP: &str = "\
                                       Here a way can also be brake: against her course, wherever her nose is.
 +helm/autopilot <port|cluster_id>     Plan and fly a corridor or orbital-cluster passage from live (pos, vel).
 +helm/approach <rock|derelict>        Execute a braking approach toward rock `A`/`B`/`C` or a disabled derelict.
+                                      Beside a derelict the order holds the voyage for 60 s, and each one takes
+                                      12 m/s of reaction mass. An order of thrust ends the flight, not the hold.
++helm/resume                          Go on with the voyage: end the wait beside a disabled ship, or an approach.
 +helm/match <rock>                    Lock RCS velocity match (`|Δv| < 5 m/s` within `2,000 m`) with rock `A`, `B`, or `C`.
 +helm/submit                          Heave-to and submit cargo manifest to a customs picket inspection (`D-35-11`).
 +helm/run                             Refuse customs inspection and run the picket (`D-35-11`).
@@ -381,11 +386,14 @@ pub fn all_aboard_crew_for_hull(w: &World, hull: ObjId) -> Vec<ObjId> {
     crew.into_iter().collect()
 }
 
-/// The hull of a player's in an encounter in space that is not over, the first there is: a picket or
-/// a fight, which runs on real time.
+/// The hull of a player's in an encounter in space that is not over, the first there is: a picket, a
+/// fight, or a wait beside a disabled ship, which run on real time.
 pub(crate) fn encounter_of_a_player(w: &World) -> Option<ObjId> {
     let book = w.module_state::<super::SpaceBubbleBook>()?;
-    let open = book.by_domain.values().filter(|b| !b.is_combat_clear());
+    let open = book
+        .by_domain
+        .values()
+        .filter(|b| !b.is_combat_clear() || b.anybody_stays());
     let mut hulls = open.flat_map(|b| std::iter::once(b.hull).chain(b.carriers.keys().copied()));
     hulls.find(|hull| {
         let crew = all_aboard_crew_for_hull(w, *hull);
@@ -874,7 +882,9 @@ fn space_panel_pair_for_hull(
         }
         None => build_tier1_space_panel_payloads(w, hull, viewer, ctx)?,
     };
-    cockpit.picket = super::customs::picket_feed(w, hull);
+    cockpit.picket = super::customs::picket_feed(w, hull, &cockpit.contacts);
+    cockpit.interdictor = super::wreck_wait::interdictor_feed(w, hull, &cockpit.contacts);
+    (cockpit.goes_on_in_s, cockpit.hold) = super::wreck_wait::stay_feed(w, hull, &cockpit.contacts);
     (cockpit.tow, cockpit.clamp) = tow_and_clamp(w, hull, &cockpit.contacts);
     Some((holotank, cockpit))
 }
@@ -1539,6 +1549,9 @@ fn build_tier1_space_panel_payloads(
         orders: OrderList::default(),
         tow: None,
         clamp: None,
+        goes_on_in_s: None,
+        hold: None,
+        interdictor: None,
         yaw_deg,
         pitch_deg,
         roll_deg,
@@ -1716,6 +1729,7 @@ pub fn helm_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some("burn") => helm_burn(ctx),
         Some("autopilot") => helm_autopilot(ctx),
         Some("approach") => helm_approach(ctx),
+        Some("resume") => helm_resume(ctx),
         Some("match") => helm_match(ctx),
         Some("submit") => helm_submit(ctx),
         Some("run") => helm_run(ctx),
@@ -2331,6 +2345,7 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     )?;
     let _ = super::tick::submit_bubble_input(ctx, hull, "thrust", bubble_cmd);
     super::guidance::pilot_takes_helm(ctx, hull, false);
+    pilot_ends_approach(ctx, hull);
 
     let accel_clause = effective_accel_mmps2.map_or_else(String::new, |a| {
         format!(", accel=({}, {}, {}) mm/s²", a[0], a[1], a[2])
@@ -5785,7 +5800,12 @@ pub(super) enum Judged {
 }
 
 impl Judged {
-    fn ship(self, own: Option<&SpaceShipState>, ship: &SpaceShipState, at_ic: i64) -> bool {
+    pub(super) fn ship(
+        self,
+        own: Option<&SpaceShipState>,
+        ship: &SpaceShipState,
+        at_ic: i64,
+    ) -> bool {
         self == Self::All || own.is_some_and(|own| is_bubble_ship_detected(own, ship, at_ic))
     }
 
@@ -5800,7 +5820,7 @@ impl Judged {
             })
     }
 
-    fn torpedo(
+    pub(super) fn torpedo(
         self,
         own: Option<&SpaceShipState>,
         torp: &super::InFlightTorpedo,
@@ -5810,7 +5830,7 @@ impl Judged {
     }
 
     /// No sensor holds a railgun round, so a crew knows only of their own.
-    fn slug(self, own_ship_id: &str, slug: &super::InFlightSlug) -> bool {
+    pub(super) fn slug(self, own_ship_id: &str, slug: &super::InFlightSlug) -> bool {
         self == Self::All || slug.shooter_id == own_ship_id
     }
 }
@@ -5902,51 +5922,15 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 
     // 1. Check if approaching a disabled derelict in an active interdiction bubble (`SF.R9`):
-    let derelict_match = {
-        let lower = raw.to_ascii_lowercase();
-        let parsed_obj = raw
-            .strip_prefix('#')
-            .or_else(|| raw.strip_prefix("ship."))
-            .and_then(|s| s.parse::<u32>().ok())
-            .map(ObjId);
-        ctx.w
-            .module_state::<SpaceBubbleBook>()
-            .and_then(|b| b.active_for_hull(hull))
-            .and_then(|active| {
-                let own_ship_id = active.carrier_ship_id_for(hull);
-                let own_ship = active.bubble.ships.get(own_ship_id)?;
-                let mut fallback = None;
-                for (ship_id, ship) in &active.bubble.ships {
-                    if ship_id == own_ship_id {
-                        continue;
-                    }
-                    if !is_bubble_ship_detected(own_ship, ship, active.bubble.ic_timestamp_s) {
-                        continue;
-                    }
-                    let contact_hull = active
-                        .hull_for_ship_id(ship_id)
-                        .unwrap_or(active.interdictor_hull);
-                    let is_disabled = matches!(ship.status, HullStatus::DisabledDerelict { .. });
-                    let matches = raw.eq_ignore_ascii_case("derelict")
-                        || ship_id.eq_ignore_ascii_case(&raw)
-                        || ship.callsign.to_ascii_lowercase().contains(&lower)
-                        || parsed_obj == Some(contact_hull);
-                    if matches {
-                        let entry = (ship.callsign.clone(), contact_hull, is_disabled);
-                        if is_disabled {
-                            return Some(entry);
-                        }
-                        if fallback.is_none() {
-                            fallback = Some(entry);
-                        }
-                    }
-                }
-                fallback
-            })
-    };
+    let meant = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.active_for_hull(hull))
+        .and_then(|active| meant_derelict(active, hull, &raw));
 
-    if let Some((callsign, contact_hull, is_disabled)) = derelict_match {
-        if !is_disabled {
+    if let Some(meant) = meant {
+        let (callsign, contact_hull) = (meant.callsign, meant.hull);
+        if !meant.disabled {
             return Err(CmdError::msg(format!(
                 "Target `{callsign}` (#{}) is still operational; disable its drive before approaching for collar docking.",
                 contact_hull.0
@@ -5961,8 +5945,7 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>()
             && let Some(active) = book.active_for_hull_mut(hull)
         {
-            active.set_approaching_derelict_for(hull, true);
-            active.set_holding_for_salvage_for_with_deadline(hull, true, Some(hold_until_wall_s));
+            active.begin_approach(hull, meant.ship_id, hold_until_wall_s);
         }
         let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
         let order = record_hull_standing_order(
@@ -6066,6 +6049,12 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     );
     push_space_panels(ctx, hull);
     Ok(())
+}
+
+/// `+helm/resume`: the voyage waits no longer beside a disabled ship.
+fn helm_resume(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
+    super::wreck_wait::resume(ctx, hull)
 }
 
 fn helm_match(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -6541,49 +6530,20 @@ pub(super) fn resolve_docking_target(
 
     // 1. Check disabled contacts in the hull's active bubble, and the derelict she holds.
     if let Some(book) = w.module_state::<SpaceBubbleBook>() {
-        if let Some(active) = book.active_for_hull(hull) {
-            let own_ship_id = active.carrier_ship_id_for(hull);
-            let own_ship = active.bubble.ships.get(own_ship_id);
-            let parsed_obj = trimmed
-                .strip_prefix('#')
-                .or_else(|| trimmed.strip_prefix("ship."))
-                .and_then(|s| s.parse::<u32>().ok())
-                .map(ObjId);
-            let mut operational_fallback = None;
-            for (ship_id, ship) in &active.bubble.ships {
-                if ship_id == own_ship_id {
-                    continue;
-                }
-                if own_ship.is_some_and(|o| {
-                    !is_bubble_ship_detected(o, ship, active.bubble.ic_timestamp_s)
-                }) {
-                    continue;
-                }
-                let contact_hull = active
-                    .hull_for_ship_id(ship_id)
-                    .unwrap_or(active.interdictor_hull);
-                let matches_token = trimmed.eq_ignore_ascii_case("derelict")
-                    || ship_id.eq_ignore_ascii_case(trimmed)
-                    || ship.callsign.to_ascii_lowercase().contains(&lower)
-                    || parsed_obj == Some(contact_hull);
-                if matches_token {
-                    if matches!(ship.status, HullStatus::DisabledDerelict { .. }) {
-                        return Ok(super::docking::DockingTargetKind::DisabledDerelict {
-                            derelict_hull: contact_hull,
-                            derelict_name: ship.callsign.clone(),
-                        });
-                    }
-                    if operational_fallback.is_none() {
-                        operational_fallback = Some((ship.callsign.clone(), contact_hull));
-                    }
-                }
+        if let Some(active) = book.active_for_hull(hull)
+            && let Some(meant) = meant_derelict(active, hull, trimmed)
+        {
+            let (callsign, contact_hull) = (meant.callsign, meant.hull);
+            if meant.disabled {
+                return Ok(super::docking::DockingTargetKind::DisabledDerelict {
+                    derelict_hull: contact_hull,
+                    derelict_name: callsign,
+                });
             }
-            if let Some((callsign, contact_hull)) = operational_fallback {
-                return Err(CmdError::msg(format!(
-                    "Target `{callsign}` (#{}) is still operational; disable its drive before initiating collar docking.",
-                    contact_hull.0
-                )));
-            }
+            return Err(CmdError::msg(format!(
+                "Target `{callsign}` (#{}) is still operational; disable its drive before initiating collar docking.",
+                contact_hull.0
+            )));
         }
 
         let parsed_obj = trimmed
@@ -7472,6 +7432,13 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.docking_sessions.insert(hull, session);
+        // A wait begins anew when the docking ends without a clamp, also one that opens and ends
+        // between two ticks.
+        if let Some(active) = book.active_for_hull_mut(hull)
+            && let Some(entry) = active.carriers.get_mut(&hull)
+        {
+            entry.wreck.forget_wait();
+        }
     }
     super::guidance::pilot_takes_helm(ctx, hull, true);
 
@@ -7790,8 +7757,8 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.active_tows.insert(hull, tow_record);
         if let Some(active) = book.active_for_hull_mut(hull) {
-            active.set_approaching_derelict_for(hull, false);
-            active.set_holding_for_salvage_for(hull, false);
+            // The line ends the hold and the wait: the voyage goes on with the derelict in tow.
+            active.end_stay(hull);
         }
     }
     if !already_towing {
@@ -9151,7 +9118,7 @@ mod review_48e_tests {
 }
 
 #[cfg(test)]
-mod space_engineering_tests {
+pub(super) mod space_engineering_tests {
     use super::*;
     use crate::space::bubble::BubbleInputTape;
 
@@ -9171,7 +9138,8 @@ mod space_engineering_tests {
         })
     }
 
-    fn setup_active_bubble_world(
+    /// A world with a hull, and one person aboard her at the station `role_token`, in an encounter.
+    pub(in crate::space) fn setup_active_bubble_world(
         role_token: &str,
     ) -> Result<(mush_testkit::TestWorld, ObjId, ObjId), Box<dyn std::error::Error>> {
         let mut tw = mush_testkit::TestWorld::with_modules(vec![

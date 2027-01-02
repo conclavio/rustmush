@@ -1117,6 +1117,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         }
         let (_, submits) = one_second(&mut rig, pilot);
         land_quietly(&mut rig, &submits);
+        skip_the_wait(&mut rig, pilot);
     }
 
     // The docking.
@@ -3761,6 +3762,7 @@ fn sfr2_space_bubble_custody_checks_out_unit_persists_damage_on_checkin_and_open
         }
         let (_, submits) = one_second(&mut rig, pilot);
         land_quietly(&mut rig, &submits);
+        skip_the_wait(&mut rig, pilot);
     }
 
     // Verify `mush_tactics::custody::check_in` cleared the deployed marker and wrote damage to `UnitStore`.
@@ -6133,6 +6135,7 @@ fn sfr8_space_state_persists_in_tacsim_store_and_survives_full_engine_restart_mi
         if i == 2 {
             let _ = run(&mut rig.tw, pilot, "+helm/thrust 0");
         }
+        skip_the_wait(&mut rig, pilot);
         let bubble_closed = rig
             .tw
             .world()
@@ -9250,6 +9253,7 @@ fn sfr17_hole_closeout_ii_abort_undock_expedition_dock_gates_salvage_hold_and_30
         let next_r = rig_mc.tw.world().now() + 1;
         rig_mc.tw.set_now(next_r);
         let _ = rig_mc.tw.fire_due(next_r * 1_000);
+        skip_the_wait(&mut rig_mc, pilot_c2);
         if matches!(
             journey(&rig_mc.tw, hull_c2).map(|j| j.state().clone()),
             Some(mush_sim::JourneyState::Cruising)
@@ -9306,6 +9310,8 @@ fn sfr17_hole_closeout_ii_abort_undock_expedition_dock_gates_salvage_hold_and_30
     let t_hold_exp = rig_mc.tw.world().now() + 35;
     rig_mc.tw.set_now(t_hold_exp);
     let _ = rig_mc.tw.fire_due(t_hold_exp * 1_000);
+    skip_the_wait(&mut rig_mc, pilot_c1);
+    let _ = one_second(&mut rig_mc, pilot_c1);
     assert!(
         matches!(
             journey(&rig_mc.tw, hull_c1).map(|j| j.state().clone()),
@@ -9587,6 +9593,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
             escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame.take());
             let sub = drain_space_and_industry(&mut rig.tw);
             land_quietly(rig, &sub);
+            skip_the_wait(rig, pilot_miner);
             let bubble_closed = rig
                 .tw
                 .world()
@@ -10919,6 +10926,9 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
         let _ = rig.tw.fire_due(next_real * 1_000);
         let sub = drain_space_and_industry(&mut rig.tw);
         land_quietly(&mut rig, &sub);
+        for pilot in [pilot_empty, pilot_loaded] {
+            skip_the_wait(&mut rig, pilot);
+        }
         if rig
             .tw
             .world()
@@ -11427,6 +11437,8 @@ fn sfr21_prepared_bubble_input_mush_sim_standing_orders_and_per_entity_store_wit
     let next_real = rig.tw.world().now() + 130;
     rig.tw.set_now(next_real);
     let _ = rig.tw.fire_due(next_real * 1_000);
+    skip_the_wait(&mut rig, pilot_actor);
+    let _ = one_second(&mut rig, pilot_actor);
     fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
     assert!(
         !has_kv(&rig, &bubble_key),
@@ -13416,6 +13428,26 @@ fn heave_to_until_stood_down(rig: &mut Rig, who: ObjId, hull: ObjId) -> (u32, St
     panic!("the interdictor never stood her down");
 }
 
+/// The seconds that `hull`'s voyage still waits beside a disabled ship.
+fn wait_left(rig: &Rig, hull: ObjId) -> Option<i64> {
+    let book = rig
+        .tw
+        .world()
+        .module_state::<tacsim::space::SpaceBubbleBook>()?;
+    let entry = book.active_for_hull(hull)?.carriers.get(&hull)?;
+    entry.wreck.wait.map(|wait| wait.left_s)
+}
+
+/// When the voyage of `who`'s ship waits beside a disabled one, `who` orders it to go on. The
+/// stories of `voyage_wreck.rs` sit the wait out.
+fn skip_the_wait(rig: &mut Rig, who: ObjId) {
+    let hull = tacsim::space::commands::hull_aboard_for_actor(rig.tw.world(), who);
+    if hull.is_some_and(|hull| wait_left(rig, hull).is_some()) {
+        let heard = run(&mut rig.tw, who, "+helm/resume");
+        assert!(heard.contains("no longer waits"), "{heard}");
+    }
+}
+
 /// **At the Kirkwood picket, through customs, until the corvette has disabled the raider**
 /// (doc 49 unit CC.8), by play: `who` brakes `hull` to heave to, submits to inspection and is
 /// cleared; the raider lights and opens on her a few seconds later, and with `dodge` she burns
@@ -14184,19 +14216,40 @@ fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
     let picket = |rig: &mut Rig, who: ObjId| {
         query_space_panel(&mut rig.tw, who, tacsim::space::SPACE_COCKPIT_FEED)["picket"].clone()
     };
-    let nobody = serde_json::json!({ "hailed": false, "pending": null });
-    let hailed = serde_json::json!({ "hailed": true, "pending": null });
+    let says = |hailed: bool, pending: Option<&str>, by: Option<&str>| {
+        serde_json::json!({
+            "hailed": hailed, "pending": pending, "by": by, "under_mps": 10, "run_past_m": 35_000
+        })
+    };
+    let corvette = |rig: &Rig, hull: ObjId| {
+        let book = rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>();
+        let active = book
+            .expect("the book")
+            .active_for_hull(hull)
+            .expect("her encounter");
+        active
+            .picket
+            .as_ref()
+            .expect("a picket")
+            .corvette_ship_id
+            .clone()
+    };
+    let nobody = says(false, None, None);
 
-    let (mut rig, pilot, _, _) = hove_to_at_the_picket("Payer", 2);
+    let (mut rig, pilot, hull, _) = hove_to_at_the_picket("Payer", 2);
+    let by = corvette(&rig, hull);
     assert_eq!(
         picket(&mut rig, pilot),
-        hailed,
+        says(true, None, Some(&by)),
         "asked long after the hail was spoken"
     );
     let _ = run(&mut rig.tw, pilot, "+helm/submit");
     assert_eq!(
         picket(&mut rig, pilot),
-        serde_json::json!({ "hailed": true, "pending": "submit" })
+        says(true, Some("submit"), Some(&by))
     );
     for submit in drain_space_and_industry(&mut rig.tw) {
         land(&mut rig, &submit).expect("the ruling lands");
@@ -14204,12 +14257,10 @@ fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
     let _ = one_second(&mut rig, pilot);
     assert_eq!(picket(&mut rig, pilot), nobody, "she is cleared");
 
-    let (mut rig, pilot, _, _) = hove_to_at_the_picket("Bolter", 0);
+    let (mut rig, pilot, hull, _) = hove_to_at_the_picket("Bolter", 0);
+    let by = corvette(&rig, hull);
     let _ = run(&mut rig.tw, pilot, "+helm/run");
-    assert_eq!(
-        picket(&mut rig, pilot),
-        serde_json::json!({ "hailed": true, "pending": "run" })
-    );
+    assert_eq!(picket(&mut rig, pilot), says(true, Some("run"), Some(&by)));
     for submit in drain_space_and_industry(&mut rig.tw) {
         land(&mut rig, &submit).expect("the run lands");
     }
@@ -19573,3 +19624,6 @@ mod repairs;
 
 #[path = "voyage_waits.rs"]
 mod waits;
+
+#[path = "voyage_wreck.rs"]
+mod wreck;

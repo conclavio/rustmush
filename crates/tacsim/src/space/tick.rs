@@ -150,6 +150,13 @@ pub struct BubbleCarrierEntry {
     /// [`super::guidance`]): `Intercept`, `MatchVelocity`, or `Manual` for none.
     #[serde(default, skip_serializing_if = "FreeFlightGuidanceMode::is_manual")]
     pub guidance: FreeFlightGuidanceMode,
+    /// The wait beside a disabled ship, and the one that an approach flies to
+    /// ([`super::wreck_wait`]).
+    #[serde(
+        default,
+        skip_serializing_if = "super::wreck_wait::WreckStay::is_empty"
+    )]
+    pub wreck: super::wreck_wait::WreckStay,
 }
 
 /// **The thinks a bubble owes its next step** (doc 44 unit MW.11, Q-44-28;
@@ -450,6 +457,9 @@ impl ActiveInterdictionBubble {
         if let Some(c) = self.carriers.get_mut(&hull) {
             c.holding_for_salvage = val;
             c.holding_for_salvage_until_wall_s = if val { until_wall_s } else { None };
+            if !val {
+                c.wreck.approach_ship_id = None;
+            }
         }
         if hull == self.hull || self.carriers.is_empty() {
             self.holding_for_salvage = val;
@@ -510,7 +520,12 @@ impl ActiveInterdictionBubble {
                     .any(|&cp| self.bubble.party_relation(cp, ship.party) == Relation::Hostile)
         });
         let steers = self.carriers.values().any(|c| !c.guidance.is_manual());
-        if has_operational_hostile || self.picket.is_some() || self.approaching_derelict || steers {
+        if has_operational_hostile
+            || self.picket.is_some()
+            || self.approaching_derelict
+            || steers
+            || self.anybody_stays()
+        {
             COMBAT_STEP_WALL_MS
         } else {
             CRUISE_STEP_WALL_MS
@@ -548,7 +563,8 @@ impl ActiveInterdictionBubble {
             return false;
         }
         if let Some(entry) = self.carriers.get(&hull) {
-            if entry.approaching_derelict || entry.holding_for_salvage {
+            if entry.approaching_derelict || entry.holding_for_salvage || entry.wreck.wait.is_some()
+            {
                 return false;
             }
         } else if self.approaching_derelict || self.holding_for_salvage {
@@ -645,7 +661,7 @@ impl ActiveInterdictionBubble {
     }
 
     /// The ship ids of `hull`'s operation foes, when it has broken off from them (doc 50 cut OP.6).
-    fn broken_off_foe_ships(&self, hull: ObjId) -> std::collections::BTreeSet<&str> {
+    pub(super) fn broken_off_foe_ships(&self, hull: ObjId) -> std::collections::BTreeSet<&str> {
         let Some(entry) = self.carriers.get(&hull).filter(|e| e.broken_off) else {
             return std::collections::BTreeSet::new();
         };
@@ -4324,6 +4340,7 @@ fn any_bubble_journey_promoted_in(w: &World, domain: DomainId) -> bool {
 
 fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     let wall_now_s = ctx.w.now();
+    let frozen = ctx.w.world_timeline().is_frozen();
     // Doc 50b (Q-50-26): the operation's foes, read fresh each step, per bubble.
     let op_foes: BTreeMap<mush_sim::DomainId, std::collections::BTreeSet<(ObjId, ObjId)>> = ctx
         .w
@@ -4348,6 +4365,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     let mut detached_carriers: Vec<(ObjId, Option<SpaceShipState>)> = Vec::new();
     let mut lapsed_clamps: Vec<ObjId> = Vec::new();
+    let mut waits_begun: Vec<ObjId> = Vec::new();
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         let paused_hulls: std::collections::BTreeSet<ObjId> = book
             .docking_sessions
@@ -4361,6 +4379,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             .copied()
             .filter(|tug| !book.active_tows.contains_key(tug))
             .collect();
+        let docking_hulls: Vec<ObjId> = book.docking_sessions.keys().copied().collect();
         for (domain, active) in &mut book.by_domain {
             // Doc 50b (Q-50-26): the operation's foes as they stand now, then (doc 50 cut OP.6,
             // Q-50-62) who has held apart from them long enough.
@@ -4368,28 +4387,21 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 active.reconcile_op_foes(want);
             }
             active.track_break_off(wall_now_s);
-            for entry in active.carriers.values_mut() {
-                if entry.holding_for_salvage
-                    && entry
-                        .holding_for_salvage_until_wall_s
-                        .is_some_and(|until| wall_now_s >= until)
-                {
-                    entry.holding_for_salvage = false;
-                    entry.holding_for_salvage_until_wall_s = None;
-                    entry.approaching_derelict = false;
-                    // `SF.R25` (doc 35d §3 #8): a collar clamped and never followed by a tow
-                    // lets go when the hold runs out, so it cannot keep the bubble open.
-                    if clamped_hulls.contains(&entry.hull) {
-                        lapsed_clamps.push(entry.hull);
-                    }
-                }
-            }
-            if !active.carriers.is_empty() {
-                active.holding_for_salvage =
-                    active.carriers.values().any(|c| c.holding_for_salvage);
-                active.approaching_derelict =
-                    active.carriers.values().any(|c| c.approaching_derelict);
-            }
+            // `SF.R25` (doc 35d §3 #8): a collar clamped and never followed by a tow lets go when
+            // the hold runs out, so it cannot keep the bubble open.
+            let lapsed = active.lapse_holds(wall_now_s);
+            lapsed_clamps.extend(lapsed.into_iter().filter(|tug| clamped_hulls.contains(tug)));
+            // The wait beside a disabled ship. A collar that lets go on this tick is free again.
+            let busy = docking_hulls
+                .iter()
+                .chain(
+                    clamped_hulls
+                        .iter()
+                        .filter(|tug| !lapsed_clamps.contains(tug)),
+                )
+                .copied()
+                .collect();
+            waits_begun.extend(active.track_wreck_waits(wall_now_s, frozen, &busy));
             // Per-carrier clearance and salvage hold (`SF.R17`, `SF.R18`): when multiple carriers
             // share the bubble, any carrier that is clear to resume and not paused for docking
             // detaches and resumes while remaining carriers continue in the bubble.
@@ -4449,6 +4461,9 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             );
             crate::port::voyage::narrate_hull(ctx, tug, &line);
         }
+    }
+    for hull in waits_begun {
+        crate::port::voyage::narrate_hull(ctx, hull, &super::wreck_wait::begun_line());
     }
     for (ch, cship) in detached_carriers {
         mush_sim::tick::clear_unit_standing_orders(ctx.w, ch);
@@ -5850,32 +5865,39 @@ fn step_interdictor_picket(
     emitted
 }
 
-fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wall_ms: u32) {
+pub(super) fn step_derelict_approach_in_bubble(
+    active: &mut ActiveInterdictionBubble,
+    dt_wall_ms: u32,
+) {
     // Pause derelict approach closing while any ordnance is still in flight in the bubble.
     if !active.bubble.torpedoes.is_empty() || !active.bubble.railgun_slugs.is_empty() {
         return;
     }
 
-    let targets: Vec<(Option<ObjId>, String, PartyId)> = if active.carriers.is_empty() {
-        if active.approaching_derelict {
-            vec![(None, active.carrier_ship_id.clone(), CARRIER_PARTY)]
+    let targets: Vec<(Option<ObjId>, String, PartyId, Option<String>)> =
+        if active.carriers.is_empty() {
+            if active.approaching_derelict {
+                vec![(None, active.carrier_ship_id.clone(), CARRIER_PARTY, None)]
+            } else {
+                Vec::new()
+            }
         } else {
-            Vec::new()
-        }
-    } else {
-        active
-            .carriers
-            .values()
-            .filter(|c| c.approaching_derelict)
-            .map(|c| (Some(c.hull), c.ship_id.clone(), c.party))
-            .collect()
-    };
+            active
+                .carriers
+                .values()
+                .filter(|c| c.approaching_derelict)
+                .map(|c| {
+                    let named = c.wreck.approach_ship_id.clone();
+                    (Some(c.hull), c.ship_id.clone(), c.party, named)
+                })
+                .collect()
+        };
 
     let step_ms = i64::from(dt_wall_ms.max(1));
     let mut single_done = false;
     let mut finished_hulls: Vec<ObjId> = Vec::new();
 
-    for (carrier_hull, ship_id, party) in targets {
+    for (carrier_hull, ship_id, party, named) in targets {
         let has_hostile = active.bubble.ships.iter().any(|(sid, s)| {
             sid != &ship_id
                 && s.status == HullStatus::Operational
@@ -5896,13 +5918,16 @@ fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wa
             continue;
         };
 
-        // Pick the nearest disabled derelict to this carrier.
+        // The wreck that the pilot named, else the nearest disabled derelict to this carrier.
         let derelict_pos_vel = active
             .bubble
             .ships
             .values()
             .filter(|s| s.id != ship_id && matches!(s.status, HullStatus::DisabledDerelict { .. }))
-            .min_by_key(|s| super::picket::distance_3d_m(carrier_pos, s.pos_m))
+            .min_by_key(|s| {
+                let other = named.as_ref() != Some(&s.id);
+                (other, super::picket::distance_3d_m(carrier_pos, s.pos_m))
+            })
             .map(|s| (s.pos_m, s.vel_mmps));
 
         let Some((d_pos, d_vel)) = derelict_pos_vel else {
@@ -6218,6 +6243,7 @@ fn promote_due_interdictions(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                         apart_since_wall_s: None,
                         broken_off: false,
                         guidance: FreeFlightGuidanceMode::Manual,
+                        wreck: crate::space::wreck_wait::WreckStay::default(),
                     },
                 );
                 active.ship_hulls.insert(carrier_ship_id, hull);
@@ -6520,6 +6546,7 @@ fn build_interdiction_bubble(
             apart_since_wall_s: None,
             broken_off: false,
             guidance: FreeFlightGuidanceMode::Manual,
+            wreck: crate::space::wreck_wait::WreckStay::default(),
         },
     );
 
@@ -6889,6 +6916,7 @@ pub(super) mod interdictor_tests {
             apart_since_wall_s: None,
             broken_off: false,
             guidance: FreeFlightGuidanceMode::Manual,
+            wreck: crate::space::wreck_wait::WreckStay::default(),
         }
     }
 
@@ -8013,6 +8041,7 @@ pub(super) mod interdictor_tests {
                 apart_since_wall_s: None,
                 broken_off: false,
                 guidance: FreeFlightGuidanceMode::Manual,
+                wreck: crate::space::wreck_wait::WreckStay::default(),
             },
         );
         carriers.insert(
@@ -8031,6 +8060,7 @@ pub(super) mod interdictor_tests {
                 apart_since_wall_s: None,
                 broken_off: false,
                 guidance: FreeFlightGuidanceMode::Manual,
+                wreck: crate::space::wreck_wait::WreckStay::default(),
             },
         );
         let mut active = ActiveInterdictionBubble {
