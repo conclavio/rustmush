@@ -15,7 +15,7 @@ namespace TacSim.UI
     /// </summary>
     internal static class TacSimContractRows
     {
-        internal const string Order = "yours first, then your organizations', the newest first", PickOne = "Pick a contract to read its terms.", ShowFinished = "Show finished contracts", ShowAll = "Show all", ShowLess = "Show less", FinishedKey = "contracts:finished", FinishedId = "contracts:finished";
+        internal const string Order = "yours first, then your organizations', the newest first", OrderWithFinished = Order + ", and finished ones last", PickOne = "Pick a contract to read its terms.", ShowFinished = "Show finished contracts", ShowAll = "Show all", ShowLess = "Show less", FinishedKey = "contracts:finished", FinishedId = "contracts:finished";
         private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly IReadOnlyList<TacSimKitColumn> Columns = new[] { new TacSimKitColumn { Grows = true, Least = 200f }, new TacSimKitColumn() };

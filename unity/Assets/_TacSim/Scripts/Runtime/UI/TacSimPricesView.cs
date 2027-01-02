@@ -187,8 +187,7 @@ namespace TacSim.UI
             if (_state.IsAway) many = isOff ? null : $"{TacSimTradeWords.Count(goods.Count)} goods in the bulletin and the hold";
             else if (depth.Data != null && depth.Data["total"].IsNumber)
             {
-                long total = depth.Data.Long("total");
-                string here = total == 1L ? "1 good here" : $"{TacSimTradeWords.Count(total)} goods here";
+                string here = TacSimGoodsHere.Many(depth.Data);
                 many = TacSimPriceBook.RowOf(depth.Data, good) != null ? $"1 of {here}" : $"not on the board now · {here}";
             }
             if (many != null) _pen.Text(many, BoxWide + BesideBox, 10f, _size.x - BoxWide - BesideBox, 12, ink: TacSimPalette.TextMuted, line: SmallLine);

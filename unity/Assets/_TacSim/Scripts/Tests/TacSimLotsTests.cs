@@ -73,7 +73,7 @@ namespace TacSim.Tests
             var rows = Rows(Recorded["lots"], asks);
             Assert.AreEqual((4, true, false), (rows.Count, rows[0].IsPicked, rows[2].IsPicked));
             Assert.AreEqual($"{Metals} | <Where it came from>", Read(rows[1]));
-            Assert.AreEqual(($"@inv/lot {Metals}", (string)null, TacSimLotRows.InTheLog), (rows[1].Acts[0].Command, rows[1].Acts[0].Names, rows[1].Under));
+            Assert.AreEqual(($"@inv/lot {Metals}", (string)null, TacSimMoneyRows.InTheLog), (rows[1].Acts[0].Command, rows[1].Acts[0].Names, rows[1].Under));
             rows[2].Open();
             Act(rows[0], "Sell it").Local();
             Assert.AreEqual((MetalsToo, Metals), (turned, sold));

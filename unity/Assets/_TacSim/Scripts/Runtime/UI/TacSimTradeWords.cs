@@ -63,7 +63,7 @@ namespace TacSim.UI
             return (minor > 0 ? '+' : '−') + TacSimKitWords.Credits(Math.Abs(minor));
         }
 
-        private const string Hull = "hull.", Facility = "facility.", UnitPack = "tacsim.unit.";
+        private const string Hull = "hull.", Facility = "facility.", UnitPack = "tacsim.unit.", UnknownGood = "unknown good";
 
         /// <summary>
         /// The name of a good, a hull or a facility. The server sends the code as the label when it has no row for it
@@ -86,7 +86,18 @@ namespace TacSim.UI
                 if (row != null && Is(row.Id, good) && !string.IsNullOrWhiteSpace(row.Label)) return row.Label;
                 if (TacSimReference.HasGood(good.ToLowerInvariant())) return TacSimReference.Text("goods", good.ToLowerInvariant(), "label");
             }
-            return id > 0 ? $"unknown good #{id}" : "unknown good";
+            return id > 0 ? $"{UnknownGood} #{id}" : UnknownGood;
+        }
+
+        /// <summary>A ship or a facility, by its code: it passes by title, and goes into no hold and no locker.</summary>
+        internal static bool IsAssetCode(string code) => code != null && (code.StartsWith(Hull, StringComparison.OrdinalIgnoreCase) || code.StartsWith(Facility, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>A ship or a facility by its design, with its article: "a Dray-class bulk hauler", "a yard". One that this client does not know is "a ship" or "a facility".</summary>
+        internal static string OneAsset(string code, string label)
+        {
+            string name = NameOf(null, code, label, isAsset: true);
+            if (name == UnknownGood) name = code.StartsWith(Hull, StringComparison.OrdinalIgnoreCase) ? "ship" : "facility";
+            return $"{("aeiou".IndexOf(char.ToLowerInvariant(name[0])) >= 0 ? "an" : "a")} {name}";
         }
 
         private static string AssetName(string code)

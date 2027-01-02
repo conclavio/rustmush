@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.World;
 using Ref = TacSim.World.TacSimReference;
 using static TacSim.UI.TacSimTreasury;
@@ -59,7 +60,8 @@ namespace TacSim.UI
         internal const string AskId = "offer:ask", BidId = "offer:bid", LockerId = "offer:locker", OpenLocker = "+locker/open";
         internal const string ShipsAndFacilities = "Ships and facilities", HoldEmpty = "The hold has to be empty. Fuel and stores go with the ship.";
         internal const string PickAsk = "Pick what to sell, and a price.", PickBid = "Pick a good, an amount and a price.", NoPrice = "Type a price in credits, such as 300 or 0.50.", NoDays = "Days are a whole number from 1 to 90.", NoAmount = "An amount is a whole number.";
-        internal const string NoLocker = "Open a locker here first: what you buy this way comes into it.", Twice = "You already bid for that good here. Withdraw that bid first.", LotsFirst = "Only a lot can be sold to players. Make one of loose goods first.", Nothing = "You have nothing to sell.";
+        internal const string NoLocker = "Open a locker here first: what you buy this way comes into it.", Twice = "You already bid for that good here. Withdraw that bid first.", LotsFirst = "Goods are listed as a lot. Make one of loose goods first.", Nothing = "You have nothing to sell.";
+        internal const string NotAllKnown = "What you can sell is not all known.";
         /// <summary>Real days: as long as the server lists something when none are named, and the most that it takes.</summary>
         internal const int UsualDays = 14, MostDays = 90;
 
@@ -68,7 +70,7 @@ namespace TacSim.UI
         /// <param name="trade">For the hold of the ship, which can be on charter.</param>
         internal static List<TacSimSaleThing> Things(JsonNode lots, JsonNode assets, JsonNode vaults, JsonNode hulls, TacSimTradeAndShipState trade)
         {
-            string NameOfSeller(JsonNode row, string seller, string name) => seller.Length == 0 ? null : IsText(row, name) ? row.Str(name) : "an organization that is hidden from you";
+            string NameOfSeller(JsonNode named, string seller, string key) => seller.Length == 0 ? null : IsText(named, key) ? named.Str(key) : HiddenOrganization;
             var things = TacSimLotActs.LotsForSale(lots).Where(one => TacSimLotActs.LotIn(one.Row) != null && one.Row["quantity"].IsNumber).Select(one => new TacSimSaleThing
             {
                 Id = one.Row.Str("lot"), IsLot = true, Words = TacSimLotRows.WhatOf(one.Row), Head = TacSimFeedWords.Capital(TacSimLotRows.StoreOf(one.Row, vaults, hulls)),
@@ -78,10 +80,14 @@ namespace TacSim.UI
             things.AddRange(TacSimLotActs.AssetsForSale(assets).Select(one => new TacSimSaleThing
             {
                 Id = one.Row.Str("object_id"), IsShip = one.Row.Str("kind") == "ship", Words = $"{(one.Row.Str("kind") == "ship" ? "the " : string.Empty)}{Plain(one.Row, "object_name")}", Head = ShipsAndFacilities, Seller = one.Seller,
-                SellerName = one.Seller.Length == 0 ? null : IsText(one.Row["owner"], "name") ? one.Row["owner"].Str("name") : "an organization that is hidden from you",
+                SellerName = NameOfSeller(one.Row["owner"], one.Seller, "name"),
             }).OrderBy(thing => thing.Words, StringComparer.OrdinalIgnoreCase));
             return things;
         }
+
+        /// <summary>What can be missing in <see cref="Things"/>, a line for each reason: a list that did not come, was cut, or has a record that cannot be read. None when both are whole.</summary>
+        internal static List<string> LeftOut(PortSectionView lots, PortSectionView assets) => new[] { (Name: "Lots", View: lots), (Name: ShipsAndFacilities, View: assets) }
+            .SelectMany(one => (one.View.Data == null ? new[] { one.View.Notice } : TacSimMoneyRows.LeftOutOf(one.View.Data)).Select(line => $"{one.Name}: {line}")).ToList();
 
         internal static List<TacSimKitPickGroup> Groups(List<TacSimSaleThing> things) => things.GroupBy(thing => thing.Head).OrderBy(group => group.Key == ShipsAndFacilities)
             .Select(group => new TacSimKitPickGroup { Head = group.Key, Rows = group.Select(thing => new TacSimKitPick { Id = thing.Id, Words = TacSimFeedWords.Capital(thing.Words), Aside = thing.SellerName == null ? null : $"of {thing.SellerName}" }).ToList() }).ToList();

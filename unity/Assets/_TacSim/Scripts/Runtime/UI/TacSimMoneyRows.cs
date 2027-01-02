@@ -17,7 +17,7 @@ namespace TacSim.UI
     {
         internal const string OwnRequest = "You asked for it, so your own signature does not count.", HasSigned = "You have signed it.", InTheLog = "The answer comes in the log.", NotByHand = "You cannot pay it by hand.",
             MayNotPay = "You may not pay from it.", HiddenContract = "It is held for a contract that you may not read.", NoIntoAccount = "You have no account that it can go into.",
-            NoSignature = "No payment waits for your signature.", NoContract = "You are in no contract.", NoDebt = "You owe nothing.", NoDebts = "You owe nothing, and nobody owes you.", NoHold = "No money is set aside.", NoAccount = "You have no account.", NotAllRead = "A record cannot be read, so there can be more.";
+            NoSignature = "No payment waits for your signature.", NoContract = "You are in no contract.", NoDebt = "You owe nothing.", NoDebts = "You owe nothing, and nobody owes you.", NoHold = "No money is set aside.", NoAccount = "You have no account.", NotAllRead = "A record cannot be read, so there can be more.", EnoughSigned = "It has the signatures that it needs.";
         private const string Unknown = TacSimFeedWords.Unknown, NotKept = "an amount that was not kept", NotNamed = "somebody who is not named to you", Dot = " · ";
         private const long Hour = 3_600L, Day = 86_400L;
 
@@ -72,12 +72,14 @@ namespace TacSim.UI
             return row;
         }
 
+        /// <summary>Why a list that came does not have everything, in words. None for a whole one, and none before the answer.</summary>
+        internal static IEnumerable<string> LeftOutOf(JsonNode list) => list == null ? Enumerable.Empty<string>()
+            : new[] { TacSimFeedWords.CutLine(list), list.Bool("record_unreadable") ? NotAllRead : null, list["rows"].AsArray() == null ? TacSimFeedWords.UnknownList : null }.Where(line => line != null);
+
         /// <summary>That the server left rows out, or that one cannot be read.</summary>
         internal static List<TacSimKitTableRow> LeftOut(TacSimMoneyLook look, string section, string what = null)
         {
-            var data = look.Of(section);
-            var lines = new[] { TacSimFeedWords.CutLine(data), data.Bool("record_unreadable") ? NotAllRead : null, look.View(section).Data != null && data["rows"].AsArray() == null ? TacSimFeedWords.UnknownList : null };
-            return lines.Where(line => line != null).Select((line, i) => new TacSimKitTableRow { Key = $"{section}:left:{i}", Says = what == null ? line : $"{what}: {line}" }).ToList();
+            return LeftOutOf(look.View(section).Data).Select((line, i) => new TacSimKitTableRow { Key = $"{section}:left:{i}", Says = what == null ? line : $"{what}: {line}" }).ToList();
         }
 
         private static TacSimKitTableRow Row(string key, string kind, TacSimKitCell words, TacSimKitCell end, params TacSimAct[] acts)
@@ -223,8 +225,12 @@ namespace TacSim.UI
 
         // ---- Signatures -------------------------------------------------------------------------------------------------
 
-        /// <summary>It waits for this player: somebody else asked for it, and the player has not signed yet.</summary>
-        internal static bool WantsSignature(JsonNode row) => !IsTrue(row, "requested_by_you") && !IsTrue(row, "approved_by_you");
+        /// <summary>It waits for this player: somebody else asked for it, the player has not signed yet, and a signature is still missing.</summary>
+        internal static bool WantsSignature(JsonNode row) => !IsTrue(row, "requested_by_you") && !IsTrue(row, "approved_by_you") && !HasAllSignatures(ListOf(row["accounts"]));
+
+        /// <summary>Every account has as many as it needs. The request stands all the same until the one who asked gives the order again, and others can still sign it.</summary>
+        private static bool HasAllSignatures(List<JsonNode> accounts) =>
+            accounts != null && accounts.Count > 0 && accounts.TrueForAll(one => one["needed_count"].IsNumber && one["approved_count"].IsNumber && one.Long("approved_count") >= one.Long("needed_count"));
 
         /// <summary>The soonest to lapse first, then by name, and what the player has signed behind the others.</summary>
         internal static List<JsonNode> SignaturesInOrder(TacSimMoneyLook look) => look.Rows(Approvals).OrderBy(row => IsTrue(row, "approved_by_you"))
@@ -263,9 +269,14 @@ namespace TacSim.UI
                 look.Wire(Dressed(approve, $"sign:{id}:approve"), Approvals);
             }
             var deny = look.Wire(Red(Ends("Deny", PortGateButton.From(row, "can_deny"), id == null ? null : $"@econ/deny #{id}", $"ends the request for {what}"), $"sign:{id}:deny"), Approvals);
+            string Third()
+            {
+                string enough = HasAllSignatures(accounts) ? $"{EnoughSigned} {(isMine ? "Give the order again." : $"{by} gives the order again.")}" : null;
+                return isSigned ? enough == null ? HasSigned : $"{HasSigned} {enough}" : enough;
+            }
             var words = new TacSimKitCell
             {
-                Words = isMine ? $"You ask for {what}" : $"{by} asks for {what}", IsStrong = true, Second = Joined(signed, lapses, TacSimMoneyWords.OfOrganization(row)), Third = isSigned ? HasSigned : null,
+                Words = isMine ? $"You ask for {what}" : $"{by} asks for {what}", IsStrong = true, Second = Joined(signed, lapses, TacSimMoneyWords.OfOrganization(row)), Third = Third(),
             };
             var made = Row($"sign:{Plain(row, "id")}", withKind ? "Signature" : null, words, null, deny, approve);
             if (approve != null && look.IsArmed(approve)) made.Then = AfterSigning(accounts, by);
@@ -279,11 +290,12 @@ namespace TacSim.UI
         internal static string AfterSigning(List<JsonNode> accounts, string by)
         {
             if (accounts == null || accounts.Count == 0) return null;
+            if (HasAllSignatures(accounts)) return "It needs no further signature.";
             string again = $"It pays nothing: {by} gives the order again.";
             if (accounts.Count > 1) return $"Your signature counts for the accounts that you may sign for. {again}";
             if (!accounts[0]["needed_count"].IsNumber || !accounts[0]["approved_count"].IsNumber) return again;
             long missing = accounts[0].Long("needed_count") - accounts[0].Long("approved_count") - 1L;
-            return missing <= 0L ? $"It is the last signature, and it pays nothing: {by} gives the order again." : $"{missing} more {(missing == 1L ? "signature is" : "signatures are")} needed after yours.";
+            return missing == 0L ? $"It is the last signature, and it pays nothing: {by} gives the order again." : $"{missing} more {(missing == 1L ? "signature is" : "signatures are")} needed after yours.";
         }
 
         // ---- Debts ------------------------------------------------------------------------------------------------------

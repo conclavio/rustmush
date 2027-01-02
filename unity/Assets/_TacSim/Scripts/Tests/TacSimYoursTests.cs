@@ -14,9 +14,9 @@ namespace TacSim.Tests
     {
         private static readonly JsonNode Frame = RecordedPortServer.Object(("now_utc", Num(292_883)));
 
-        private static TacSimListingAsks Asks(string venue = "ceres", string aboard = "", long? credits = 2_500_000, double passed = 0d, bool isRunOut = false, string ship = "Salt Moth", string shipAt = "ceres", JsonNode hulls = null) => new TacSimListingAsks
+        private static TacSimListingAsks Asks(string venue = "ceres", string aboard = "", long? credits = 2_500_000, double passed = 0d, bool isRunOut = false, string ship = "Salt Moth", string shipAt = "ceres", JsonNode hulls = null, bool? locker = true) => new TacSimListingAsks
         {
-            Clock = _ => (Frame, passed), Venue = venue, AboardAt = aboard, CreditsMinor = credits, IsRunOut = isRunOut, Ship = (ship, shipAt), Hulls = hulls ?? List(),
+            Clock = _ => (Frame, passed), Venue = venue, AboardAt = aboard, CreditsMinor = credits, IsRunOut = isRunOut, Ship = (ship, shipAt), Hulls = hulls ?? List(), HasLockerHere = locker,
         };
 
         private static string Read(TacSimKitTableRow row)
@@ -64,6 +64,12 @@ namespace TacSim.Tests
             odd.AsObject().Remove("is_open");
             odd.AsObject().Remove("can_withdraw");
             StringAssert.StartsWith("unknown | <Withdraw off: The server did not say", Row(odd));
+            // Whether it is sold stands in that one field. Without it nobody knows, and a player who lost the right to the store is told something else.
+            odd = Listing(NotOpen(true));
+            odd.AsObject().Remove("can_withdraw");
+            StringAssert.StartsWith("over, whether it is sold is unknown | <Withdraw off: The server did not say", Row(odd));
+            Assert.AreEqual("over, whether it is sold is unknown | <Withdraw off: No such listing.>", Row(Put(Listing(NotOpen(false)), ("withdraw_blocked_text", Text("No such listing.")))));
+            StringAssert.Contains($"NO_SUCH_LISTING: &str = \"{TacSimListingRows.NoSuchListing}\"", ShippedLane.Rust("mush-market/src/api.rs"));
         }
 
         [Test]
@@ -84,7 +90,7 @@ namespace TacSim.Tests
         public void AnOrder_IsPaidWhereItWasMade()
         {
             var order = PricesFrames.Order(null, 6, 1, 45_000);
-            Assert.AreEqual("1 t structural alloy stock for 450 cr / bought at Ceres Freeport · the goods go into the Salt Moth | open | 54 min left | <Pay 450 cr>", Order(order, Asks()));
+            Assert.AreEqual("1 t structural alloy stock for 450 cr / offered at Ceres Freeport · the goods go into the Salt Moth | open | 54 min left | <Pay 450 cr>", Order(order, Asks()));
             StringAssert.EndsWith("<Pay 450 cr off: Pay it at Ceres Freeport.>", Order(order, Asks(venue: "stickney")));
             StringAssert.EndsWith("<Pay 450 cr off: Pay it at Ceres Freeport.>", Order(order, Asks(venue: "", aboard: "stickney")));
             StringAssert.EndsWith("<Pay 450 cr off: Step ashore to pay it.>", Order(order, Asks(venue: "", aboard: "ceres_port")));
@@ -110,14 +116,52 @@ namespace TacSim.Tests
             Assert.AreEqual("into the Grey Tern", TacSimListingRows.WhereTo(order, Asks(shipAt: "stickney", hulls: Hull("docked", "ceres_port"))));
             Assert.AreEqual("into your locker", TacSimListingRows.WhereTo(order, Asks(shipAt: "stickney", hulls: Hull("passage", "ceres_port"))));
             Assert.AreEqual("into your locker", TacSimListingRows.WhereTo(order, Asks(shipAt: "stickney", hulls: Hull("docked", "titan_port"))));
+            // At another port no feed tells of a locker, and here nobody may have read it.
+            Assert.AreEqual("into your locker there, if you have one", TacSimListingRows.WhereTo(order, Asks(venue: "stickney", shipAt: "stickney")));
+            Assert.AreEqual("into your locker there, if you have one", TacSimListingRows.WhereTo(order, Asks(shipAt: "stickney", locker: null)));
+            // While the ships are not all known one of them can lie there, and it would come first.
+            Assert.IsNull(TacSimListingRows.WhereTo(order, Asks(shipAt: "stickney", hulls: Put(List(), ("record_unreadable", Yes(true))))));
+        }
+
+        /// <summary>The server refuses what has no place to go to. Without a ship there and without a locker the button is off, and nobody is told of a locker.</summary>
+        [Test]
+        public void WithoutAShipAndALockerHere_NothingIsPaid()
+        {
+            var order = PricesFrames.Order(null, 6, 1, 45_000);
+            Assert.AreEqual("1 t structural alloy stock for 450 cr / offered at Ceres Freeport | open | 54 min left | <Pay 450 cr off: No ship of yours is docked here and you have no locker.>", Order(order, Asks(shipAt: "stickney", locker: false)));
+            StringAssert.EndsWith("<Pay 450 cr>", Order(order, Asks(locker: false)), "the ship is here");
+            StringAssert.EndsWith("<Pay 450 cr>", Order(order, Asks(shipAt: "stickney", locker: null)), "nobody has read it");
+            StringAssert.EndsWith("<Pay 450 cr off: Pay it at Ceres Freeport.>", Order(order, Asks(venue: "stickney", shipAt: "stickney", locker: false)), "the locker of another port is not told");
+            var unread = Asks(shipAt: "stickney", locker: false, hulls: Put(List(), ("truncated", Yes(true))));
+            StringAssert.EndsWith("<Pay 450 cr>", Order(order, unread), "another ship can lie here");
+            Assert.AreEqual("pays 450 cr for 1 t structural alloy stock", TacSimListingRows.Order(order, unread).Acts[0].Names);
+            Assert.IsNull(TacSimListingRows.PayAll(List(order, PricesFrames.Order(null, 8, 1, 45_000)), Asks(shipAt: "stickney", locker: false)));
+        }
+
+        /// <summary>A ship or a facility comes with its title. It goes into no hold and no locker, and the server sends its code for a name.</summary>
+        [Test]
+        public void AShipOrAFacility_ComesByItsTitle()
+        {
+            JsonNode Of(string code, string state) => Put(PricesFrames.Order(null, 6, 1, 45_000_000, state: state), ("good", Text(code)), ("good_label", Text(code)));
+            const string dray = "hull.tacsim.unit.dray";
+            var away = Asks(credits: null, shipAt: "stickney", locker: false);
+            Assert.AreEqual("A Dray-class bulk hauler for 450,000 cr / offered at Ceres Freeport · its title comes to you with the sale | open | 54 min left | <Pay 450,000 cr>", Order(Of(dray, "open"), away));
+            Assert.AreEqual("pays 450,000 cr for a Dray-class bulk hauler. It is yours once the sale has settled", TacSimListingRows.Order(Of(dray, "open"), away).Acts[0].Names);
+            Assert.AreEqual("A Dray-class bulk hauler for 450,000 cr / bought at Ceres Freeport | paid, the sale has not settled yet", Order(Of(dray, "paid"), Asks()));
+            Assert.AreEqual("A Dray-class bulk hauler for 450,000 cr / bought at Ceres Freeport | settled", Order(Of(dray, "settled"), Asks()));
+            StringAssert.StartsWith("A yard for 450,000 cr", Order(Of("facility.yard", "open"), away));
+            StringAssert.StartsWith("An Escort line tank for 450,000 cr", Order(Of("hull.tacsim.unit.tv_escort", "open"), away));
+            StringAssert.StartsWith("A ship for 450,000 cr", Order(Of("hull.a_new_one", "open"), away));
+            StringAssert.StartsWith("A facility for 450,000 cr", Order(Of("facility.mine", "open"), away));
         }
 
         [Test]
         public void APaidAndASettledOrder_HaveNoButton()
         {
-            Assert.AreEqual("1 t structural alloy stock for 450 cr / bought at Ceres Freeport · the goods go into the Salt Moth | paid, the goods are on their way", Order(PricesFrames.Order(null, 5, 1, 45_000, state: "paid"), Asks()));
+            Assert.AreEqual("1 t structural alloy stock for 450 cr / bought at Ceres Freeport | paid, the goods are on their way", Order(PricesFrames.Order(null, 5, 1, 45_000, state: "paid"), Asks()));
             Assert.AreEqual("1 t structural alloy stock for 450 cr / bought at Ceres Freeport | settled", Order(PricesFrames.Order(null, 4, 1, 45_000, state: "settled"), Asks()));
             StringAssert.EndsWith("| in review", Order(PricesFrames.Order(null, 4, 1, 45_000, state: "in_review"), Asks()), "a word that the client does not know");
+            StringAssert.DoesNotContain("bought", Order(PricesFrames.Order(null, 4, 1, 45_000, state: "in_review"), Asks()));
         }
 
         /// <summary>It counts only what can be paid here and now, and is off when that is more than there is.</summary>

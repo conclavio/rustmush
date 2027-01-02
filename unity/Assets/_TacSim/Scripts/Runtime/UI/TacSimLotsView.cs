@@ -57,7 +57,7 @@ namespace TacSim.UI
     /// <summary>The lots of the player as rows of a table, and the act that makes one. The gates, the commands and which lots are alike stand in <see cref="TacSimLotActs"/>.</summary>
     internal static class TacSimLotRows
     {
-        internal const string MakeId = "lot:make", InTheLog = "The answer comes in the log.", NoneLoose = "Nothing lies loose in your hold or your locker here.";
+        internal const string MakeId = "lot:make", NoneLoose = "Nothing lies loose in your hold or your locker here.";
         private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly TacSimKitColumn[] Columns = { new TacSimKitColumn { Head = "Lot", Grows = true }, new TacSimKitColumn { Least = 400f } };
@@ -152,7 +152,7 @@ namespace TacSim.UI
             var show = TacSimAct.Free("Where it came from", TacSimEconomyParsers.FormatInvLotInspectCommand(lot));
             (show.Id, show.GoesOnce) = (ShowId(lot), true);
             string refused = asks.Refused(show.Id);
-            return new TacSimKitTableRow { Key = $"{lot}:more", Set = 1, Cells = new[] { new TacSimKitCell { Words = lot, IsFigure = true, Ink = TacSimKitInk.Second } }, Acts = new[] { show }, Under = refused ?? (asks.IsOut(show.Id) ? InTheLog : null), IsRefused = refused != null };
+            return new TacSimKitTableRow { Key = $"{lot}:more", Set = 1, Cells = new[] { new TacSimKitCell { Words = lot, IsFigure = true, Ink = TacSimKitInk.Second } }, Acts = new[] { show }, Under = refused ?? (asks.IsOut(show.Id) ? TacSimMoneyRows.InTheLog : null), IsRefused = refused != null };
         }
 
         // ---- Make a lot -------------------------------------------------------------------------------------------------
@@ -316,7 +316,7 @@ namespace TacSim.UI
         // ---- As a page --------------------------------------------------------------------------------------------------
 
         public string Title => TacSimMoneySections.NameOf(TacSimPricesSection.Lots);
-        public string Line => "a lot has a grade and a history, and only a lot can be sold to players";
+        public string Line => "a listing sells one whole lot, and loose goods can be made into one here";
         public string Words => TacSimPlanView.WordsOn(_root);
 
         public void SetShown(bool on)
@@ -369,7 +369,7 @@ namespace TacSim.UI
                 Vaults = _state.Data(TacSimPricesState.Vaults), Hulls = _state.Data(TacSimPricesState.Hulls), Parts = lot => lot != null && _parts.TryGetValue(lot, out int part) ? part : (int?)null, Open = _open, Turn = Turn,
                 Sell = lot => _state.Hud.OpenPrices(TacSimPricesSection.Offer, lot: lot), Refused = _state.Refusals.Of, IsOut = _tab.Acts.IsOut, Wire = act => _state.Wire(act, TacSimPricesState.Lots),
             });
-            if (rows != null && IsTrue(lots.Data, "record_unreadable")) rows.Add(new TacSimKitTableRow { Key = "lots:unreadable", Says = "A record cannot be read, so there can be more." });
+            if (rows != null && IsTrue(lots.Data, "record_unreadable")) rows.Add(new TacSimKitTableRow { Key = "lots:unreadable", Says = TacSimMoneyRows.NotAllRead });
             _list.Draw(lots, rows, TacSimLotActs.NoLots);
             _armed.Look(_list, high);
             TacSimKitWords.Switch(_form, has);

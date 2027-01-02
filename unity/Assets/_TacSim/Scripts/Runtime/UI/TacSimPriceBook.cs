@@ -17,6 +17,8 @@ namespace TacSim.UI
     {
         internal const string Sellers = "Sellers", Buyers = "Buyers", NobodySells = "Nobody sells it here.", NobodyBuys = "Nobody buys it here.", LeftOut = "The server sent a part of its list, and this good is not in it.";
         private const string Mine = "yours";
+        /// <summary>A side has so many rows at most, as the lists of the server have. The sellers come in two lists, and past the end of the shorter one a price between them could be missing.</summary>
+        private const int MostRows = 12;
 
         internal static readonly TacSimKitColumn[] Columns =
         {
@@ -115,7 +117,7 @@ namespace TacSim.UI
             var taken = new HashSet<ulong>();
             int at = 0;
             // The sort keeps the order of the server where two prices are the same, and the parts stand before the whole lots.
-            foreach (var (one, isWhole) in sellers.OrderBy(seller => Minor(seller.Row, "unit_price_minor") ?? long.MaxValue).ThenBy(seller => seller.IsWhole))
+            foreach (var (one, isWhole) in sellers.OrderBy(seller => Minor(seller.Row, "unit_price_minor") ?? long.MaxValue).ThenBy(seller => seller.IsWhole).Take(MostRows))
             {
                 var notes = new List<string>();
                 if (GradeOf(one) is { } grade) notes.Add($"grade {grade}");
@@ -124,7 +126,9 @@ namespace TacSim.UI
             }
             // The words of an empty side are those of the whole book, with the players in it. The figures over the chart are of the houses alone.
             if (sellers.Count == 0) rows.Add(Says("book:nobody sells", row == null || asks?["rows"].AsArray() != null ? NobodySells : TacSimFeedWords.UnknownList));
-            foreach (string cut in new[] { asks, whole }.Where(list => list != null).Select(TacSimFeedWords.CutLine).Where(cut => cut != null)) rows.Add(Says($"book:cut asks {rows.Count}", cut));
+            long? All(JsonNode list) => list == null || TacSimFeedWords.CutLine(list) == null ? TacSimFeedWords.Rows(list).Count : Minor(list, "total");
+            long? left = All(asks) + All(whole) - at;
+            if (left != 0L) rows.Add(Says("book:cut asks", left == null ? "There are more, which are not shown." : $"{left} more not shown."));
 
             rows.Add(Head(Buyers, Aside("the highest first")));
             at = 0;

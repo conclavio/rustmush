@@ -32,11 +32,19 @@ namespace TacSim.UI
             }
             if (picked != null) goods.Add(picked);
             goods.Remove(string.Empty);
-            return goods.ToList();
+            // A ship or a facility has a row in the book too. It has no past prices, and its offers stand on the Exchange.
+            return goods.Where(good => !TacSimTradeWords.IsAssetCode(good)).ToList();
         }
 
-        /// <summary>Every good that somebody can bid for, as far as the client knows: those of the board and those of the reference.</summary>
-        internal static List<string> ToBidFor(JsonNode depth) => TacSimFeedWords.Rows(depth).Select(row => Slug(row.Str("good", string.Empty))).Concat(Ref.At("goods").AsObject().Keys).Where(good => good.Length > 0).Distinct().ToList();
+        /// <summary>Every good that somebody can bid for, as far as the client knows: those of the board and those of the reference. Nobody can bid for a ship or a facility.</summary>
+        internal static List<string> ToBidFor(JsonNode depth) => TacSimFeedWords.Rows(depth).Select(row => Slug(row.Str("good", string.Empty))).Concat(Ref.At("goods").AsObject().Keys).Where(good => good.Length > 0 && !TacSimTradeWords.IsAssetCode(good)).Distinct().ToList();
+
+        /// <summary>`30 goods here`: how many the book has, without the ships and the facilities in it. Of a list that was cut only the part that came can be counted.</summary>
+        internal static string Many(JsonNode depth)
+        {
+            long count = TacSimFeedWords.Rows(depth).Count(row => !TacSimTradeWords.IsAssetCode(row.Str("good")));
+            return $"{(TacSimFeedWords.CutLine(depth) == null ? string.Empty : "more than ")}{TacSimTradeWords.Count(count)} {(count == 1L ? "good" : "goods")} here";
+        }
 
         internal static string NameOf(TacSimTradeAndShipState trade, JsonNode depth, string good) => TacSimTradeWords.NameOf(trade, good, TacSimPriceBook.RowOf(depth, good)?.Str("good_label", null), false);
 

@@ -739,8 +739,8 @@ What they do is in [07](07-unity-client.md#money). The pictures to put beside th
 | 10a-3 | `money-accounts`, `money-set-aside`, `money-pick`, `money-signatures-wait` |
 | 10a-4 | `coop-assets`, `coop-loans`, `coop-vaults` |
 | 10b-1 | `trade-history`, `prices-one-week`, `prices-one-side`, `trade-depth`, `prices-goods`, `prices-away` |
-| 10b-2 | `trade-listings`, `trade-listings-confirm`, `trade-listings-refused`, `yours-states` |
-| 10b-3 | `offer-ask`, `offer-ask-org`, `offer-ship`, `offer-bid`, `offer-away` |
+| 10b-2 | `trade-listings`, `trade-listings-confirm`, `trade-listings-refused`, `yours-states`, `yours-ship` |
+| 10b-3 | `offer-ask`, `offer-ask-org`, `offer-ship`, `offer-bid`, `offer-unread`, `offer-away` |
 | Without a board | `money-signatures`, `trade-debts`, `prices-lots` |
 | The parts alone | `kit-prices` |
 
@@ -768,7 +768,10 @@ The owner can overrule each.
 | 10b-1 | `a house` in each row | Only when the board has just as many listings as the row says | The feed of the book names nobody. A port with more than 20 offers can show none |
 | 10b-2 | `listing fee 60 cr, paid` | Left out | No field has it |
 | 10b-3 | The field for another market | Gone | As the brief says. It can be typed |
-| 10b-3 | `14` in the field for the days | Empty, and the line beside it says what that means | 14 is the server's own. The older form wrote 7 |
+| 10b-3 | `14` in the field for the days | Empty, with a pale 14 in it, and beside it `1 to 90, real days; 14 when empty` | 14 is the server's own. The older form wrote 7 |
+| 10b-2 | `4 that are open` | `4 open or paid for` | An order that is paid and a sale that waits for its goods count too |
+| 10b-2 | `bought` at an order that is still to be paid | `offered at Ceres Freeport`. `bought` stands at a paid one | Nothing is bought until it is paid |
+| 10b-3 | The name of a long lot on one line | It stands whole under its box where the box has no room | Two lots can differ in the grade or the owner alone |
 | 10b-3 | The sums over the whole card | They scroll between the fields and the foot where there is no room | No button moves at the first press |
 | None | | No box at the foot for the server's replies, which the older tab had | The log has every line, and a refusal stands under its row. What an act only prints has under its button `The answer comes in the log.` |
 | None | | The credits in the head are a link to the money | As the brief proposes |

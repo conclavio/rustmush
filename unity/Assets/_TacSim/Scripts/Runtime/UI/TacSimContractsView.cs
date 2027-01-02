@@ -17,7 +17,7 @@ namespace TacSim.UI
     {
         internal const string PageName = "MoneyContracts", ListName = "ContractList", PartsName = "ContractParts", FootName = "ContractFoot_";
         internal const float ListWide = 320f, DetailAt = ListWide + BetweenColumns;
-        private const float OrderHigh = 22f, SmallLine = 16f, TitleLine = 26f, TitleGap = 10f, UnderHead = 8f, OverFoot = 11f;
+        private const float UnderOrder = 6f, SmallLine = 16f, TitleLine = 26f, TitleGap = 10f, UnderHead = 8f, OverFoot = 11f;
         /// <summary>What a condition has beside it: its number, whether it is met, and its act.</summary>
         private const float BesideWords = 30f + 72f + 16f, ActWide = 74f;
 
@@ -102,8 +102,7 @@ namespace TacSim.UI
             bool has = view.Data?["rows"].AsArray() != null;
             var row = has ? TacSimContractRows.Of(look, _open) : null;
             _pen.Begin();
-            if (has) _pen.Text(TacSimContractRows.Order, 0f, 0f, ListWide, 12, ink: TacSimPalette.TextMuted, line: SmallLine);
-            float top = has ? OrderHigh : 0f;
+            float top = has ? _pen.Text(State.ShowsFinished ? TacSimContractRows.OrderWithFinished : TacSimContractRows.Order, 0f, 0f, ListWide, 12, ink: TacSimPalette.TextMuted, line: SmallLine) + UnderOrder : 0f;
             _list.Place(0f, top, has ? ListWide : size.x, size.y - top);
             _list.Draw(Alone(view), has ? TacSimContractRows.List(look, _open, Press, State.ShowsFinished, ToggleFinished) : null, string.Empty);
             if (_showsOpen && row != null)

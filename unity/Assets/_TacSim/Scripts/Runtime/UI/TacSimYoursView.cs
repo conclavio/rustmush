@@ -33,7 +33,7 @@ namespace TacSim.UI
         internal TacSimKitList List => _list;
 
         public string Title => TacSimMoneySections.NameOf(TacSimPricesSection.Yours);
-        public string Line => Count is { } count ? $"{(count == 1 ? "1 that is open" : $"{count} that are open")}, at every port" : "at every port";
+        public string Line => Count is { } count ? $"{count} open or paid for, at every port" : "at every port";
         public string Words => TacSimPlanView.WordsOn(_root);
 
         private int? Count => TacSimListingRows.CountOf(_state.Data(TacSimListingRows.Listings), _state.Data(TacSimListingRows.Orders), _state.Data(TacSimListingRows.Sales));

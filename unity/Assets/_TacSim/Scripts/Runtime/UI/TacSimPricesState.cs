@@ -157,10 +157,13 @@ namespace TacSim.UI
 
         internal bool IsRunOut => Trade?.IsRunOut == true || Hud.BatchQueue.IsInFlight;
 
+        /// <summary>The locker of the port here: null while nobody has said, and 0 for none.</summary>
+        internal ulong? LockerHere => !(Trade is { } trade) || trade.PortLockerUnread || !trade.PortLockerOpen && !trade.HasPortLocker ? (ulong?)null : trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL;
+
         internal TacSimListingAsks ListingAsks => new TacSimListingAsks
         {
             Clock = ClockOf, Venue = Trade?.ActiveVenue ?? string.Empty, AboardAt = AboardAt, CreditsMinor = Trade?.KnownCreditsMinor, Hulls = Data(Hulls),
-            Ship = Trade is { AtBerth: true } trade ? (trade.ShipHullName, trade.ShipDockedPort) : default, IsRunOut = IsRunOut, Refused = Refusals.Of, Wire = Wire,
+            Ship = Trade is { AtBerth: true } trade ? (trade.ShipHullName, trade.ShipDockedPort) : default, HasLockerHere = LockerHere is { } locker ? locker > 0UL : (bool?)null, IsRunOut = IsRunOut, Refused = Refusals.Of, Wire = Wire,
         };
 
         /// <summary>An act waits until the list that has its row was read again, and is off while that list may be out of date.</summary>
@@ -179,7 +182,7 @@ namespace TacSim.UI
         internal void Pick(string good)
         {
             good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(good);
-            if (good.Length > 0) Picked = good;
+            if (good.Length > 0 && !TacSimTradeWords.IsAssetCode(good)) Picked = good;
         }
 
         /// <summary>Nobody has picked one in this session: what the quest trades in, else the first one by name.</summary>

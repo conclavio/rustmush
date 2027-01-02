@@ -54,6 +54,13 @@ namespace TacSim.Tests
                 Go = Ways(stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.Hud.OpenPrices(TacSimPricesSection.Yours); }),
             },
             OfPrices("yours-states", TacSimPricesSection.Yours, "run out, the lot is still held", States, null),
+            OfPrices("yours-ship", TacSimPricesSection.Yours, "pays 4,500 cr for a Dray-class bulk hauler. It is yours once the sale has settled", stage =>
+            {
+                // Made: what passes by title, one to pay and one that is paid. The server sends the code for a name.
+                Made.AtCeres(stage.Server);
+                JsonNode Of(int id, string code, string state) => Put(Order(stage.Server, id, 1, 450_000, state: state), ("good", Text(code)), ("good_label", Text(code)));
+                Finance(stage.Server)["my_orders"] = List(Of(9, "hull.tacsim.unit.dray", "open"), Of(8, "facility.yard", "paid"));
+            }, OneAct(TacSimListingRows.PayId("9"))),
 
             OfPrices("prices-lots", TacSimPricesSection.Lots, "Where it came from", stage => LotsOf(stage.Server), stage => stage.Hud.PricePage<TacSimLotsView>().Turn(Metals)),
             OfPrices("offer-ask", TacSimPricesSection.Offer, "Press again to send: lists 20 t structural alloy stock, grade 4, at 450 cr a tonne for 14 real days", OwnLot, Sells(MyLot, "as the ask"), OneAct(TacSimOfferForms.AskId)),
@@ -73,6 +80,13 @@ namespace TacSim.Tests
                 OwnLot(stage);
                 Locker(stage.Server);
             }, Bids, OneAct(TacSimOfferForms.BidId)),
+            OfPrices("offer-unread", TacSimPricesSection.Offer, TacSimOfferForms.NotAllKnown, stage =>
+            {
+                // Made: the lots do not read, and the list of the ships and the facilities was cut.
+                OwnLot(stage);
+                Finance(stage.Server)["lots"] = Put(List(), ("record_unreadable", Yes(true)));
+                Finance(stage.Server)["assets"] = Put(List(), ("total", Num(3)), ("truncated", Yes(true)));
+            }),
             OfPrices("offer-away", TacSimPricesSection.Offer, TacSimOfferView.Away, stage => Made.Aboard(stage.Server)),
             new ScreenPicture { Id = "kit-prices", At = "StationWalk", Words = KitPriceBoard.Title, Go = Ways(KitPriceBoard.Prices) },
         };

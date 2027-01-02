@@ -19,7 +19,7 @@ namespace TacSim.UI
 
         internal TacSimKitList List => _list;
         public override string Title => _ofDebts ? "Debts" : "Signatures";
-        public override string Line => _ofDebts ? null : "the soonest to lapse first";
+        public override string Line => _ofDebts ? null : "the soonest to lapse first, and behind them those that you have signed";
 
         public override void Reset()
         {

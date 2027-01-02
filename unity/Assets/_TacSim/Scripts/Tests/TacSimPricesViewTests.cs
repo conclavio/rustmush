@@ -74,6 +74,24 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(stage.Server.Commands);
         });
 
+        /// <summary>A ship that is for sale has a row in the book of the server, and is no good of this page.</summary>
+        [Test]
+        public void AShipThatIsForSale_IsNotAmongTheGoods() => With((stage, view) =>
+        {
+            stage.Open(TacSimPricesSection.Prices, Alloy);
+            view.Box.Button.onClick.Invoke();
+            StringAssert.DoesNotContain("unknown good", view.Picker.Shown);
+            StringAssert.Contains("1 of 30 goods here", stage.Words);
+            view.Pick("hull.tacsim.unit.dray");
+            Assert.AreEqual(AlloyLabel, view.Box.Shown);
+        }, stage =>
+        {
+            AtCeres(stage.Server);
+            var depth = Finance(stage.Server)["order_depth"];
+            depth["rows"].Add(Book("hull.tacsim.unit.dray", "hull.tacsim.unit.dray", List(), List(PricesFrames.Lot(45_000_000, 1)), List()));
+            depth["total"] = Num(31);
+        });
+
         // ---- The figures ------------------------------------------------------------------------------------------------
 
         private static string[] Figures(PricesStage stage)

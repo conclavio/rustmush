@@ -68,6 +68,8 @@ namespace TacSim.UI
     {
         internal const string PageName = "OfferPage", AloneName = "OfferAlone", AskName = "OfferAsk", BidName = "OfferBid", ThingBox = "OfferThing", ThingList = "OfferThings", GoodBox = "OfferGood", GoodList = "OfferGoods", AshoreName = "OfferAshore";
         internal const string Away = "Offers are posted at a port, ashore.";
+        /// <summary>What the empty field means is said as well.</summary>
+        internal static readonly string DaysHint = $"1 to {TacSimOfferForms.MostDays}, real days; {TacSimOfferForms.UsualDays} when empty";
         private const float BetweenCards = 20f, RowGap = 8f, Row = TacSimKitFormRow.ControlHeight, LabelWide = TacSimKitFormRow.LabelWidth, PriceButtons = TacSimKitButton.InTable, PriceGap = 6f, Number = 120f, Small = 16f, OverSums = 10f;
 
         /// <summary>One of the two cards with its fields.</summary>
@@ -293,7 +295,7 @@ namespace TacSim.UI
             return new TacSimOfferKnown
             {
                 CreditsMinor = trade?.KnownCreditsMinor, Listings = _state.Data(TacSimListingRows.Listings), Venue = trade?.ActiveVenue ?? string.Empty, IsRunOut = _state.IsRunOut,
-                Locker = trade == null || trade.PortLockerUnread || !trade.PortLockerOpen && !trade.HasPortLocker ? (ulong?)null : trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL,
+                Locker = _state.LockerHere,
             };
         }
 
@@ -315,8 +317,10 @@ namespace TacSim.UI
             float wide = card.Block.Room - LabelWide;
             card.What.Show(new TacSimKitBoxLook { Words = words, Aside = aside, Hint = hint, WhyOff = isOff ? " " : null, IsOpen = card.List.IsOpen });
             card.What.LayOut(0f, 0f, wide);
-            card.Block.Y += card.WhatRow.LayOut(label, card.What.Root, wide, null, TacSimKitBlock.Pad, card.Block.Y, card.Block.Room);
-            card.BoxFoot = _top + card.Block.Y;
+            // What has no room in the box stands whole under it: two lots can differ in their last word alone, or in whose they are.
+            string whole = words == null || card.What.SaysAll ? null : aside == null ? words : $"{words}, {aside}";
+            card.BoxFoot = _top + card.Block.Y + TacSimKitBox.Height;
+            card.Block.Y += card.WhatRow.LayOut(label, card.What.Root, wide, whole, TacSimKitBlock.Pad, card.Block.Y, card.Block.Room);
             card.Block.Y += RowGap;
         }
 
@@ -334,21 +338,23 @@ namespace TacSim.UI
             float beside = TacSimKitBlock.Pad + card.Block.Pen.WidthOf(label.ToUpperInvariant(), 11, TacSimFace.Label) + 12f, itsPort = card.Block.Pen.WidthOf(port, 12);
             card.Block.Label(label);
             if (itsPort <= Wide - TacSimKitBlock.Pad - beside) card.Block.Pen.Text(port, 0f, TacSimKitBlock.Pad - 1f, 0f, 12, ink: TacSimPalette.TextMuted, line: Small, rightEnd: Wide - TacSimKitBlock.Pad);
-            LayBox(card, "What", thing == null ? null : TacSimFeedWords.Capital(thing.Words), thing?.SellerName == null ? null : $"of {thing.SellerName}", _things.Count == 0 ? "You have nothing to sell" : "Pick what to sell", _things.Count == 0);
+            var left = TacSimOfferForms.LeftOut(_state.View(TacSimPricesState.Lots), _state.View(TacSimPricesState.Assets));
+            LayBox(card, "What", thing == null ? null : TacSimFeedWords.Capital(thing.Words), thing?.SellerName == null ? null : $"of {thing.SellerName}", _things.Count > 0 ? "Pick what to sell" : left.Count > 0 ? "Not all of it is known" : "You have nothing to sell", _things.Count == 0);
             float field = card.Block.Room - LabelWide;
             card.Block.Y += LayField(card, card.PriceRow, card.Price, "Price", draft.Price, field, null, thing == null ? "cr" : $"cr {thing.Per}", string.Empty, 12, typed => draft.Price = typed);
             var prices = DrawPrices(card, thing, known);
-            card.Block.Y += LayField(card, card.DaysRow, card.Days, "Days", draft.Days, Number, "1 to 90, real days", null, TacSimOfferForms.UsualDays.ToString(CultureInfo.InvariantCulture), 3, typed => draft.Days = typed);
+            card.Block.Y += LayField(card, card.DaysRow, card.Days, "Days", draft.Days, Number, DaysHint, null, TacSimOfferForms.UsualDays.ToString(CultureInfo.InvariantCulture), 3, typed => draft.Days = typed);
             card.Block.Y += LayField(card, card.ToRow, card.To, "For", draft.To, field, null, null, "one player, or empty for all", 40, typed => draft.To = typed) - RowGap;
 
             var (sums, says) = TacSimOfferForms.AskSums(thing, draft);
             if (itsPort > Wide - TacSimKitBlock.Pad - beside) says.Insert(0, port);
             if (TacSimOfferForms.WhyOff(prices) is { } why) says.Insert(0, why);
+            says.InsertRange(0, left);
             var act = Wired(TacSimOfferForms.AskAct(thing, draft, known));
             var foot = card.Block.Foot;
             // Without anything to sell the form says what comes first.
-            bool hasLoose = _things.Count == 0 && TacSimLotRows.StoresHere(_state.Trade).Count > 0;
-            if (_things.Count == 0) act.Reason = hasLoose ? TacSimOfferForms.LotsFirst : TacSimOfferForms.Nothing;
+            bool hasLoose = _things.Count == 0 && left.Count == 0 && TacSimLotRows.StoresHere(_state.Trade).Count > 0;
+            if (_things.Count == 0) act.Reason = left.Count > 0 ? TacSimOfferForms.NotAllKnown : hasLoose ? TacSimOfferForms.LotsFirst : TacSimOfferForms.Nothing;
             if (hasLoose) foot.Link(TacSimMoneySections.NameOf(TacSimPricesSection.Lots), () => _hud.OpenPrices(TacSimPricesSection.Lots));
             Foot(card, act);
             Place(card, sums, says, 0f, top);
@@ -399,7 +405,7 @@ namespace TacSim.UI
             float field = card.Block.Room - LabelWide;
             card.Block.Y += LayField(card, card.AmountRow, card.Amount, "Amount", draft.Amount, Number, null, unit == "t" ? "t" : null, string.Empty, 9, typed => draft.Amount = typed);
             card.Block.Y += LayField(card, card.PriceRow, card.Price, "Price", draft.Price, field, null, $"cr {TacSimTradeWords.PerUnit(unit)}".Trim(), string.Empty, 12, typed => draft.Price = typed);
-            card.Block.Y += LayField(card, card.DaysRow, card.Days, "Days", draft.Days, Number, "1 to 90, real days", null, TacSimOfferForms.UsualDays.ToString(CultureInfo.InvariantCulture), 3, typed => draft.Days = typed);
+            card.Block.Y += LayField(card, card.DaysRow, card.Days, "Days", draft.Days, Number, DaysHint, null, TacSimOfferForms.UsualDays.ToString(CultureInfo.InvariantCulture), 3, typed => draft.Days = typed);
             card.Block.Y += LayField(card, card.ToRow, card.To, "For", draft.To, field, null, null, "one player, or empty for all", 40, typed => draft.To = typed) - RowGap;
 
             var act = Wired(TacSimOfferForms.BidAct(draft, name, known));

@@ -47,6 +47,9 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Needs you | 2 · signatures, contracts, debts", Group("{}"), "the request and the offer");
             StringAssert.StartsWith("Needs you | 1 · ", Group(@"{""approved_by_you"":true}"));
             StringAssert.StartsWith("Needs you | 1 · ", Group(@"{""requested_by_you"":true}"));
+            string Counts(int has) => $@"{{""accounts"":[{{""id"":47,""amount_minor"":1,""amount_text"":""0.01cr"",""approved_count"":{has},""needed_count"":2}}]}}";
+            StringAssert.StartsWith("Needs you | 2 · ", Group(Counts(1)));
+            StringAssert.StartsWith("Needs you | 1 · ", Group(Counts(2)), "it waits for the one who asked");
         }
 
         [TestCase("{}", true)]
@@ -131,6 +134,35 @@ namespace TacSim.Tests
             Assert.Greater(withCharge, TacSimMoneyOverview.CardHigh + 20f);
         });
 
+        /// <summary>Money is set aside by the account, and the list of what for did not come whole: that is no empty list.</summary>
+        [Test]
+        public void WhatIsSetAside_IsNotNothing_WhenItsListIsNotWhole() => With(TacSimMoneySection.Overview, stage =>
+        {
+            string Words() => stage.Hud.MoneyOverview.CardWords.Replace('\u00a0', ' ');
+            StringAssert.DoesNotContain(TacSimMoneyRows.NoHold, Words());
+            StringAssert.Contains(TacSimMoneyRows.NotAllRead, Words());
+            Only(stage, "holds");
+            Changed(stage, "holds");
+            StringAssert.Contains(TacSimMoneyOverview.UnknownHold, Words(), "the account has some");
+            StringAssert.DoesNotContain(TacSimMoneyRows.NoHold, Words());
+            Set(Row(stage, "accounts"), @"{""held_minor"":0,""held_text"":""0.00cr""}");
+            Changed(stage, "accounts");
+            StringAssert.Contains(TacSimMoneyRows.NoHold, Words());
+            // Four rows, and one that cannot be read: the link, and the line under it on the card.
+            Only(stage, "holds", Enumerable.Range(20, 4).Select(id => Like(SampleRow("holds"), $@"{{""id"":{id}}}")).ToArray());
+            List(stage, "holds")["record_unreadable"] = JsonNode.FromBool(true);
+            Changed(stage, "holds");
+            StringAssert.Contains("1 more", Words());
+            StringAssert.Contains(TacSimMoneyRows.NotAllRead, Words());
+            var card = stage.Hud.MoneyOverview.Card;
+            var line = card.GetComponentsInChildren<Text>().Single(text => text.text.Replace('\u00a0', ' ') == TacSimMoneyRows.NotAllRead);
+            Assert.LessOrEqual(TacSimOnPage.On(card, line.transform).yMax, TacSimMoneyOverview.CardHigh);
+        }, stage =>
+        {
+            Only(stage, "holds");
+            List(stage, "holds")["record_unreadable"] = JsonNode.FromBool(true);
+        });
+
         [Test]
         public void TheOwnAccount_IsTheLowestOfCredits_ThatIsNotClosed()
         {
@@ -195,6 +227,8 @@ namespace TacSim.Tests
         [TestCase(1, 2, "It is the last signature, and it pays nothing: Purser gives the order again.")]
         [TestCase(0, 2, "1 more signature is needed after yours.")]
         [TestCase(0, 3, "2 more signatures are needed after yours.")]
+        [TestCase(2, 2, "It needs no further signature.")]
+        [TestCase(3, 2, "It needs no further signature.")]
         public void WithOneAccount_ItSaysHowManyAreMissing(int has, int needs, string says) =>
             Assert.AreEqual(says, TacSimMoneyRows.AfterSigning(Request($@"{{""accounts"":[{{""id"":47,""approved_count"":{has},""needed_count"":{needs}}}]}}")["accounts"].AsArray(), "Purser"));
 
@@ -241,6 +275,13 @@ namespace TacSim.Tests
             var signed = Signature(Request(@"{""approved_by_you"":true}"));
             StringAssert.Contains(TacSimMoneyRows.HasSigned, Says(signed));
             CollectionAssert.AreEqual(new[] { "sign:0:deny" }, signed.Acts.Select(act => act.Id));
+            // One with all that it needs waits for the one who asked, and can still be denied.
+            const string full = @"{""accounts"":[{""id"":47,""amount_minor"":1,""amount_text"":""0.01cr"",""approved_count"":2,""needed_count"":2}]";
+            var enough = Signature(Request(full + "}"));
+            StringAssert.Contains("It has the signatures that it needs. Purser gives the order again.", Says(enough));
+            CollectionAssert.AreEqual(new[] { "sign:0:deny", "sign:0:approve" }, enough.Acts.Select(act => act.Id));
+            StringAssert.Contains($"{TacSimMoneyRows.HasSigned} {TacSimMoneyRows.EnoughSigned} Purser gives", Says(Signature(Request(full + @",""approved_by_you"":true}"))));
+            StringAssert.Contains($"{TacSimMoneyRows.EnoughSigned} Give the order again.", Says(Signature(Request(full + @",""requested_by_you"":true}"))));
             // It stands behind the others, whenever it lapses.
             var look = Look(FrameWith("approvals", Request(@"{""id"":1,""approved_by_you"":true,""expires_utc"":1}"), Request(@"{""id"":2}")));
             CollectionAssert.AreEqual(new[] { "sign:2", "sign:1" }, TacSimMoneyRows.Signatures(look).Select(row => row.Key));

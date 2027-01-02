@@ -12,11 +12,11 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimMoneyOverview : TacSimMoneyPage
     {
-        internal const string PageName = "MoneyOverview", CardName = "MoneyCard", ListName = "MoneyNeeds", ButtonName = "MoneyCard_", PayId = "money:pay", AsideId = "money:aside", NoCredits = "No credit account open", NoSpending = "You have no account that you may pay from.";
+        internal const string PageName = "MoneyOverview", CardName = "MoneyCard", ListName = "MoneyNeeds", ButtonName = "MoneyCard_", PayId = "money:pay", AsideId = "money:aside", NoCredits = "No credit account open", NoSpending = "You have no account that you may pay from.", UnknownHold = "What for is unknown.";
         /// <summary>The height of the card, and how much a charge at its lower edge adds. Most holds are shown there, and the rest is in the accounts.</summary>
         internal const float CardHigh = 192f;
         internal const int MostHolds = 3;
-        private const float Pad = 16f, Left = 300f, RuleAt = Pad + Left + 18f, HoldsAt = RuleAt + 18f, AmountWide = 84f, HoldRow = 30f, LabelHigh = 14f, UnderLabel = 8f, FigureHigh = 38f, LineHigh = 24f, OverButtons = 10f, NoneHigh = 52f, ChargeLine = 16f, OverCharge = 7f;
+        private const float Pad = 16f, Left = 300f, RuleAt = Pad + Left + 18f, HoldsAt = RuleAt + 18f, AmountWide = 84f, HoldRow = 30f, LabelHigh = 14f, UnderLabel = 8f, FigureHigh = 38f, LineHigh = 24f, OverButtons = 10f, NoneHigh = 52f, ChargeLine = 16f, UnderMore = 22f, OverCharge = 7f;
 
         private readonly RectTransform _card;
         private readonly TacSimPagePen _pen;
@@ -114,7 +114,9 @@ namespace TacSim.UI
             var holds = look.View(Holds).Data?["rows"].AsArray() == null ? null : TacSimMoneyRows.HoldsOn(look.Of(Holds), TacSimMoneyRows.Id(own));
             if (holds == null || holds.Count == 0)
             {
-                _pen.Text(holds == null ? TacSimFeedWords.UnknownList : TacSimMoneyRows.NoHold, HoldsAt, y + 2f, room, ink: TacSimPalette.TextSecondary);
+                // A list that did not come whole says nothing of what is missing, and the account itself can tell that something is set aside.
+                string left = string.Join(" ", TacSimMoneyRows.LeftOutOf(look.View(Holds).Data)), none = own["held_minor"].IsNumber && own.Long("held_minor") != 0L ? UnknownHold : TacSimMoneyRows.NoHold;
+                _pen.Text(holds == null && left.Length == 0 ? TacSimFeedWords.UnknownList : left.Length > 0 ? left : none, HoldsAt, y + 2f, room, ink: TacSimPalette.TextSecondary);
                 return;
             }
             foreach (var row in holds.Take(MostHolds))
@@ -132,7 +134,9 @@ namespace TacSim.UI
             {
                 string words = more > 0 && TacSimFeedWords.CutLine(look.Of(Holds)) == null ? $"{more} more" : "There are more";
                 _pen.Link(words, HoldsAt + _pen.WidthOf(words, face: TacSimFace.Strong), y + 6f, () => Hud.OpenMoney(TacSimMoneySection.Accounts));
+                y += UnderMore;
             }
+            if (look.Of(Holds).Bool("record_unreadable")) _pen.Text(TacSimMoneyRows.NotAllRead, HoldsAt, y + 6f, room, 12, ink: TacSimPalette.TextMuted, line: ChargeLine);
         }
 
         /// <summary>The next charge that the server takes by itself, over the whole width of the card.</summary>

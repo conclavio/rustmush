@@ -133,8 +133,10 @@ namespace TacSim.Tests
             StringAssert.Contains("Old one", View(stage).List.Shown);
             StringAssert.Contains("settled", View(stage).List.Shown.ToLowerInvariant());
             StringAssert.Contains("Contracts] 4", stage.Hud.Money.Host.Side.Shown);
+            StringAssert.Contains(TacSimContractRows.OrderWithFinished, Page(stage));
             Tick();
             StringAssert.DoesNotContain("Old one", View(stage).List.Shown);
+            StringAssert.DoesNotContain("finished ones last", Page(stage));
         });
 
         [Test]

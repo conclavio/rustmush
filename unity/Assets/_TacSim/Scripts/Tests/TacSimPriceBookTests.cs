@@ -49,8 +49,22 @@ namespace TacSim.Tests
             var cut = List(PricesFrames.Ask(45_000, 1));
             (cut["total"], cut["truncated"]) = (Num(4), Yes(true));
             CollectionAssert.Contains(Rows(Book(cut, List(), List())), "3 more not shown.");
+            cut["total"] = JsonNode.Null;
+            CollectionAssert.Contains(Rows(Book(cut, List(), List())), "There are more, which are not shown.");
             var odd = Book(List(JsonNode.Parse(@"{""unit_price_minor"":45000,""price_text"":""450.00cr""}"), JsonNode.Parse(@"{""unit_price_minor"":4,""price_text"":""4 marks"",""qty"":2}")), List(), List());
             CollectionAssert.IsSubsetOf(new[] { "450 cr | unknown", "4 marks | 2 t" }, Rows(odd), "what did not come is unknown, and another currency has the words of the server");
+        }
+
+        /// <summary>The parts and the whole lots are two lists of twelve. Together the twelve lowest stand there, since behind them one that was not sent could stand between two others.</summary>
+        [Test]
+        public void TheSellers_AreTheTwelveLowest_AndOneLineCountsTheRest()
+        {
+            var asks = List(Enumerable.Range(0, 12).Select(i => PricesFrames.Ask(10_000 + 200 * i, 1)).ToArray());
+            var lots = List(Enumerable.Range(0, 12).Select(i => PricesFrames.Lot(10_100 + 200 * i, 2)).ToArray());
+            (asks["total"], asks["truncated"], lots["total"], lots["truncated"]) = (Num(14), Yes(true), Num(13), Yes(true));
+            var rows = Rows(Book(asks, lots, List()));
+            CollectionAssert.AreEqual(Enumerable.Range(0, 12).Select(i => $"{100 + i} cr"), rows.Skip(1).Take(12).Select(row => row.Split('|')[0].Trim()));
+            CollectionAssert.AreEqual(new[] { "15 more not shown.", "[Buyers]" }, rows.Skip(13).Take(2));
         }
 
         [Test]

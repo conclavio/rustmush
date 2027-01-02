@@ -17,6 +17,7 @@ namespace TacSim.UI
         public const string BuyLicense = "+license/buy go";
         public const string NoCharter = "You hold no charter.";
         public const string NoOffer = "The Co-op has no program here.";
+        internal const string HiddenOrganization = "an organization that is hidden from you";
         private const string Unknown = TacSimFeedWords.Unknown;
         /// <summary>The server looks for what has run out every half minute, so the answer is new one minute after.</summary>
         private const double PassedSeconds = 60;
@@ -42,7 +43,7 @@ namespace TacSim.UI
         internal static string Whose(JsonNode row, string mine, Func<string, string> of)
         {
             if (IsTrue(row, "is_personal")) return mine;
-            return of(IsFalse(row, "is_personal") ? Plain(row, "organization_name", "an organization that is hidden from you") : Unknown);
+            return of(IsFalse(row, "is_personal") ? Plain(row, "organization_name", HiddenOrganization) : Unknown);
         }
 
         /// <summary>Someone or something that a row names.</summary>

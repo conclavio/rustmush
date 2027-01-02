@@ -484,7 +484,7 @@ The tab `Money` is a desk with a sidebar, as the works is. Its frame is `TacSimD
 the one desk of all acts, and what the server has against them. It is read from everywhere. What needs a place, such as `Withdraw`, is off with the reason of the server.
 - **`TacSimMoneyState` reads the feeds.** Accounts, signatures, held money, debts and contracts come with one question, whichever section is open. Vaults, things, lots and
   loans are asked for only while their page shows them. No hint tells that a debt can be paid now, so a new answer about the accounts asks for the debts and the contracts again, once.
-- **The sidebar counts** the payments that wait for a signature, the contracts that are not over, and the player's own debts. Before the answer it counts nothing.
+- **The sidebar counts** the payments that wait for a signature, the contracts that are not over, and the debts of the player and of the organizations that the player acts for. Before the answer it counts nothing.
 - **Nothing is sorted by amount, and nothing is called urgent.** Each list names its order. `Needs you` goes by the time that is left.
 - **Time on the real clock** (signatures, loans) is said alone, and time on the clock of the game has the player's own time first. Hours stay beside days.
 - **What an act only prints** comes in the log, and a line under its button says so.
@@ -498,10 +498,10 @@ picked by name, and `Type a number` takes any other. After an answer that asks f
 
 **`Signatures`** and **`Debts`** (`TacSimSignaturesView`) are tables. `It is the last signature` is said only of a payment out of one account: with several the server does not say
 for which of them the player signs. A debt without a button has one sentence in its place. The reason of the server stands there only for a debt of the player's own, since of any other it
-says that the player owes none.
+says that the player owes none. A request that has all its signatures still stands there until the one who asked gives the order again. It does not stand under `Needs you` then.
 
 **`Contracts`** (`TacSimContractsView`) is a list, and beside it the open contract with its parties, terms and conditions. The conditions are numbered from 1, and the command counts from 0.
-Raw words of a condition are cut to a line with `Show all`.
+Over the list stands its order, also where the finished ones are. Raw words of a condition are cut to a line with `Show all`.
 
 **`Things and loans`** (`TacSimThingsView`, `TacSimLendCard`) and **`Vaults`** (`TacSimVaultsView`) are tables over the whole width. The three forms stand behind three buttons at the
 lower edge, one at a time. Where a thing can go into several vaults, the pick in the list is the first press. Cargo of a lost ship has a group of its own.
@@ -511,20 +511,23 @@ lower edge, one at a time. Where a thing can go into several vaults, the pick in
 The tab `Prices & listings` is the other desk of that class. `TacSimPricesState` holds its feeds and the good that is picked.
 
 **`Prices`** (`TacSimPricesView`) is about one good: four figures, the chart of past prices, the book of this port, the player's own rows, and the other ports. The box of the good has every good on
-the board and in the hold, in three groups by name. It opens on the good of this session, else on that of the quest, else on the first by name. Away from a port it has the goods of the bulletin, and only the other ports are shown.
+the board and in the hold, in three groups by name. It opens on the good of this session, else on that of the quest, else on the first by name. Away from a port it has the goods of the bulletin, and under it stand the player's own rows for the good and the other ports.
+A ship or a facility that is for sale has a row in the book of the server too. It is no good of this box, nor of the box for a bid, and its offer stands on the Exchange.
 - **The figures `A house asks` and `A house pays` are of the houses alone**, as the record of past prices is. So `no house sells it now` can stand over a book with a player's lot in it.
 - **The chart** (`TacSimKitPriceChart`, `TacSimPriceScale`) has a mark for each week, and no line over a week that nobody kept. Its axis ends with this week, also when the record ends before. The lowest line of the
   scale is said under it, and is never over the lowest price.
-- **The book** (`TacSimPriceBook`) has sellers from the lowest price and buyers from the highest, twelve rows a side. Who stands behind a row is not in the feed of the book. The client takes it from the
+- **The book** (`TacSimPriceBook`) has sellers from the lowest price and buyers from the highest, twelve rows a side at most. The server sends twelve prices for parts and twelve whole lots, and of both together the twelve lowest stand here, with one line for how many more there are. Who stands behind a row is not in the feed of the book. The client takes it from the
   board, and only when that one has exactly as many listings as the row says. While the board has a second page no row has such a word. The chip `yours` is found in the same way.
 - **The other ports** stand by the time of the flight, each with its prices from the free bulletin. They have no gain and no link.
 
-**`Yours`** (`TacSimYoursView`) has the player's listings and bids, orders and sales. An order is paid where it was made, and elsewhere the button says where that is. `Pay all` takes the orders that can be paid here, one
+**`Yours`** (`TacSimYoursView`) has the player's listings and bids, orders and sales. An order is paid where it was made, and elsewhere the button says where that is.
+An open one says where its goods go: into the ship that is docked there, else into the locker. Without both here it cannot be paid. A ship or a facility comes by its title and goes nowhere. Of a paid order nobody says where its goods go. `Pay all` takes the orders that can be paid here, one
 after another, and meanwhile no other act of the tab goes out. Nothing says how a price compares with another.
 
 **`Lots`** (`TacSimLotsView`) has the lots with their store: split, merge, dissolve, and `Sell it`, which opens the form with the lot. At the foot loose goods are made into a lot.
 
 **`Post an offer`** (`TacSimOfferView`, `TacSimOfferForms`) has two forms beside each other. An ask sells a lot, a ship or a facility, and a bid waits for a seller. The fields and the foot stand still, and the sums between them scroll where there is no room.
+A name that has no room in its box stands whole under it. When the lots or the ships did not come whole, the form says which, and never that the player has nothing.
 The buttons at the price write it into the field and send nothing. The command carries a price for one unit in the smallest coin. An organization whose lot is sold pays the fee and gets the money, and its places for listings are not the player's 32.
 
 ## The sailing plan

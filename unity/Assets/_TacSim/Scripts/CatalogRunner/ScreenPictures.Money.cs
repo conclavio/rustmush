@@ -120,6 +120,7 @@ namespace TacSim.Tests
             AddMoneyRow(stage, "approvals", LikeMoneyRow(stage, "approvals", 0, @"{""id"":3,""expires_utc"":300000,""requested_by"":{""id"":""#833"",""kind"":""object"",""name"":""Mate""},""accounts"":[{""id"":47,""amount_minor"":400000,""amount_text"":""4000.00cr"",""approved_count"":1,""needed_count"":2},{""id"":48,""amount_minor"":150050,""amount_text"":""1500.50cr"",""approved_count"":0,""needed_count"":1}],""payees"":[{""id"":22,""kind"":""organization"",""name"":""Kasei Metals""}]}"));
             AddMoneyRow(stage, "approvals", LikeMoneyRow(stage, "approvals", 0, @"{""id"":4,""requested_by_you"":true,""requested_by"":{""id"":""#895"",""kind"":""object"",""name"":""Captain""},""accounts"":[{""id"":48,""amount_minor"":90000,""amount_text"":""900.00cr"",""approved_count"":0,""needed_count"":1}]}"));
             AddMoneyRow(stage, "approvals", LikeMoneyRow(stage, "approvals", 0, @"{""id"":5,""approved_by_you"":true,""accounts"":[{""id"":47,""amount_minor"":null,""amount_text"":null,""approved_count"":1,""needed_count"":3}],""payees"":[],""can_approve"":false,""approve_blocked_text"":""You have approved request #5 already.""}"));
+            AddMoneyRow(stage, "approvals", LikeMoneyRow(stage, "approvals", 0, @"{""id"":6,""requested_by"":{""id"":""#833"",""kind"":""object"",""name"":""Mate""},""accounts"":[{""id"":47,""amount_minor"":60000,""amount_text"":""600.00cr"",""approved_count"":2,""needed_count"":2}]}"));
         }
 
         private static void MoreDebts(ScreenStage stage)

@@ -21,6 +21,8 @@ namespace TacSim.UI
         /// <summary>`hulls` of `port.fleet`, and the ship of `port.trade` with the port that it is docked at.</summary>
         public JsonNode Hulls;
         public (string Name, string Venue) Ship;
+        /// <summary>Whether the player has an open locker at the port here, or null while nobody has said.</summary>
+        public bool? HasLockerHere;
         /// <summary>Other trades go out now, one after another.</summary>
         public bool IsRunOut;
         public Func<string, string> Refused = _ => null;
@@ -37,6 +39,9 @@ namespace TacSim.UI
         internal const string Listings = "my_listings", Orders = "my_orders", Sales = "my_sales";
         internal const string NothingListed = "You have nothing listed.", NothingBought = "You have bought nothing that is still on its way.", PayAllId = "orders:pay";
         internal const string RunOut = "A run of trades is on its way. It goes on by itself.", NotAllSaid = "The server did not say all of its terms.";
+        internal const string NoPlace = "No ship of yours is docked here and you have no locker.";
+        /// <summary>What the server has against a row that the player may no longer take from (`NO_SUCH_LISTING` in `mush-market/src/api.rs`). It says nothing of a sale.</summary>
+        internal const string NoSuchListing = "No such listing.";
         private const string Unknown = TacSimFeedWords.Unknown;
 
         internal static readonly TacSimKitColumn[] Columns =
@@ -61,7 +66,10 @@ namespace TacSim.UI
             return TacSimTradeWords.PerUnit(unit).Length == 0 || unit == "each" ? $"{TacSimTradeWords.Count(quantity.Value)} × {label}" : $"{TacSimTradeWords.Amount(quantity.Value, unit)} {label}";
         }
 
-        private static string Goods(JsonNode row) => Goods(Minor(row, "quantity"), TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.Str("good", string.Empty)), Plain(row, "good_label"));
+        private static bool IsAsset(JsonNode row) => TacSimTradeWords.IsAssetCode(row.Str("good"));
+
+        /// <summary>`1 t structural alloy stock`, and `a Dray-class bulk hauler` for what passes by title.</summary>
+        private static string Goods(JsonNode row) => IsAsset(row) ? TacSimTradeWords.OneAsset(row.Str("good"), row.Str("good_label")) : Goods(Minor(row, "quantity"), TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.Str("good", string.Empty)), Plain(row, "good_label"));
         private static string Sum(JsonNode row, string name) => TacSimMoneyWords.Amount(row, name);
 
         /// <summary>A name with its article, for a ship, and a thing that is no good as it is called.</summary>
@@ -131,8 +139,9 @@ namespace TacSim.UI
             if (row["is_open"].Kind != JsonKind.Bool) return Unknown;
             if (row.Bool("is_open")) return "open";
             bool isBid = row.Str("side") == "bid";
-            if (!IsTrue(row, "can_withdraw")) return isBid ? "filled, on its way" : "sold, on its way";
-            return isBid ? "run out, the money is still held" : IsText(row, "object_name") ? "run out, it is still held" : "run out, the lot is still held";
+            // The server says no for a sale, and also to somebody who may no longer take from that store. Only the first is a sale.
+            if (!IsTrue(row, "can_withdraw")) return !IsFalse(row, "can_withdraw") || row.Str("withdraw_blocked_text") == NoSuchListing ? "over, whether it is sold is unknown" : isBid ? "filled, on its way" : "sold, on its way";
+            return isBid ? "run out, the money is still held" : IsText(row, "object_name") || IsAsset(row) ? "run out, it is still held" : "run out, the lot is still held";
         }
 
         internal static TacSimKitTableRow Listing(JsonNode row, TacSimListingAsks asks)
@@ -150,13 +159,32 @@ namespace TacSim.UI
 
         // ---- An order ---------------------------------------------------------------------------------------------------
 
-        /// <summary>Where the goods of an order go once it is paid: into the ship of the player that is docked at that port, else into the locker there.</summary>
+        /// <summary>The ship of the player that is docked at the port of an order, or null.</summary>
+        private static string ShipThere(JsonNode row, TacSimListingAsks asks)
+        {
+            if (IsAt(row, asks.Ship.Venue) && !string.IsNullOrEmpty(asks.Ship.Name)) return asks.Ship.Name;
+            var hull = TacSimFeedWords.Rows(asks.Hulls).Find(one => one.Str("berth_state") == "docked" && IsText(one, "hull_name") && row.Str("port").Length > 0 && one.Str("port") == row.Str("port"));
+            return hull?.Str("hull_name");
+        }
+
+        /// <summary>All ships of the player are in the list, so that one that is not there is not there.</summary>
+        private static bool KnowsShips(TacSimListingAsks asks) => asks.Hulls != null && !TacSimMoneyRows.LeftOutOf(asks.Hulls).Any();
+
+        /// <summary>
+        /// Where the goods of an order go once it is paid, as the server picks it (`endpoint_for` in `port/market.rs`): into the ship of the player that is docked
+        /// at that port, else into the locker there. Null where nobody can say.
+        /// </summary>
         internal static string WhereTo(JsonNode row, TacSimListingAsks asks)
         {
-            if (IsAt(row, asks.Ship.Venue) && !string.IsNullOrEmpty(asks.Ship.Name)) return $"into the {asks.Ship.Name}";
-            var hull = TacSimFeedWords.Rows(asks.Hulls).Find(one => one.Str("berth_state") == "docked" && IsText(one, "hull_name") && row.Str("port").Length > 0 && one.Str("port") == row.Str("port"));
-            return hull != null ? $"into the {hull.Str("hull_name")}" : "into your locker";
+            if (ShipThere(row, asks) is { } ship) return $"into the {ship}";
+            bool? locker = IsAt(row, asks.Venue) ? asks.HasLockerHere : null;
+            if (!KnowsShips(asks) || locker == false) return null;
+            return locker == true ? "into your locker" : "into your locker there, if you have one";
         }
+
+        /// <summary>Why the goods of it have no place at the port here, or null. A ship and a facility need none.</summary>
+        private static string WhyNoPlace(JsonNode row, TacSimListingAsks asks) =>
+            !IsAsset(row) && IsAt(row, asks.Venue) && asks.HasLockerHere == false && KnowsShips(asks) && ShipThere(row, asks) == null ? NoPlace : null;
 
         private static bool IsOpenOrder(JsonNode row) => row.Str("state") == "open";
 
@@ -167,23 +195,28 @@ namespace TacSim.UI
         private static bool IsOver(JsonNode row, TacSimListingAsks asks) => LeftOf(row, Orders, asks) == string.Empty;
 
         /// <summary>It can be paid here and now, as far as place and time go.</summary>
-        private static bool IsPayable(JsonNode row, TacSimListingAsks asks) => IsOpenOrder(row) && Id(row) != null && WhyNotHere(row, asks) == null && !IsOver(row, asks);
+        private static bool IsPayable(JsonNode row, TacSimListingAsks asks) => IsOpenOrder(row) && Id(row) != null && WhyNotHere(row, asks) == null && WhyNoPlace(row, asks) == null && !IsOver(row, asks);
 
         private static string Short(long total, TacSimListingAsks asks) => asks.CreditsMinor is { } has && has < total ? $"Short {TacSimKitWords.Credits(total - has)}." : null;
 
         internal static TacSimKitTableRow Order(JsonNode row, TacSimListingAsks asks)
         {
-            string id = Id(row), state = row.Str("state", Unknown), total = Sum(row, "total"), into = WhereTo(row, asks);
-            bool isSettled = state == "settled", isOpen = state == "open";
+            string id = Id(row), state = row.Str("state", Unknown), total = Sum(row, "total");
+            bool isSettled = state == "settled", isOpen = state == "open", isAsset = IsAsset(row);
+            // Of one that is paid nobody says where its goods go: the ship can have left since.
+            string into = isOpen && !isAsset ? WhereTo(row, asks) : null, goods = into == null ? null : $"the goods go {into}";
             TacSimAct act = null;
             if (isOpen)
             {
-                string why = id == null || Minor(row, "total_minor") == null ? NotAllSaid : IsOver(row, asks) ? "Its price is no longer held." : WhyNotHere(row, asks) ?? Short(row.Long("total_minor"), asks);
-                act = new TacSimAct { Id = PayId(id), Label = "Pay", Price = total, Names = $"pays {total} for {Goods(row)}. The goods go {into}", Command = why == null ? $"+market/accept #{id}" : null, Reason = why };
+                string why = id == null || Minor(row, "total_minor") == null ? NotAllSaid : IsOver(row, asks) ? "Its price is no longer held." : WhyNotHere(row, asks) ?? WhyNoPlace(row, asks) ?? Short(row.Long("total_minor"), asks);
+                string then = isAsset ? ". It is yours once the sale has settled" : goods == null ? string.Empty : $". {TacSimFeedWords.Capital(goods)}";
+                act = new TacSimAct { Id = PayId(id), Label = "Pay", Price = total, Names = $"pays {total} for {Goods(row)}{then}", Command = why == null ? $"+market/accept #{id}" : null, Reason = why };
                 Ready(act, asks, Orders);
             }
-            string says = state == "paid" ? "paid, the goods are on their way" : isSettled || isOpen ? state : TacSimFeedWords.Unknown == state ? Unknown : state.Replace('_', ' ');
-            return RowOf($"order:{id}", $"{Goods(row)} for {total}", Line($"bought {At(row)}", isSettled ? null : $"the goods go {into}"), says, isOpen ? TimeOf(row, Orders, asks) : null, act, asks, isSettled);
+            string says = state == "paid" ? isAsset ? "paid, the sale has not settled yet" : "paid, the goods are on their way" : isSettled || isOpen ? state : TacSimFeedWords.Unknown == state ? Unknown : state.Replace('_', ' ');
+            return RowOf($"order:{id}", TacSimFeedWords.Capital($"{Goods(row)} for {total}"),
+                // An open one is a price that is kept for the player, and nothing is bought yet.
+                Line(isOpen ? $"offered {At(row)}" : isSettled || state == "paid" ? $"bought {At(row)}" : At(row), isOpen && isAsset ? "its title comes to you with the sale" : goods), says, isOpen ? TimeOf(row, Orders, asks) : null, act, asks, isSettled);
         }
 
         /// <summary>Pays every order that can be paid here and now, from two up. Null for fewer.</summary>
@@ -208,7 +241,7 @@ namespace TacSim.UI
             string id = Id(row);
             var act = TacSimAct.From("Ask again", PortGateButton.From(row, "can_ask_again"), row.Str("ask_again_command", null), "asks for the goods again. It pays nothing");
             act.Id = AgainId(id);
-            return RowOf($"sale:{id}", $"{Goods(row)} for {Sum(row, "total")}", $"sold {At(row)}", "waits for its goods", null, Ready(act, asks, Sales), asks);
+            return RowOf($"sale:{id}", TacSimFeedWords.Capital($"{Goods(row)} for {Sum(row, "total")}"), $"sold {At(row)}", "waits for its goods", null, Ready(act, asks, Sales), asks);
         }
 
         // ---- All of it --------------------------------------------------------------------------------------------------
@@ -252,7 +285,7 @@ namespace TacSim.UI
                 .Concat(TacSimFeedWords.Rows(orders).Where(row => Is(row) && !IsSettled(row)).Select(row => Order(row, asks))).Concat(TacSimFeedWords.Rows(sales).Where(Is).Select(row => Sale(row, asks))).ToList();
         }
 
-        /// <summary>How much of it is open: for the sidebar. Null before the answer, and when a list was cut.</summary>
+        /// <summary>How much of it is open or paid for, for the sidebar: open listings and bids, orders that are not settled, and sales that wait for their goods. Null before the answer, and when a list was cut.</summary>
         internal static int? CountOf(JsonNode listings, JsonNode orders, JsonNode sales)
         {
             var all = new[] { listings, orders, sales };

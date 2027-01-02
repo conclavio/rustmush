@@ -20,7 +20,7 @@ namespace TacSim.Tests
     {
         private static readonly string[] Pictures =
         {
-            "trade-history", "prices-one-week", "prices-one-side", "trade-depth", "prices-goods", "prices-away", "trade-listings", "trade-listings-confirm", "trade-listings-refused", "yours-states", "prices-lots", "offer-ask", "offer-ask-org", "offer-ship", "offer-bid", "offer-away",
+            "trade-history", "prices-one-week", "prices-one-side", "trade-depth", "prices-goods", "prices-away", "trade-listings", "trade-listings-confirm", "trade-listings-refused", "yours-states", "yours-ship", "prices-lots", "offer-ask", "offer-ask-org", "offer-ship", "offer-bid", "offer-unread", "offer-away",
         };
 
         private static List<TacSimKitButton> Buttons(ScreenStage stage) => stage.Hud.Terminal.Root.GetComponentsInChildren<TacSimKitTouch>().Select(touch => touch.On).Where(button => button?.Id != null).Distinct().ToList();
@@ -45,6 +45,7 @@ namespace TacSim.Tests
         [TestCase("trade-listings", "sale:7:again", "+market/accept 7", true)]
         [TestCase("yours-states", "yours:92:withdraw", "+market/withdraw 92", true)]
         [TestCase("yours-states", "yours:85:withdraw", "+market/withdraw 85", true)]
+        [TestCase("yours-ship", "order:9:pay", "+market/accept #9", true)]
         [TestCase("prices-lots", Metals + ":split", "@inv/split " + Metals + "=2", false)]
         [TestCase("prices-lots", Metals + ":merge", "@inv/merge " + Metals + "," + MetalsToo, false)]
         [TestCase("prices-lots", Metals + ":dissolve", "@inv/dissolve " + Metals, true)]
@@ -258,6 +259,8 @@ namespace TacSim.Tests
             using var stage = new PricesStage(TacSimPricesSection.Prices);
             int? Count() => stage.Hud.Prices.Sides().SelectMany(group => group.Rows).First(row => row.Id == "Yours").Count;
             Assert.AreEqual(3, Count(), "one listing, one order that is open, one sale");
+            stage.Open(TacSimPricesSection.Yours);
+            Assert.AreEqual("3 open or paid for, at every port", stage.Yours.Line);
             Assert.IsTrue(stage.Hud.Prices.Sides().SelectMany(group => group.Rows).Where(row => row.Id != "Yours").All(row => row.Count == null));
             using var silent = new PricesStage(TacSimPricesSection.Prices, then: server => server.Silent = true);
             Assert.IsNull(silent.Hud.Prices.Sides().SelectMany(group => group.Rows).First(row => row.Id == "Yours").Count);
@@ -340,6 +343,34 @@ namespace TacSim.Tests
             stage.Settle();
             Assert.AreEqual("Lots", stage.Hud.Prices.OpenSection);
         }
+
+        /// <summary>A record that does not read is no empty list: the form says so, and sends nobody to do something else.</summary>
+        [Test]
+        public void WhatCannotBeRead_IsNotNothing()
+        {
+            using var stage = new PricesStage(TacSimPricesSection.Offer, it =>
+            {
+                AtCeres(it.Server);
+                foreach (string section in new[] { "lots", "assets" }) Finance(it.Server)[section] = Put(List(), ("record_unreadable", Yes(true)));
+            });
+            StringAssert.Contains("Lots: A record cannot be read, so there can be more.", stage.Words);
+            StringAssert.Contains("Ships and facilities: A record cannot be read, so there can be more.", stage.Words);
+            StringAssert.Contains(TacSimOfferForms.NotAllKnown, stage.Words);
+            StringAssert.DoesNotContain("You have nothing to sell", stage.Words);
+            StringAssert.DoesNotContain(TacSimOfferForms.LotsFirst, stage.Words);
+            stage.Now(server => Finance(server)["lots"] = Put(List(LotRow(MyLot, Alloy, AlloyLabel, 20, 4, 167, "FPC-D-0401 hold")), ("total", Num(300)), ("truncated", Yes(true))), "lots");
+            StringAssert.Contains("Lots: 299 more not shown.", stage.Words);
+            StringAssert.Contains("Pick what to sell", stage.Words);
+        }
+
+        /// <summary>At the smallest window: the grade and the owner of a long lot stand under the box, since two lots can differ in them alone.</summary>
+        [Test]
+        public void WhatHasNoRoomInTheBox_StandsUnderIt() => TacSimTerminalTabsTests.With("offer-ask-org", stage =>
+        {
+            stage.Hud.Terminal.LayOut(new Vector2(1600f, 900f));
+            stage.Hud.Prices.Draw();
+            StringAssert.Contains("120 t strategic ore, run-of-mine, grade 4, of Larkline", stage.Hud.Prices.Host.Words.Replace("\u00a0", " "));
+        });
 
         [Test]
         public void AnOwnBidForThatGood_LeadsToYours()

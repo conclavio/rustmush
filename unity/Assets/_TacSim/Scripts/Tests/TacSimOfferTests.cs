@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using static TacSim.Tests.PricesFrames;
@@ -130,6 +131,31 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/bid tacsim:tacsim.part.sensor.ecm_mk1 qty=2 price=1400000 into=161", act.Command);
             StringAssert.StartsWith("holds 28,000 cr for 2 × ECM set at 14,000 cr each for 14 real days", act.Names);
             CollectionAssert.IsSubsetOf(new[] { "tacsim.part.sensor.ecm_mk1", Ice, "wire_gold_ore", "a_new_one" }, TacSimGoodsHere.ToBidFor(List(RecordedPortServer.Object(("good", Text("a_new_one"))))));
+        }
+
+        /// <summary>The book of a port has a row for a ship that is for sale. Nobody can bid for one, and it has no past prices, so neither box has it.</summary>
+        [Test]
+        public void AShipOnTheBoard_IsNoGood()
+        {
+            JsonNode One(string good) => RecordedPortServer.Object(("good", Text(good)), ("good_label", Text(good)));
+            var depth = List(One("hull.tacsim.unit.dray"), One(Ice), One("facility.yard"));
+            CollectionAssert.DoesNotContain(TacSimGoodsHere.ToBidFor(depth), "hull.tacsim.unit.dray");
+            CollectionAssert.DoesNotContain(TacSimGoodsHere.ToBidFor(depth), "facility.yard");
+            CollectionAssert.AreEqual(new[] { Ice }, TacSimGoodsHere.Of(null, depth, "hull.tacsim.unit.dray"));
+            Assert.AreEqual("1 good here", TacSimGoodsHere.Many(depth));
+            (depth["total"], depth["truncated"]) = (Num(70), Yes(true));
+            Assert.AreEqual("more than 1 good here", TacSimGoodsHere.Many(depth));
+        }
+
+        /// <summary>What did not come is unknown, and never none.</summary>
+        [Test]
+        public void AListThatIsNotWhole_SaysWhatCanBeMissing()
+        {
+            PortSectionView Whole(JsonNode data) => new PortSectionView(PortSectionState.Data, data, JsonNode.NewObject());
+            CollectionAssert.IsEmpty(TacSimOfferForms.LeftOut(Whole(List()), Whole(List())));
+            var unread = Put(List(), ("record_unreadable", Yes(true)));
+            CollectionAssert.AreEqual(new[] { "Lots: A record cannot be read, so there can be more.", "Ships and facilities: 3 more not shown." }, TacSimOfferForms.LeftOut(Whole(unread), Whole(Put(List(), ("total", Num(3)), ("truncated", Yes(true))))));
+            CollectionAssert.AreEqual(new[] { $"Lots: {TacSimFeedWords.UnknownList}", $"Ships and facilities: {PortSectionView.Loading.Notice}" }, TacSimOfferForms.LeftOut(Whole(JsonNode.NewObject()), PortSectionView.Loading));
         }
 
         [Test]
