@@ -47,7 +47,6 @@ namespace TacSim.Tests
             Sits("fight-field", "Line tank · party R", () => FightFrames.Field),
             // Without the HUD the view has only the cross of the optics and the marks of a hit.
             Sits("fight-clean", "Restore HUD", () => Crowd(), Ground, hud: TacSimHudDensityPreset.Cinematic),
-            Sits("fight-compact", "32 of 54 kph", () => Crowd(), Ground, hud: TacSimHudDensityPreset.Compact),
             Sits("fight-map-window", "all loaded", () => AtTheEdge(), Window),
         };
 

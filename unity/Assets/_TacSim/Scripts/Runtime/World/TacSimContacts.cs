@@ -16,9 +16,6 @@ namespace TacSim.World
         /// <summary>The rows of the list: the lock first, then by side and distance. A wreck of the player's own has no sensors, so there are none.</summary>
         internal static IReadOnlyList<TacSimFightFrame.Contact> Ordered(TacSimFightFrame frame) => Placed(frame).OrderBy(one => one.Id == frame.LockId ? 0 : 1).ToList();
 
-        /// <summary>A wreck is no target, and the lock has it already.</summary>
-        internal static bool CanLock(TacSimFightFrame frame, TacSimFightFrame.Contact one) => one != null && !one.IsWreck && one.Id != frame.LockId;
-
         /// <summary>What `Next` goes through: hostile ones and those that nobody has told apart, in the order of side and distance, whatever is locked.</summary>
         private static List<TacSimFightFrame.Contact> Round(TacSimFightFrame frame) => Placed(frame).Where(one => !one.IsWreck && (one.Side is TacSimFightSide.Hostile or TacSimFightSide.NotToldApart)).ToList();
 

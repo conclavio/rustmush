@@ -25,9 +25,30 @@ namespace TacSim.Tests
         {
             Push(FightFrames.Tank, FightFrames.Yard);
             string[] words = TacSimFightNames.Of(Fight, null).Select(one => one.Words).ToArray();
-            CollectionAssert.AreEqual(new[] { "BA · 450 m", "X3 · 200 m", "X4 · 600 m", "RB · 100 m", "The Roof · 85 m", "The Ford · 190 m", "The Woods · 488 m" }, words);
+            CollectionAssert.AreEqual(new[] { "BA · 440 m", "X3 · 200 m", "X4 · 600 m", "RB · 100 m", "The Roof · 85 m", "The Ford · 190 m", "The Woods · 488 m" }, words);
             Assert.IsFalse(words.Any(one => one.Contains("%")));
             Assert.AreEqual("BA", TacSimFightNames.Of(Fight, null).Single(one => one.IsLock).Contact);
+        }
+
+        /// <summary>The lock has a finer distance than the others, and the view, the map, the card and the list all say that one, in the same unit.</summary>
+        [Test]
+        public void AContactHasOneDistanceOnTheWholeScreen()
+        {
+            foreach (var (fine, says) in new[] { (260, "260 m"), (1_640, "1.6 km") })
+            {
+                var frame = FightFrames.Mk2();
+                frame["lock_range_m"] = JsonNode.FromLong(fine);
+                frame["contacts"][0]["range_m"] = JsonNode.FromLong(250);
+                frame["contacts"][0]["cell"] = JsonNode.Parse("[90, 20]");
+                Push(frame, FightFrames.Yard);
+                var lockNow = Fight.Frame.Lock;
+                Assert.AreEqual($"BA · {says}", TacSimFightNames.Of(Fight, null).Single(one => one.IsLock).Words);
+                Assert.AreEqual($"BA · {says}", TacSimFightMapCard.Things(Fight.Frame, Fight.Ground, Fight.Contacts, Fight.At, 0f).Single(one => one.Key == lockNow.Id).NameAtEdge);
+                Fight.Point(lockNow.Id);
+                StringAssert.EndsWith($" · {says}", ((TacSimFightMapCard)Fight.PartOf(TacSimFightPlace.Map)).Under);
+                StringAssert.StartsWith(says, TacSimFightParts.FactsOf(Fight.Frame).First());
+                StringAssert.StartsWith(says, TacSimContactList.Far(Fight.Frame, lockNow));
+            }
         }
 
         [Test]

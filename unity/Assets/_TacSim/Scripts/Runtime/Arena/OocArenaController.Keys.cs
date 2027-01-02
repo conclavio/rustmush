@@ -255,6 +255,8 @@ namespace TacSim.Arena
             if (State != null && State.IsWreck) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(designator, out string safeDesig))
                 return false;
+            // The lock has it already. As on the map, such a press is for nothing else either.
+            if (TryGetLockedContact(out var locked) && string.Equals(locked.Designator, safeDesig, StringComparison.OrdinalIgnoreCase)) return true;
             // A friend and a neutral can be locked too: nothing is fired at them without a question.
             OrderFromView($"lock {safeDesig}");
             return true;

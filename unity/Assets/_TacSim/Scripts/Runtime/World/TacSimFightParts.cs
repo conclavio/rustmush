@@ -85,13 +85,21 @@ namespace TacSim.World
         /// <summary>The distance of a contact. The lock has a finer one of its own.</summary>
         internal static int? MetersTo(TacSimFightFrame frame, TacSimFightFrame.Contact one) => one.Id == frame.LockId && frame.LockRangeM is { } fine ? fine : one.RangeM;
 
+        /// <summary>The same in words, `260 m` or `1.6 km`, in the one form for every place of the screen. Null while nobody told it.</summary>
+        internal static string DistanceTo(TacSimFightFrame frame, TacSimFightFrame.Contact one) => MetersTo(frame, one) is { } meters ? TacSimFightWords.Distance(meters) : null;
+
+        /// <summary>`left side to you`, and nothing of a wreck or of a side that nobody told.</summary>
+        internal static string FacingOf(TacSimFightFrame.Contact one) => !one.IsWreck && SideToYou(one.Aspect) is { } side ? $"{side} to you" : null;
+        internal static string MotionOf(TacSimFightFrame.Contact one) => one.IsWreck || one.Moves == null ? null : one.Moves == true ? "moves" : "stands";
+        /// <summary>A wreck is called one already.</summary>
+        internal static string HealthOf(TacSimFightFrame.Contact one) => one.IsWreck ? null : one.Health;
+
         /// <summary>`100 m · close · front to you · stands · intact`, from the longest to the shortest. What nobody told is left out.</summary>
         internal static IEnumerable<string> FactsOf(TacSimFightFrame frame)
         {
             var one = frame.Lock;
-            string side = SideToYou(one.Aspect);
-            foreach (string aspect in new[] { side == null ? null : $"{side} to you", side })
-                yield return Join(MetersTo(frame, one) is { } meters ? $"{meters} m" : null, Band(frame, one.Band), one.IsWreck ? null : aspect, one.IsWreck || one.Moves == null ? null : one.Moves == true ? "moves" : "stands", one.IsWreck ? null : one.Health);
+            foreach (string aspect in new[] { FacingOf(one), one.IsWreck ? null : SideToYou(one.Aspect) })
+                yield return Join(DistanceTo(frame, one), Band(frame, one.Band), aspect, MotionOf(one), HealthOf(one));
         }
 
         internal static string Join(params string[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));

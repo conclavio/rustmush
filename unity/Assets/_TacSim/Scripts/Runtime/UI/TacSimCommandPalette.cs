@@ -481,7 +481,7 @@ namespace TacSim.UI
                 var now = act();
                 if (!fight.Acts.CanGo(now)) return;
                 string cap = string.IsNullOrEmpty(now.Cap) ? string.Empty : $" [{now.Cap}]";
-                _allEntries.Add(new PaletteEntry(kind, title + cap, does ?? (now.Names != null ? "Asks once more" : now.Command?.Replace("\n", ", then ")) ?? string.Empty, () => fight.Took(act()), words));
+                _allEntries.Add(new PaletteEntry(kind, title + cap, does ?? (now.Names != null ? "Asks once more" : now.Command?.Replace("\n", ", then ")) ?? string.Empty, () => fight.Took(act), words));
             }
             const string Fights = "FIGHT", Drives = "DRIVE", Locks = "LOCK", Rules = "RULES AND MIND", Orders = "ORDER";
             Add(Fights, "Startup", () => fight.Startup, "power up reactor cold online");
@@ -499,7 +499,7 @@ namespace TacSim.UI
             foreach (var one in fight.Contacts)
             {
                 string name = one.Name, machine = TacSimFightWords.Machine(one.UnitType);
-                Add(Locks, $"Lock {string.Join(" · ", new[] { name, machine, TacSimContacts.WordOf(one.Side), one.RangeM == null ? null : $"{one.RangeM} m" }.Where(words => words != null))}", () => fight.Lock(name), "target contact");
+                Add(Locks, $"Lock {string.Join(" · ", new[] { name, machine, TacSimContacts.WordOf(one.Side), TacSimFightParts.DistanceTo(fight.Frame, one) }.Where(words => words != null))}", () => fight.Lock(name), "target contact");
             }
             Add(Drives, "Stop", () => fight.Stop, "halt brake all stop");
             foreach (var place in fight.Ground?.Places ?? Array.Empty<TacSimFightMapData.Place>())

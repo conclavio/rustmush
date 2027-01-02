@@ -157,7 +157,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "emcon off" }, Sent);
             Push(Lead());
             Assert.IsTrue(Fight.TakesVerb("emcon"));
-            Assert.AreEqual("This machine has no jammer.", Fight.Notice);
+            Assert.AreEqual("This machine has no jammer.", Fight.WhyOff);
             Assert.AreEqual(1, Sent.Count);
         }
 
@@ -200,6 +200,7 @@ namespace TacSim.Tests
             OpenDirectory(OpsDirectoryTab.DeckDirectory);
             Assert.AreEqual(Fight.Ground.Places.Count, Directory.VisibleDirectoryRowCount);
             StringAssert.Contains("A  The Ford", Directory.GetDirectoryRowLabel(0));
+            Assert.AreEqual("`DRIVE` sends your machine there. `SQUAD ADV` orders an advance there, to all.", Directory.DirectoryHintSnapshot, "nobody walks here");
             Assert.IsTrue(Directory.TriggerDirectoryRowAction(0, secondary: false));
             OpenDirectory(OpsDirectoryTab.DeckDirectory);
             Assert.IsTrue(Directory.TriggerDirectoryRowAction(1, secondary: true));
@@ -211,6 +212,7 @@ namespace TacSim.Tests
         {
             Sit(Lead(@"{ ""command"": null, ""immobile"": true }"));
             OpenDirectory(OpsDirectoryTab.DeckDirectory);
+            Assert.AreEqual("`DRIVE` sends your machine there.", Directory.DirectoryHintSnapshot);
             Assert.IsFalse(Directory.GetDirectoryRowInteractableForTests(0, secondary: false), "it cannot move");
             Assert.IsFalse(Directory.GetDirectoryRowInteractableForTests(0, secondary: true));
             Push(Practice());
@@ -268,6 +270,27 @@ namespace TacSim.Tests
             Signals.SetActiveStage(TacSimActiveStage.StationWalk);
             Assert.IsFalse(Signals.IsArenaSignalModeActive);
             StringAssert.Contains("SIGNAL PROPAGATION CONTACTS", Signals.ContactsHeaderSnapshot);
+        }
+
+        /// <summary>The same words as on the card of the target, for one that shows its side, for a wreck, and for the own machine when it is one.</summary>
+        [Test]
+        public void TheSignalsHaveTheWordsOfTheCard()
+        {
+            var frame = Lead(@"{ ""sight_m"": 450 }");
+            var contacts = frame["contacts"].AsArray();
+            contacts[0].With(@"{ ""aspect"": ""left"" }");
+            contacts.Add(contacts[0].Clone().With(@"{ ""id"": ""w1"", ""designator"": ""BW"", ""aspect"": ""front"", ""moving"": false, ""health"": ""wreck"", ""reads_dead"": true, ""range_m"": 1550 }"));
+            Sit(frame);
+            OpenSignals();
+            StringAssert.Contains(" · left side to you · ", Signals.GetContactRowSnapshotForTests(0));
+            string wreck = Enumerable.Range(0, Fight.Contacts.Count).Select(Signals.GetContactRowSnapshotForTests).Single(row => row.StartsWith("<b>BW</b>"));
+            foreach (string gone in new[] { "to you", "stands", "wreck · wreck" }) StringAssert.DoesNotContain(gone, wreck);
+            StringAssert.Contains(TacSimFightWords.Distance(1550f), wreck);
+            StringAssert.Contains("Sight 450 m", Signals.ContactDetailSnapshot);
+            Push(Lead(@"{ ""sight_m"": 450, ""wreck"": true }"));
+            OpenSignals();
+            StringAssert.DoesNotContain("450", Signals.ContactDetailSnapshot + Signals.ContactsHeaderSnapshot);
+            StringAssert.Contains("A wreck has no sensors.", Signals.ContactDetailSnapshot);
         }
 
         [Test]

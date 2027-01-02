@@ -139,9 +139,13 @@ namespace TacSim.Core
         /// <summary>The machine stands on a site of the world. There is no pod to step out of, and the server says so.</summary>
         private bool IsInOpenField => ArenaStage != null && ArenaStage.OpenField != null;
 
-        /// <summary>A line of the controls from any window. It is an act of the screen of the fight, with its reasons and its second press.</summary>
+        /// <summary>The player sits in a fight and its screen is not there, as in the clean view: then nothing could ask for a second press, and nothing says why an act is off.</summary>
+        private bool IsFightHidden => ArenaStage != null && ArenaStage.IsArenaActive && (Hud == null || !Hud.IsFighting);
+
+        /// <summary>A line of the controls from any window. It is an act of the screen of the fight, with its reasons and its second press. Without that screen nothing goes out.</summary>
         private void HandleArenaCockpitVerb(string verb)
         {
+            if (IsFightHidden) return;
             if (Hud?.Fight?.TakesVerb(verb) != true) SendArenaCockpitVerb(verb);
         }
 

@@ -128,6 +128,10 @@ namespace TacSim.Tests
             more = TacSimFightMapCard.More(Fight.Frame, Fight.Ground, TacSimFightMapCard.Far, Fight.At);
             Assert.IsTrue(more.Zone == null && more.Ring == null && more.Ways.Count == 0);
             StringAssert.EndsWith(TacSimFightMapCard.NoSight, Card.Words);
+            // The server sends the reach of the sight of a wreck too, and the contacts say that it has no sensors.
+            Push(FightFrames.Tank.With(@"{ ""sight_m"": 450, ""wreck"": true }"), FightFrames.Yard);
+            Assert.IsNull(TacSimFightMapCard.More(Fight.Frame, Fight.Ground, TacSimFightMapCard.Far, Fight.At).Ring);
+            StringAssert.DoesNotContain("sight", Card.Words);
         }
 
         [Test]
@@ -159,12 +163,12 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "drive 110,70" }, Sent);
             PressAt(Middle(119, 112));
             CollectionAssert.IsEmpty(Sent, "the lock has it already, and nobody drives onto it");
-            Assert.IsNull(Fight.Notice, "and nothing is refused");
+            Assert.IsTrue(Fight.Notice == null && Fight.WhyOff == null, "and nothing is refused");
             PressAt(Middle(124, 97));
             CollectionAssert.IsEmpty(Sent, "the own machine");
             PressAt(Middle(124 - 6, 97 + 34));
             CollectionAssert.IsEmpty(Sent, "a wreck");
-            StringAssert.Contains("W2 is a wreck.", Fight.Notice);
+            Assert.AreEqual("W2 is a wreck.", Fight.WhyOff);
         }
 
         [Test]
@@ -173,7 +177,7 @@ namespace TacSim.Tests
             Push(ScreenPictures.Crowd().With(@"{ ""power"": ""off"" }"), FightFrames.Ground);
             PressAt(Middle(110, 70));
             CollectionAssert.IsEmpty(Sent);
-            Assert.AreEqual(TacSimFightWords.PowerOff, Fight.Notice);
+            Assert.AreEqual(TacSimFightWords.PowerOff, Fight.WhyOff);
             PressAt(Middle(124 - 28, 97 - 15));
             CollectionAssert.AreEqual(new[] { "lock RC" }, Sent, "a cold machine still locks");
         }

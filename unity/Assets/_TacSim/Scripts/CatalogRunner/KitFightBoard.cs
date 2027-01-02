@@ -63,7 +63,7 @@ namespace TacSim.Tests
                 y += 18f + TacSimSlotBar.Height + 8f;
             }
             const string off = "Power is off.";
-            TacSimSlot[] Rest(string gate = "Hold fire") => new[] { Slot(3, "Scan", "in the log"), Slot(4, gate, gate == "Hold fire" ? "fires now" : "holds now"), Slot(5, "Camera", "overhead"), Slot(6, "Optics", "2.5x"), Slot(7, "Exit", "for good") };
+            TacSimSlot[] Rest(string gate = "Hold fire") => new[] { Slot(3, "Scan", "in the log"), Slot(4, gate, TacSimFightSlots.UnderGate(gate == "Hold fire", gate == "Hold fire" ? 3 : 12)), Slot(5, "Camera", "overhead"), Slot(6, "Optics", "2.5x"), Slot(7, "Exit", "for good") };
             Row("Three guns: ready, loading, and out of reach. The laser has just fired", "kit:Laser", new[] { Slot(0, "Cannon", "22 · Space"), Slot(1, "Laser", "ready"), Slot(2, "Machine gun", "540 · out of reach") }.Concat(Rest()).ToArray());
             Row("Lost, too hot, empty, fire held", null, new[] { Slot(0, "Cannon", "lost", "The cannon is lost."), Slot(1, "Laser", "too hot · Space", "Too hot for the laser: 52 of 60."), Slot(2, "Machine gun", "0 · empty", "The machine gun is empty.") }.Concat(Rest("Free fire")).ToArray());
             Row("Power off", null, new[] { Slot(0, "Cannon", "22 · 15.0 s", off), Slot(1, "Laser", "ready", off), Slot(2, "Machine gun", "600 · ready", off), Slot(3, "Scan", "in the log", off) }.Concat(Rest().Skip(1)).ToArray());
@@ -75,7 +75,7 @@ namespace TacSim.Tests
 
         private static void Lines(RectTransform board, float x, float y)
         {
-            Caption(board, "Alerts: the worst one, how many more, and a button. The last is cut beside a side panel", x, y);
+            Caption(board, "Alerts: the worst one, how many more, and a button. The last has the room beside a side panel, and its words wrap", x, y);
             void Line(float top, float width, TacSimGoesOnRow row)
             {
                 var line = new TacSimGoesOnLine(board, TacSimFonts.Base, new TacSimKitDesk(_ => { }, () => null));

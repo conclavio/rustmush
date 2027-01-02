@@ -11,7 +11,7 @@ namespace TacSim.World
     internal enum TacSimFightRoom { Unknown, Simulator, Elsewhere }
 
     /// <summary>What the line over the slots says, from the worst to the least.</summary>
-    internal enum TacSimFightAlertKind { Refused, Power, Heat, Move, Jammed, HoldFire, Target, Armor, Empty, Low }
+    internal enum TacSimFightAlertKind { Refused, Power, Heat, Off, Move, Jammed, HoldFire, Target, Armor, Empty, Low }
 
     internal sealed class TacSimFightAlert
     {
@@ -72,12 +72,15 @@ namespace TacSim.World
         /// <summary>Why it cannot drive, or null.</summary>
         internal string WhyNoDrive { get; private set; }
 
+        internal static TacSimFightWhere WhereIs(TacSimFightFrame frame, TacSimFightRoom room) =>
+            frame?.IsField == true ? TacSimFightWhere.Field : frame?.ShipSim != null ? TacSimFightWhere.Bay : room == TacSimFightRoom.Elsewhere ? TacSimFightWhere.Field : TacSimFightWhere.Center;
+
         internal static TacSimFightState Of(Input from)
         {
             var (frame, state) = (from.Frame, new TacSimFightState());
             if (frame == null) return state;
             state.IsThere = true;
-            state.Where = frame.IsField ? TacSimFightWhere.Field : frame.ShipSim != null ? TacSimFightWhere.Bay : from.Room == TacSimFightRoom.Elsewhere ? TacSimFightWhere.Field : TacSimFightWhere.Center;
+            state.Where = WhereIs(frame, from.Room);
             (state.Power, state.IsWreck) = (frame.Power, frame.IsWreck);
             state.HasGround = from.Ground != null && from.Ground.Match == frame.Match;
             state.Guns = from.Guns.Slots.Select(id => TacSimGunNow.Of(id, frame, from.Clock, from.Now)).ToList();
@@ -99,6 +102,22 @@ namespace TacSim.World
                 TacSimFightSide.Hostile => one.Read != null ? TacSimFightTarget.Hostile : TacSimFightTarget.HostileUnread,
                 _ => TacSimFightTarget.NotToldApart,
             };
+        }
+
+        /// <summary>
+        /// Puts in why an act is off that another window or a press in the view has just given: under power and heat and over all the others. Where an alert says the same
+        /// already, that one stands there with its act, and the line never has it twice. It comes after the rest, since the reason itself is worked out of it.
+        /// </summary>
+        internal void Say(string whyOff)
+        {
+            if (string.IsNullOrEmpty(whyOff) || whyOff == WhyNoPower && !IsWreck) return;
+            var alerts = Alerts.ToList();
+            int to = alerts.TakeWhile(one => one.Kind < TacSimFightAlertKind.Off).Count(), at = alerts.FindIndex(one => one.Text == whyOff);
+            if (at >= 0 && at < to) return;
+            var said = at >= 0 ? alerts[at] : new TacSimFightAlert { Kind = TacSimFightAlertKind.Off, Text = whyOff };
+            if (at >= 0) alerts.RemoveAt(at);
+            alerts.Insert(to, said);
+            Alerts = alerts;
         }
 
         private static IEnumerable<TacSimFightAlert> AlertsOf(Input from, TacSimFightState state)

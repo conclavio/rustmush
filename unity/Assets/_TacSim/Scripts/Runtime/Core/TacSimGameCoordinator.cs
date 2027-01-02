@@ -4299,30 +4299,13 @@ namespace TacSim.Core
             string trimmed = command.Trim();
             string low = trimmed.ToLowerInvariant();
 
-            bool inActiveArena = ArenaStage != null && ArenaStage.IsArenaActive &&
-                                 !trimmed.StartsWith("+", StringComparison.Ordinal);
+            if (IsFightHidden) return false;
             // The screen of a fight shows what an act does and why one cannot go, so nothing is called out over the view.
-            if (inActiveArena && Hud != null && Hud.IsFighting)
+            if (ArenaStage != null && ArenaStage.IsArenaActive && !trimmed.StartsWith("+", StringComparison.Ordinal))
             {
                 Audio?.PlayUiClick();
                 HandleArenaCockpitVerb(trimmed);
                 return true;
-            }
-            if (inActiveArena && ArenaStage.State != null && ArenaStage.State.IsWreck)
-            {
-                bool allowOnWreck =
-                    low == "exit" ||
-                    low == "status" ||
-                    low == "look" ||
-                    low == "mind card" ||
-                    low == "sim" ||
-                    low.StartsWith("sim ", StringComparison.Ordinal) ||
-                    low.StartsWith("say ", StringComparison.Ordinal);
-                if (!allowOnWreck)
-                {
-                    Hud?.FloatingCallouts?.ShowCallout("RIG WRECKED — MACRO BLOCKED", new Color(1f, 0.42f, 0.34f, 1f), 1.6f);
-                    return false;
-                }
             }
 
             if (SpaceStage != null && SpaceStage.IsHullWrecked &&
@@ -4360,14 +4343,9 @@ namespace TacSim.Core
             if (Audio != null) Audio.PlayUiClick();
             string safeLabel = string.IsNullOrWhiteSpace(label) ? trimmed : label.Trim();
             Hud?.FloatingCallouts?.ShowCallout($"MACRO: {safeLabel.ToUpperInvariant()}", new Color(0.45f, 0.92f, 1f, 1f), 1.5f);
-            if (inActiveArena)
-                HandleArenaCockpitVerb(trimmed);
-            else
-            {
-                _sendsMacro = true;
-                try { ExecutePlayerCommand(trimmed); }
-                finally { _sendsMacro = false; }
-            }
+            _sendsMacro = true;
+            try { ExecutePlayerCommand(trimmed); }
+            finally { _sendsMacro = false; }
             return true;
         }
 

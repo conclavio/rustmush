@@ -119,6 +119,29 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "RA", "RB", "RC", "RD", "RG" }, TacSimSquadWords.Support(Fight).Select(choice => choice.Id));
         }
 
+        /// <summary>The server makes an order to support oneself into one to engage, so a machine would be sent to fight.</summary>
+        [Test]
+        public void NobodyIsOfferedToSupportItself()
+        {
+            string[] Offered() => TacSimSquadWords.Support(Fight).Select(choice => choice.Id).ToArray();
+            Sit(Lead());
+            Fight.SquadPicked = "red-1";
+            CollectionAssert.AreEqual(new[] { "RA", "RD" }, Offered());
+            Fight.SquadPicked = "red-2";
+            CollectionAssert.AreEqual(new[] { "RA", "RB", "RC" }, Offered());
+            Fight.SquadPicked = null;
+            CollectionAssert.AreEqual(new[] { "RA", "RB", "RC", "RD" }, Offered(), "one of them for the others");
+            var pair = Lead(@"{ ""match"": 9, ""command"": { ""squads"": [], ""wingman"": ""RF"" } }");
+            var contacts = pair["contacts"].AsArray();
+            contacts.RemoveAll(one => one.Str("relation") is "own" or "friend");
+            foreach (string friend in new[] { "RF", "RG" }) contacts.Add(contacts[0].Clone().With($@"{{ ""id"": ""{friend}"", ""designator"": ""{friend}"", ""relation"": ""friend"" }}"));
+            Sit(pair);
+            CollectionAssert.AreEqual(new[] { "RA", "RG" }, Offered(), "also not as a friend on the sensors");
+            pair["match"] = JsonNode.FromLong(10);
+            Sit(pair.With(@"{ ""command"": { ""squads"": [{ ""id"": ""red-1"", ""units"": [""RF""] }], ""wingman"": null } }"));
+            CollectionAssert.AreEqual(new[] { "RA", "RG" }, Offered());
+        }
+
         [Test]
         public void TheTickGoesWithFourOrdersAndIsDimOverTheOthers()
         {

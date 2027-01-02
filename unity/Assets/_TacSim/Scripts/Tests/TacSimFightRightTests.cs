@@ -209,18 +209,22 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheReadingAgesWithoutAFrameAndASightOfItStopsAtThreeSeconds()
+        public void TheReadingAgesWithoutAFrameAndTheSightOfItIsThatOfTheFrame()
         {
             Push(Biped());
             Tick(2f);
             StringAssert.Contains("read 17 s ago", Card.Words);
-            StringAssert.Contains("seen 2 s ago", Card.Words);
+            StringAssert.Contains("seen just now", Card.Words);
             Tick(9f);
             StringAssert.Contains("read 26 s ago", Card.Words);
-            StringAssert.Contains("seen 3 s ago", Card.Words);
+            StringAssert.Contains("seen just now", Card.Words, "it is seen again and again, and the server sends no frame for that");
             // The same frame again, as after a read order, is as old as it was.
             Push(Biped());
             StringAssert.Contains("read 26 s ago", Card.Words);
+            Push(Target(@"{ ""age_ms"": 2400 }"));
+            StringAssert.Contains("seen 2 s ago", Card.Words);
+            Push(Target(@"{ ""age_ms"": 7000 }"));
+            StringAssert.Contains("seen 3 s ago", Card.Words);
         }
 
         [Test]
@@ -467,11 +471,31 @@ namespace TacSim.Tests
             Push(ScreenPictures.Eleven());
             foreach (string row in List.RowWords) Assert.IsTrue(new[] { "hostile", "not told apart", "friend", "neutral", "wreck" }.Any(row.Contains), $"the side is never cut: {row}");
             StringAssert.Contains("… · hostile", List.RowWords.Single(row => row.StartsWith("BK")), "the name of the machine is");
-            Assert.AreEqual("104 m · 045°", TacSimContactList.Far(frame, One("BA"), 100L), "the lock has the finer distance");
-            Assert.AreEqual("320 m · seen 2 s ago", TacSimContactList.Far(frame, One("BC"), 2_400L));
-            Assert.AreEqual("150 m · 030°", TacSimContactList.Far(frame, One("RD"), null));
+            string Far(string name, long? age)
+            {
+                var one = One(name);
+                one.AgeMs = age;
+                return TacSimContactList.Far(frame, one);
+            }
+            Assert.AreEqual("104 m · 045°", Far("BA", 100L), "the lock has the finer distance");
+            Assert.AreEqual("320 m · seen 2 s ago", Far("BC", 2_400L));
+            Assert.AreEqual("150 m · 030°", Far("RD", null));
             Push(Target(@"{ ""cell"": null, ""range_m"": null, ""bearing_deg"": null }").With(@"{ ""lock_range_m"": null }"));
             StringAssert.Contains("BA | ", List.RowWords[0], "one that nobody can place is on the list all the same");
+        }
+
+        [Test]
+        public void AParkedMachineKeepsTheBearingsOfWhatItSeesAllTheTime()
+        {
+            // The sensors see it anew each second and the age starts again, so the whole seconds of it never change and the server sends nothing.
+            var frame = ScreenPictures.Eleven().With(@"{ ""lock"": null }");
+            foreach (var one in frame["contacts"].AsArray()) one["age_ms"] = JsonNode.FromLong(0);
+            Push(frame);
+            var rows = List.RowWords.ToList();
+            StringAssert.DoesNotContain("seen", string.Join("\n", rows));
+            Tick(10f);
+            Tick();
+            CollectionAssert.AreEqual(rows, List.RowWords);
         }
 
         [Test]

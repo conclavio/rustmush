@@ -58,17 +58,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AFriendAndANeutralCanBeLockedAndAWreckCannot()
-        {
-            var frame = Frame("BA", Eleven);
-            bool Can(string name) => TacSimContacts.CanLock(frame, TacSimContacts.Named(frame, name));
-            Assert.IsTrue(Can("RB") && Can("N1") && Can("X4") && Can("bb"));
-            Assert.IsFalse(Can("BW"), "a wreck");
-            Assert.IsFalse(Can("BA"), "the lock has it");
-            Assert.IsFalse(Can("ZZ"), "nobody has this name");
-        }
-
-        [Test]
         public void AWreckHasNoSensors()
         {
             var json = TacSimFightFrameTests.Json("cockpit_frame");

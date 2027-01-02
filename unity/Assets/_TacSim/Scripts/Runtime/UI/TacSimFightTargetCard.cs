@@ -160,8 +160,8 @@ namespace TacSim.UI
             string read = Kind == TacSimFightTarget.HostileUnread ? TacSimFightWords.NoReading
                 : Kind == TacSimFightTarget.Hostile && Target.Read.AgeMs is { } age ? TacSimFightWords.Read(_fight.Clock.Age(age, TacSimFight.Now)) : null;
             _pen.Text(read, Side, y, wide, ink: TacSimPalette.TextSecondary);
+            // As the newest frame has it. It is not counted on: the server sends another frame as soon as the age passes a second, and none while the contact is seen again and again.
             if (!(Target.AgeMs is { } seen)) return;
-            seen = _fight.Clock.Age(seen, TacSimFight.Now);
             string words = TacSimFightWords.Seen(seen);
             var ink = seen < TacSimFightWords.OldAfterMs ? TacSimPalette.TextMuted : TacSimPalette.Text;
             if (read == null) _pen.Text(words, Side, y, wide, ink: ink);

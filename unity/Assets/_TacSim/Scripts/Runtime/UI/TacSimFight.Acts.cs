@@ -37,9 +37,14 @@ namespace TacSim.UI
         /// <summary>Which control asked about a neutral. It is the one that waits, and any of them is the answer.</summary>
         private string _askedBy;
         private (string Words, int Presses) _refusedLater;
+        /// <summary>An act that another window or a press in the view gave while it was off. It is formed anew at each draw, so its reason is the one of now.</summary>
+        private (Func<TacSimAct> Act, float At, int Presses)? _off;
 
         /// <summary>What the server refused, whole, until the next press of anything: at once as a line, or a moment later in a frame. Null for nothing.</summary>
         internal string Notice => (_went.Id != null ? Refusals.Of(_went.Id) : null) ?? (_refusedLater.Words is { Length: > 0 } words && _refusedLater.Presses == TacSimKitDesk.Presses ? words : null);
+
+        /// <summary>Why the act that was given last is off, for a moment and only while that is so. It is the client's own word and no refusal. Null for nothing.</summary>
+        internal string WhyOff => _off is { } off && off.Presses == TacSimKitDesk.Presses && Time.unscaledTime - off.At <= HearSeconds ? off.Act()?.Reason : null;
 
         private static bool IsShot(string id) => id == FireId || id == VolleyId || id.StartsWith(GunId, StringComparison.Ordinal);
 
@@ -92,6 +97,9 @@ namespace TacSim.UI
 
         private string WhyNoTarget => Target == null ? TacSimFightWords.NoTarget : Target.IsWreck ? TacSimFightWords.IsWreck(Target.Name) : Target.Side == TacSimFightSide.Friend ? TacSimFightWords.IsFriend(Target.Name) : null;
 
+        /// <summary>It never had any, or all that it had are shot off. Null while one is left.</summary>
+        private string WhyNoGuns => State.Guns.Count == 0 && !(Frame?.Guns.Count > 0) ? TacSimFightWords.NoGuns : Frame?.Guns.Count == 0 ? TacSimFightWords.AllLost : null;
+
         private string WhyNoShot(TacSimGunNow gun) => First(State.WhyNoPower, gun?.Word == TacSimGunWord.Lost ? TacSimFightWords.WhyNot(gun, Frame) : null,
             WhyNoTarget, gun == null ? null : TacSimFightWords.WhyNot(gun, Frame));
 
@@ -112,8 +120,8 @@ namespace TacSim.UI
         }
 
         /// <summary>A bare `FIRE` fires the main gun, by the rule of the server, and so does the space key. It is never on its way: the press stays as often as the finger wants.</summary>
-        internal TacSimAct Fire => Shot(Act(FireId, "Fire", "fire", State.Guns.Count == 0 ? TacSimFightWords.NoGuns : First(State.WhyNoPower, State.Main == null ? TacSimFightWords.AllLost : null, WhyNoShot(State.Main)), cap: "Space"));
-        internal TacSimAct Volley => Shot(Act(VolleyId, "Volley", "fire all", State.Guns.Count == 0 ? TacSimFightWords.NoGuns : First(State.WhyNoPower, WhyNoTarget, State.Guns.Any(gun => gun.CanFire) ? null : TacSimFightWords.NoGunNow), cap: "G"));
+        internal TacSimAct Fire => Shot(Act(FireId, "Fire", "fire", State.Guns.Count == 0 ? TacSimFightWords.NoGuns : First(State.WhyNoPower, WhyNoGuns, WhyNoShot(State.Main)), cap: "Space"));
+        internal TacSimAct Volley => Shot(Act(VolleyId, "Volley", "fire all", State.Guns.Count == 0 ? TacSimFightWords.NoGuns : First(State.WhyNoPower, WhyNoGuns, WhyNoTarget, State.Guns.Any(gun => gun.CanFire) ? null : TacSimFightWords.NoGunNow), cap: "G"));
 
         /// <summary>The gun of a slot, from 1. Its key is the number of the slot, whatever else there is.</summary>
         internal TacSimAct Shoot(int number) => !(Gun(number) is { } gun) ? null
@@ -129,7 +137,7 @@ namespace TacSim.UI
         internal bool NumbersRest => Time.unscaledTime - _shownAt < KeysRest;
 
         internal TacSimAct Gate => Frame?.FireIsFree == false ? Act(GateId, "Free fire", "fire free", WhyNoGate, cap: "F") : Act(GateId, "Hold fire", "fire hold", WhyNoGate, cap: "F");
-        private string WhyNoGate => First(WhyWreck, Frame?.Guns.Count == 0 ? TacSimFightWords.NoGuns : null);
+        private string WhyNoGate => First(WhyWreck, WhyNoGuns);
 
         internal TacSimAct Startup
         {
@@ -224,17 +232,25 @@ namespace TacSim.UI
             get
             {
                 string call = Frame?.Callsign, scored = Frame?.ShipSim?.Drill != null ? TacSimFightWords.NotScored : string.Empty;
-                string names = State.Where != TacSimFightWhere.Bay ? TacSimFightWords.LeavesCenter(call)
+                // No mind flies a wreck on.
+                string names = State.Where != TacSimFightWhere.Bay ? Frame?.IsWreck == true ? TacSimFightWords.LeavesOthers : TacSimFightWords.LeavesCenter(call)
                     : (Frame?.ShipSim?.Others switch { true => TacSimFightWords.LeavesOthers, false => TacSimFightWords.LeavesAndEnds, _ => TacSimFightWords.Leaves(call) }) + scored;
                 return Act(ExitId, "Exit", "exit", State.Where == TacSimFightWhere.Field ? TacSimFightWords.NotInField : null, names, kind: TacSimKitKind.Destructive);
             }
         }
 
         /// <summary>
-        /// What becomes of the match when the player leaves the game now. Aboard a ship the server takes whoever goes out of the pod, and ends the match of the last one.
-        /// Elsewhere the mind of the machine flies on.
+        /// What becomes of the machine when the player leaves the game now. Aboard a ship the server takes whoever goes out of the pod, and ends the match of the last one.
+        /// In the center the mind of the machine flies on and `BOARD` in the team room takes it back. In a field the server seats the pilot again by itself. No mind flies a wreck.
         /// </summary>
-        internal string FateOfUnit => State.Where != TacSimFightWhere.Bay ? TacSimFightWords.QuitsToMind : Frame?.ShipSim?.Others switch { true => TacSimFightWords.QuitsOthers, false => TacSimFightWords.QuitsAndEnds, _ => TacSimFightWords.QuitsPod };
+        internal string FateOfUnit => TacSimFightState.WhereIs(Frame, Room) switch
+        {
+            TacSimFightWhere.Center => Frame?.IsWreck == true ? TacSimFightWords.QuitsOthers : TacSimFightWords.QuitsToMind,
+            TacSimFightWhere.Field => Frame?.IsWreck == true ? TacSimFightWords.OwnWreck : TacSimFightWords.QuitsField,
+            _ => FateInBay,
+        };
+
+        private string FateInBay => Frame?.ShipSim?.Others switch { true => TacSimFightWords.QuitsOthers, false => TacSimFightWords.QuitsAndEnds, _ => TacSimFightWords.QuitsPod };
 
         /// <summary>Under `Exit`, while it stands at rest.</summary>
         internal string ExitMeans => State.Where == TacSimFightWhere.Bay && Frame?.ShipSim?.Others == false ? "ends it" : "for good";
@@ -272,7 +288,7 @@ namespace TacSim.UI
                 // `FIRE ALL OFF` takes the rules that hold fire as well, and each line counts against a limit of the arena.
                 if (fires.Count > 0) return Act(RuleFireId, $"Remove {TacSimFightWords.Count(fires.Count, "fire rule")}", Rules.Any(rule => rule.Holds) ? string.Join("\n", fires.Select(Off)) : "FIRE ALL OFF", WhyWreck, cap: "Shift F");
                 int needs = Frame?.Guns.Count ?? 0;
-                return Act(RuleFireId, $"Fire by rule at {Percent}%", $"FIRE ALL WHEN odds >= {Percent} AND target = best_hostile", First(WhyWreck, needs == 0 ? TacSimFightWords.NoGuns : WhyNoSlots(needs)), cap: "Shift F");
+                return Act(RuleFireId, $"Fire by rule at {Percent}%", $"FIRE ALL WHEN odds >= {Percent} AND target = best_hostile", First(WhyWreck, WhyNoGuns, WhyNoSlots(needs)), cap: "Shift F");
             }
         }
 
@@ -411,31 +427,36 @@ namespace TacSim.UI
             string rest = string.Join(" ", words.Skip(1));
             switch (words[0].ToLowerInvariant())
             {
-                case "exit" when words.Length == 1: return Took(Exit);
-                case "startup" when words.Length == 1: return Took(Startup);
-                case "scan" when words.Length == 1 || rest.Equals(Target?.Name, StringComparison.OrdinalIgnoreCase): return Took(Scan);
-                case "lock" when words.Length == 2: return Took(Lock(words[1]));
+                case "exit" when words.Length == 1: return Took(() => Exit);
+                case "startup" when words.Length == 1: return Took(() => Startup);
+                case "scan" when words.Length == 1 || rest.Equals(Target?.Name, StringComparison.OrdinalIgnoreCase): return Took(() => Scan);
+                case "lock" when words.Length == 2: return Took(() => Lock(words[1]));
                 case "drive" when words.Length == 2:
-                    return Took(words[1].Split(',') is { Length: 2 } at && int.TryParse(at[0], out int x) && int.TryParse(at[1], out int y) ? DriveTo(x, y) : DriveTo(words[1].ToUpperInvariant()));
-                case "fire" when words.Length == 1: return Took(Fire);
+                    return Took(words[1].Split(',') is { Length: 2 } at && int.TryParse(at[0], out int x) && int.TryParse(at[1], out int y) ? () => DriveTo(x, y) : () => DriveTo(words[1].ToUpperInvariant()));
+                case "fire" when words.Length == 1: return Took(() => Fire);
                 case "fire" when words.Length == 2:
                     string gun = words[1].ToLowerInvariant();
-                    if (gun == "all") return Took(Volley);
-                    if (gun == "hold" || gun == "free") return Gate.Command != $"fire {gun}" || Took(Gate);
+                    if (gun == "all") return Took(() => Volley);
+                    if (gun == "hold" || gun == "free") return Gate.Reason == null && Gate.Command != $"fire {gun}" || Took(() => Gate);
                     int slot = State.Guns.ToList().FindIndex(one => one.Id == gun);
-                    return slot >= 0 && Took(Shoot(slot + 1));
+                    return slot >= 0 && Took(() => Shoot(slot + 1));
                 // Alone it turns the jammer over, as the key does.
-                case "emcon" when words.Length == 1: return Took(Jammer);
+                case "emcon" when words.Length == 1: return Took(() => Jammer);
                 case "order": return TakesOrder(words);
+                // Both end the match for others too, so they ask from everywhere. Where the screen does not offer them, the server says why.
+                case "sim" when rest.Equals("concede", StringComparison.OrdinalIgnoreCase): return Concede.Offered && Took(() => Concede);
+                case "sim" when rest.Equals("abort", StringComparison.OrdinalIgnoreCase): return Abort.Offered && Took(() => Abort);
                 default: return false;
             }
         }
 
-        /// <summary>The act as another window gives it: it goes as if it were pressed here, and one that is off says why on the line of alerts.</summary>
-        internal bool Took(TacSimAct act)
+        /// <summary>The act as another window gives it: it goes as if it were pressed here, and one that is off says why on the line of alerts, for as long as that holds.</summary>
+        internal bool Took(Func<TacSimAct> form)
         {
+            var act = form();
+            _off = null;
             if (act != null && Acts.CanGo(act)) Acts.Press(act);
-            else if (act?.Reason != null) _refusedLater = (act.Reason, TacSimKitDesk.Presses);
+            else if (act?.Reason != null) _off = (form, Time.unscaledTime, TacSimKitDesk.Presses);
             Touch();
             return true;
         }
@@ -448,7 +469,7 @@ namespace TacSim.UI
             string what = words[2].ToLowerInvariant();
             if (Array.IndexOf(new[] { "engage", "advance", "hold", "screen", "withdraw", "support", "release" }, what) < 0) return false;
             if (Frame.Detachment == null) SquadPicked = words[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? null : words[1].ToLowerInvariant();
-            return Took(Order(what, words.Length > 3 ? words[3].ToUpperInvariant() : null));
+            return Took(() => Order(what, words.Length > 3 ? words[3].ToUpperInvariant() : null));
         }
     }
 }

@@ -175,6 +175,12 @@ namespace TacSim.Tests
             Assert.AreEqual(("fire is free", "fire is held"), (Under(true, 0), Under(false, 0)));
             Assert.AreEqual(("1 rule fires", "2 rules fire"), (Under(true, 1), Under(true, 2)));
             Assert.AreEqual(("1 rule waits", "2 rules wait"), (Under(false, 1), Under(false, 2)));
+            Sit(Calm(@"{ ""rules"": [] }"));
+            Push(Calm(@"{ ""rules"": [], ""weapons"": null }"));
+            Assert.AreEqual("F Hold fire | all lost (off)", SlotWords.Single(one => one.StartsWith("F ")));
+            Slots.Bar.PointForTests(TacSimFight.GateId);
+            Tick();
+            StringAssert.StartsWith("(All guns are lost.)", Line.Words);
         }
 
         [Test]

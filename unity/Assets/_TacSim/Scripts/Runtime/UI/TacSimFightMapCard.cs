@@ -137,7 +137,7 @@ namespace TacSim.UI
                 if (one.At is { } there)
                     things.Add(new TacSimMapThing
                     {
-                        Key = one.Id, Meters = there, Contact = TacSimContactMarks.Of(one), Name = one.Name, NameAtEdge = Join(one.Name, one.RangeM is { } range ? $"{range} m" : Distance(own, there)),
+                        Key = one.Id, Meters = there, Contact = TacSimContactMarks.Of(one), Name = one.Name, NameAtEdge = Join(one.Name, TacSimFightParts.DistanceTo(frame, one) ?? Distance(own, there)),
                         Rank = one.Id == frame.LockId ? 1 : one.IsWreck ? 8 : one.Side switch { TacSimFightSide.Hostile => 4, TacSimFightSide.NotToldApart => 5, TacSimFightSide.Friend => 6, _ => 7 },
                         Keeps = one.Id == frame.LockId, IsRinged = one.Id == frame.LockId, StaysAtEdge = !one.IsWreck && one.Side != TacSimFightSide.Friend,
                     });
@@ -156,7 +156,7 @@ namespace TacSim.UI
             {
                 View = ViewOf(ground, size, own), Zone = zone,
                 Ways = own is { } at && frame.Goal is { } goal ? new[] { (at, TacSimFightMapData.Middle(goal), TacSimPalette.Cyan) } : Array.Empty<(Vector2, Vector2, Color)>(),
-                Ring = own is { } from && frame.SightM > 0 ? (from, (float)frame.SightM.Value, $"sight {frame.SightM} m") : ((Vector2, float, string)?)null,
+                Ring = own is { } from && !frame.IsWreck && frame.SightM > 0 ? (from, (float)frame.SightM.Value, $"sight {frame.SightM} m") : ((Vector2, float, string)?)null,
             };
         }
 
@@ -220,14 +220,15 @@ namespace TacSim.UI
                 if (key != null)
                 {
                     if (Frame.Contacts.FirstOrDefault(one => one.Id == key) is { } one)
-                        return Join(one.Name, TacSimFightWords.Machine(one.UnitType), one.IsWreck ? "wreck" : TacSimContacts.WordOf(one.Side), one.RangeM is { } range ? $"{range} m" : null);
+                        return Join(one.Name, TacSimFightWords.Machine(one.UnitType), one.IsWreck ? "wreck" : TacSimContacts.WordOf(one.Side), TacSimFightParts.DistanceTo(Frame, one));
                     if (ground.Places.FirstOrDefault(place => place.Letter == key) is { } there) return Join(there.Letter, there.Name, Distance(_fight.At, there.At));
                 }
                 return _over is { } cell ? Join(ground.WordAt(cell.X, cell.Y) ?? NotLoaded, TacSimFightWords.Square(cell)) : null;
             }
         }
 
-        /// <summary>The names of the places on as many lines as there are, each name whole, and the reach of the sight behind them.</summary>
+        /// <summary>The names of the places on as many lines as there are, each name whole, and the reach of the sight behind them.
+        /// A wreck has no sensors, as the card of the contacts says.</summary>
         private void DrawFoot()
         {
             string under = Under;
@@ -235,7 +236,7 @@ namespace TacSim.UI
             _under.text = under ?? string.Empty;
             TacSimKitWords.Stand(_under.rectTransform, Pad, 0f, _wide - 2f * Pad, _foot - 3f);
             bool isHigh = _foot >= FootHeight;
-            string sight = Frame?.SightM is { } reach ? reach > 0 ? $"sight {reach} m" : NoSight : null;
+            string sight = Frame is { IsWreck: false, SightM: { } reach } ? reach > 0 ? $"sight {reach} m" : NoSight : null;
             var left = (isHigh && Ground != null ? Ground.Places.Select(place => $"{place.Letter} {place.Name}") : Array.Empty<string>()).Append(sight).Where(words => words != null).ToList();
             const string between = "    ";
             for (int i = 0; i < _names.Length; i++)

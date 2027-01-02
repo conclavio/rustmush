@@ -54,7 +54,7 @@ namespace TacSim.UI
             }
             else
             {
-                now.Title = Played(frame, fight.Size);
+                now.Title = TacSimFightWords.Played(frame, fight.Size, " · ") ?? "Match";
                 if (left is { } rest) (now.Time, now.TimeName, now.TimeWord, now.IsShort) = (TacSimFightWords.Clock(rest), "Left", "left", isShort);
             }
             if (frame.Objective is { } zone)
@@ -75,14 +75,6 @@ namespace TacSim.UI
 
         /// <summary>A time that is left is rounded up, so that it reads 0 only when nothing is left.</summary>
         private static long Up(long ms) => (ms + 999L) / 1_000L;
-
-        /// <summary>`Hold · 6 v 6`. Without a running match in the newest answer nobody knows the size, and a range has no two sides.</summary>
-        internal static string Played(TacSimFightFrame frame, (int Red, int Blue)? size)
-        {
-            string mode = TacSimFightWords.Inside(frame.Mode);
-            mode = mode.Length == 0 ? "Match" : char.ToUpperInvariant(mode[0]) + mode.Substring(1);
-            return size is { } sides && frame.Mode != "range" ? $"{mode} · {sides.Red} v {sides.Blue}" : mode;
-        }
     }
 
     /// <summary>

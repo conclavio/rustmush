@@ -267,7 +267,9 @@ namespace TacSim.UI
 
         private void LeaveSeat()
         {
-            (Frame, SetKph, EndWords, _refusedLater, _askedBy, _slotPicked, _squadPicked) = (null, null, null, default, null, null, null);
+            (Frame, SetKph, EndWords, _refusedLater, _off, _askedBy, _slotPicked, _squadPicked) = (null, null, null, default, null, null, null, null);
+            // A first press was for this match and this machine. The sentence of `Abort` names neither, so it would be the same act in the next one.
+            Acts.Disarm();
             Clock.Forget();
             _guns.Forget();
         }
@@ -285,6 +287,12 @@ namespace TacSim.UI
             if (shows != IsShown) Turn(shows);
             if (!shows) return;
             Acts.TickInFrame();
+            // Its moment is over, or it is on again.
+            if (_off != null && WhyOff == null)
+            {
+                _off = null;
+                Touch();
+            }
             if (_keysWereTaken != KeysAreTaken) Touch();
             // The panel lies over the strip with their buttons.
             if (IsBesidePanel) (MoreIsOpen, PlacesAreOpen) = (false, false);
@@ -337,6 +345,7 @@ namespace TacSim.UI
             if (!IsShown) return;
             (_placed, _drawnAt, _keysWereTaken) = (SizeNow(), Time.unscaledTime, KeysAreTaken);
             State = TacSimFightState.Of(new TacSimFightState.Input { Frame = Frame, Ground = Ground, Room = Room, Clock = Clock, Guns = _guns, Now = Now, Refused = Notice });
+            State.Say(WhyOff);
             Contacts = TacSimContacts.Ordered(Frame);
             DrawLeft();
             DrawColumn();

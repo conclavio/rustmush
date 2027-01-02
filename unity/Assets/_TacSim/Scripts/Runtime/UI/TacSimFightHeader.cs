@@ -38,16 +38,7 @@ namespace TacSim.UI
         internal static string Kicker(TacSimFightFrame frame, TacSimFightWhere where, (int Red, int Blue)? size)
         {
             if (where == TacSimFightWhere.Field) return Join(frame.Campaign?.No is { } no ? $"Open field {no}" : "Open field", frame.Campaign?.Site);
-            return Join(where == TacSimFightWhere.Bay ? "Onboard simulator" : "Simulator center", where == TacSimFightWhere.Bay ? frame.ShipSim?.Hull : null, Played(frame, size));
-        }
-
-        /// <summary>`Hold 6 v 6`. Without a running match in the newest answer nobody knows the size, and a range has no two sides.</summary>
-        internal static string Played(TacSimFightFrame frame, (int Red, int Blue)? size)
-        {
-            string mode = TacSimFightWords.Inside(frame.Mode);
-            if (mode.Length == 0) return null;
-            mode = char.ToUpperInvariant(mode[0]) + mode.Substring(1);
-            return size is { } sides && frame.Mode != "range" ? $"{mode} {sides.Red} v {sides.Blue}" : mode;
+            return Join(where == TacSimFightWhere.Bay ? "Onboard simulator" : "Simulator center", where == TacSimFightWhere.Bay ? frame.ShipSim?.Hull : null, TacSimFightWords.Played(frame, size, " "));
         }
 
         /// <summary>`near The Ford` within 300 m of it, and else the square. Null while nobody knows either.</summary>

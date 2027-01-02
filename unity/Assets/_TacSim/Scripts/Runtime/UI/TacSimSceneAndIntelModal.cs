@@ -1396,7 +1396,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
-                if (_fight?.IsShown == true) _fight.Took(_fight.Scan);
+                if (_fight?.IsShown == true) _fight.Took(() => _fight.Scan);
                 return;
             }
             OnOrdersDeskRequested?.Invoke();
@@ -1406,7 +1406,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
-                if (_fight?.IsShown == true) _fight.Took(_fight.Jammer);
+                if (_fight?.IsShown == true) _fight.Took(() => _fight.Jammer);
                 return;
             }
             _contactsFeed.Refresh();
@@ -1418,7 +1418,7 @@ namespace TacSim.UI
             {
                 _selectedContactId = rawContactId;
                 // Any contact but a wreck, a friend or a neutral too, as on the list of the screen. It asks there where a rule would fire.
-                if (_fight.Lock(rawContactId) is { } act && _fight.Acts.CanGo(act)) _fight.Took(act);
+                if (_fight.Lock(rawContactId) is { } act && _fight.Acts.CanGo(act)) _fight.Took(() => act);
                 RefreshContactsUi();
                 return;
             }
@@ -2357,7 +2357,7 @@ namespace TacSim.UI
             if (_refreshOrEmconBtn != null) _refreshOrEmconBtn.interactable = _fight.Acts.CanGo(_fight.Jammer);
             if (_refreshOrEmconBtnLabel != null) _refreshOrEmconBtnLabel.text = _fight.Jammer.Label.ToUpperInvariant();
 
-            string sight = frame.SightM is { } reach ? reach > 0 ? $"Sight {reach} m" : "No sight" : null;
+            string sight = frame.IsWreck ? null : frame.SightM is { } reach ? reach > 0 ? $"Sight {reach} m" : "No sight" : null;
             if (_contactsHeaderText != null) _contactsHeaderText.text = Joined("ON YOUR SENSORS", TacSimFightWords.Count(frame.Contacts.Count, "contact"), sight);
 
             var contacts = _fight.Contacts;
@@ -2369,7 +2369,7 @@ namespace TacSim.UI
                 bool isLocked = one.Id == frame.LockId;
                 slot.ContactId = one.Name;
                 slot.Label.text = $"<b>{Plain(one.Name)}</b>  " + Joined(Plain(TacSimFightWords.Machine(one.UnitType)), one.IsWreck ? "wreck" : TacSimContacts.WordOf(one.Side), isLocked ? "the lock" : null,
-                    ((isLocked ? frame.LockRangeM : null) ?? one.RangeM) is { } range ? $"{range} m" : null, one.BearingDeg is { } bearing ? $"{bearing:000}°" : null, one.Aspect.Length > 0 ? $"{Plain(one.Aspect)} to you" : null, one.Moves == true ? "moves" : one.Moves == false ? "stands" : null, Plain(one.Health));
+                    TacSimFightParts.DistanceTo(frame, one), one.BearingDeg is { } bearing ? $"{bearing:000}°" : null, TacSimFightParts.FacingOf(one), TacSimFightParts.MotionOf(one), Plain(TacSimFightParts.HealthOf(one)));
                 slot.Background.color = isLocked ? new Color(0.18f, 0.34f, 0.46f, 0.96f) : new Color(0.08f, 0.14f, 0.22f, 0.92f);
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
             }
@@ -2384,7 +2384,7 @@ namespace TacSim.UI
 
             var lines = new List<string>
             {
-                "<b>SENSORS</b>  " + Joined(sight, frame.JammerOn is { } on ? on ? "jammer on" : "jammer off" : null, frame.ReachPercent is { } left ? $"sight jammed, {left}% of its reach left" : null),
+                "<b>SENSORS</b>  " + Joined(frame.IsWreck ? TacSimFightWords.NoSensors : sight, frame.JammerOn is { } on ? on ? "jammer on" : "jammer off" : null, frame.ReachPercent is { } left ? $"sight jammed, {left}% of its reach left" : null),
             };
             if (_fight.Detachment is { } all)
             {
@@ -2393,7 +2393,7 @@ namespace TacSim.UI
             }
             else if (_fight.IsUnreadable) lines.Add(TacSimFightWords.NotReadable);
             if (focus != null)
-                lines.Add($"<b>{Plain(focus.Name)}</b>  " + Joined(Plain(TacSimFightWords.Machine(focus.UnitType)), focus.IsWreck ? "wreck" : TacSimContacts.WordOf(focus.Side), (focus.Id == frame.LockId ? frame.LockRangeM : null) is { } near ? $"{near} m" : focus.RangeM is { } far ? $"{far} m" : null, focus.Health != null ? Plain(focus.Health) : focus.Read == null ? "no reading yet" : null));
+                lines.Add($"<b>{Plain(focus.Name)}</b>  " + Joined(Plain(TacSimFightWords.Machine(focus.UnitType)), focus.IsWreck ? "wreck" : TacSimContacts.WordOf(focus.Side), TacSimFightParts.DistanceTo(frame, focus), focus.IsWreck ? null : focus.Health != null ? Plain(focus.Health) : focus.Read == null ? "no reading yet" : null));
             else if (frame.Mind != null) lines.Add("<b>MIND</b>  " + Joined(Plain(frame.Mind.Name), frame.Mind.IsBuiltIn ? "the built-in mind flies" : Plain(frame.Mind.Profile), Plain(frame.Posture), TacSimFightWords.Count(frame.Rules.Count, "rule")));
             _contactDetailText.text = string.Join("\n", lines);
         }

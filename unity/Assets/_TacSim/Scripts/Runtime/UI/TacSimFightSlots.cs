@@ -25,7 +25,7 @@ namespace TacSim.UI
             var exit = fight.Exit;
             // It has no key, and the bar would give it the number of its slot.
             exit.Cap = string.Empty;
-            var rest = new[] { (fight.Scan, TacSimFightWords.LogSays), (fight.Gate, UnderGate(fight.Frame)), (fight.Camera, camera), (fight.Optics, optics), (exit, fight.State.Where == TacSimFightWhere.Field ? "no pod" : fight.ExitMeans) };
+            var rest = new[] { (fight.Scan, TacSimFightWords.LogSays), (fight.Gate, UnderGate(fight.Frame, fight.State.Guns.Count > 0)), (fight.Camera, camera), (fight.Optics, optics), (exit, fight.State.Where == TacSimFightWhere.Field ? "no pod" : fight.ExitMeans) };
             for (int i = 0; i < rest.Length; i++) slots.Add(new TacSimSlot { Act = rest[i].Item1, Second = rest[i].Item2, Share = Shares[FirstLetter + i] });
             return slots;
         }
@@ -53,13 +53,14 @@ namespace TacSim.UI
         }
 
         /// <summary>What the switch does now to the player's own rules. A shot of the hand goes out either way.</summary>
-        internal static string UnderGate(TacSimFightFrame frame)
+        /// <param name="hadGuns">The machine has slots for guns, also when all of them are shot off.</param>
+        internal static string UnderGate(TacSimFightFrame frame, bool hadGuns = false) => frame?.FireIsFree == null ? string.Empty
+            : frame.Guns.Count == 0 ? hadGuns ? "all lost" : "no guns" : UnderGate(frame.FireIsFree == true, frame.Rules.Count(rule => rule.Fires));
+
+        internal static string UnderGate(bool isFree, int rules)
         {
-            if (frame == null || frame.FireIsFree == null) return string.Empty;
-            if (frame.Guns.Count == 0) return "no guns";
-            int rules = frame.Rules.Count(rule => rule.Fires);
-            string one = rules == 1 ? "s" : string.Empty;
-            return rules == 0 ? frame.FireIsFree == true ? "fire is free" : "fire is held" : $"{TacSimFightWords.Count(rules, "rule")} {(frame.FireIsFree == true ? "fire" : "wait")}{one}";
+            if (rules == 0) return isFree ? "fire is free" : "fire is held";
+            return $"{TacSimFightWords.Count(rules, "rule")} {(isFree ? "fire" : "wait")}{(rules == 1 ? "s" : string.Empty)}";
         }
 
         /// <summary>What stands under the pointer on a slot: the full load of a gun, and why an act is off. Null for nothing.</summary>

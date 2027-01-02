@@ -788,8 +788,10 @@ What it does is in [07](07-unity-client.md#the-fight). The pictures to put besid
 | 16a-5 | `fight-more`, `fight-more-cold`, `fight-concede`, `rules-none`, `rules-four`, `rules-six`, `rules-percent` |
 | 16b-1 | `squad-leader`, `squad-two`, `squad-ordered`, `squad-run-out`, `squad-holds-fire`, `squad-places`, `squad-support`, `squad-refused`, `squad-unread`, `squad-pair` |
 | 16b-2 | `squad-to-me`, `squad-to-me-short`, `squad-answered` |
-| Without a board | `fight-hurt`, `fight-body-tank`, `fight-body-biped`, `fight-drill`, `fight-short`, `fight-wreck`, `fight-field`, `fight-field-line`, `fight-map-window`, `fight-no-map`, `fight-log-open`, `fight-optics`, `fight-jammer`, `fight-immobile`, `fight-exit-center`, `fight-exit-bay`, `fight-refused`, `fight-line-lost`, `fight-beside-panel`, `fight-alerts`, `fight-clean`, `fight-compact`, `rules-no-room`, `rules-rom`, `rules-and-order`, `fight-palette`, `fight-directory`, `fight-directory-now`, `fight-signals` |
+| Without a board | `fight-hurt`, `fight-body-tank`, `fight-body-biped`, `fight-drill`, `fight-short`, `fight-wreck`, `fight-field`, `fight-field-line`, `fight-map-window`, `fight-no-map`, `fight-log-open`, `fight-optics`, `fight-jammer`, `fight-immobile`, `fight-exit-center`, `fight-exit-bay`, `fight-refused`, `fight-line-lost`, `fight-beside-panel`, `fight-alerts`, `fight-clean`, `rules-no-room`, `rules-rom`, `rules-and-order`, `fight-palette`, `fight-directory`, `fight-directory-now`, `fight-signals` |
 | The parts alone | `kit-fight` |
+
+The compact HUD changes nothing in a fight, so it has no picture. A test holds that.
 
 ### What differs from the boards
 
@@ -822,6 +824,8 @@ The owner can overrule each.
 | None | | A drill says `14:41 until the match ends` too | The limit runs there as well, and no wait is hidden |
 | 16a-3 | Two rings around the machine | One, the sight, at its true size | The other one was the reach of a gun, and picked one |
 | None | | No tracer and no side when an own plate is hit. The edge of the picture lights at the side of the plate | The server names nobody, and the client had guessed the nearest one |
+| 16b-1 | `Support` with every unit | Who gets the order is not in the list where a squad or the one machine of a pair is picked | The server makes an order to support oneself into one to engage |
+| 16a | `seen 2 s ago` counted on | It is the age that the newest frame tells | The sensors see a contact anew each second and the server sends no frame for that. It sends one as soon as the age passes a second |
 | 16a-1 | The third size of the map reads `whole field` | `all loaded` while a large ground comes in windows | The rest is not loaded |
 
 ### What the player had in a fight and finds elsewhere

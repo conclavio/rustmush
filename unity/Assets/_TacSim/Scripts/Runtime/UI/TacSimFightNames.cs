@@ -78,7 +78,7 @@ namespace TacSim.UI
             var names = new List<One>();
             if (frame == null) return names;
             foreach (var one in fight.Contacts)
-                names.Add(new One { Key = one.Id, Contact = one.Name, Sign = TacSimContactMarks.Of(one), IsLock = one.Id == frame.LockId, Words = Join(one.Name, one.IsWreck ? "wreck" : null, one.RangeM is { } range ? TacSimFightWords.Distance(range) : null) });
+                names.Add(new One { Key = one.Id, Contact = one.Name, Sign = TacSimContactMarks.Of(one), IsLock = one.Id == frame.LockId, Words = Join(one.Name, one.IsWreck ? "wreck" : null, TacSimFightParts.DistanceTo(frame, one)) });
 
             string Far((int X, int Y) cell) => own is { } at ? TacSimFightWords.Distance(Vector2.Distance(at, TacSimFightMapData.Middle(cell))) : null;
             var zone = frame.Objective;

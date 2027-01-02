@@ -278,12 +278,16 @@ namespace TacSim.UI
             _modalRoot.SetActive(false);
         }
 
+        internal const string WalkHint = "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or walk there (`WALK`).", DriveHint = "`DRIVE` sends your machine there.";
+        private Text _dirHint;
+        internal string DirectoryHintSnapshot => _dirHint != null ? _dirHint.text : string.Empty;
+
         private void BuildDeckDirectoryTab(Transform parent)
         {
             var body = CreatePanel(parent, "TabDeckDirectory", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -92f), new Color(0.04f, 0.08f, 0.13f, 0.85f));
             _tabBodies[0] = body;
 
-            var hint = CreateText(body.transform, "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or walk there (`WALK`).", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
+            var hint = _dirHint = CreateText(body.transform, WalkHint, 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
             SetRect(hint.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -4f));
 
             var scrollContent = CreateScrollList(body.transform, "DirectoryScroll", new Vector2(10f, 10f), new Vector2(-10f, -34f));
@@ -314,7 +318,8 @@ namespace TacSim.UI
                     {
                         if (_fight?.IsShown != true) return;
                         SetOpen(false);
-                        _fight.Took(_fight.Order("advance", row.BoundId));
+                        string place = row.BoundId;
+                        _fight.Took(() => _fight.Order("advance", place));
                     }
                     else if (row.BoundIsShip)
                     {
@@ -346,7 +351,8 @@ namespace TacSim.UI
                     {
                         if (_fight?.IsShown != true) return;
                         SetOpen(false);
-                        _fight.Took(_fight.DriveTo(row.BoundId));
+                        string place = row.BoundId;
+                        _fight.Took(() => _fight.DriveTo(place));
                     }
                     else if (row.BoundIsShip)
                     {
@@ -469,7 +475,7 @@ namespace TacSim.UI
             _arenaScanOpsBtn = CreateButton(_arenaOpsActionsRow.transform, "SCAN", new Color(0.14f, 0.44f, 0.52f), () =>
             {
                 SetOpen(false);
-                if (_fight?.IsShown == true) _fight.Took(_fight.Scan);
+                if (_fight?.IsShown == true) _fight.Took(() => _fight.Scan);
             });
             CreateButton(_arenaOpsActionsRow.transform, "SIM STATUS", new Color(0.18f, 0.38f, 0.52f), () => OnCommandRequested?.Invoke("sim status"));
             CreateButton(_arenaOpsActionsRow.transform, "MATCH HISTORY", new Color(0.26f, 0.34f, 0.50f), () => OnCommandRequested?.Invoke("sim history"));
@@ -675,7 +681,7 @@ namespace TacSim.UI
                 TacSimOrderButton.Clear(row.TrailButton);
                 TacSimOrderButton.Clear(row.WalkButton);
                 bool isZone = _fight.Frame.Objective?.Letter == place.Letter;
-                string away = _fight.At is { } at ? $" · {Vector2.Distance(at, place.At):0} m" : string.Empty;
+                string away = _fight.At is { } at ? $" · {TacSimFightWords.Distance(Vector2.Distance(at, place.At))}" : string.Empty;
                 row.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(place.Letter)}  {MushProtocol.EscapeUnityRichText(place.Name)}</b>{(isZone ? " · the zone to hold" : string.Empty)}   <color=#99CCEE>{TacSimFightWords.Square(place.Cell)}{away}</color>";
                 row.Background.color = new Color(0.07f, 0.12f, 0.19f, 0.92f);
                 if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "SQUAD ADV";
@@ -697,8 +703,8 @@ namespace TacSim.UI
             sb.AppendLine($"<b>{(frame.IsField ? "IN AN OPEN FIELD" : "IN A MATCH")}</b>");
             sb.AppendLine("• " + string.Join(" · ", new[] { $"<b>{Plain(frame.Callsign)}</b>", Plain(TacSimFightWords.Machine(frame.UnitType)), Plain(TacSimFightWords.SideOf(frame)), frame.IsWreck ? "a wreck" : frame.Power switch { TacSimFightPower.Off => "power off", TacSimFightPower.Starting => "power coming up", _ => string.Empty } }.Where(words => words.Length > 0)));
             if (!string.IsNullOrEmpty(frame.Score)) sb.AppendLine($"• {Plain(frame.Score)}");
-            if (frame.Lock is { } one) sb.AppendLine("• " + string.Join(" · ", new[] { $"Target {Plain(one.Name)}", one.IsWreck ? "a wreck" : TacSimContacts.WordOf(one.Side), (frame.LockRangeM ?? one.RangeM) is { } range ? $"{range} m" : string.Empty }.Where(words => words.Length > 0)));
-            if (frame.SightM is { } sight) sb.AppendLine(sight > 0 ? $"• Sight {sight} m, {TacSimFightWords.Count(frame.Contacts.Count, "contact")}" : "• No sight");
+            if (frame.Lock is { } one) sb.AppendLine("• " + string.Join(" · ", new[] { $"Target {Plain(one.Name)}", one.IsWreck ? "a wreck" : TacSimContacts.WordOf(one.Side), TacSimFightParts.DistanceTo(frame, one) ?? string.Empty }.Where(words => words.Length > 0)));
+            if (!frame.IsWreck && frame.SightM is { } sight) sb.AppendLine(sight > 0 ? $"• Sight {sight} m, {TacSimFightWords.Count(frame.Contacts.Count, "contact")}" : "• No sight");
             sb.AppendLine("• " + string.Join(" · ", new[] { Plain(frame.Mind?.Profile), TacSimFightWords.Count(frame.Rules.Count, "rule"), frame.FireIsFree == false ? "fire is held" : string.Empty }.Where(words => words.Length > 0)));
             sb.AppendLine();
         }
@@ -714,6 +720,7 @@ namespace TacSim.UI
             int used = 0;
             foreach (var row in _dirPool) TacSimKitWords.Switch(row.TrailButton, true);
 
+            if (_dirHint != null) _dirHint.text = !inArena ? WalkHint : _fight.WhyNoOrders == null ? $"{DriveHint} `SQUAD ADV` orders an advance there, {TacSimSquadWords.ToNow(_fight)}." : DriveHint;
             if (inArena)
             {
                 used = WriteFightPlaces();

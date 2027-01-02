@@ -28239,7 +28239,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("EMCON Toggle", "emcon"));
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("Squad Engage", "order all engage"));
                 Assert.IsFalse(coord.DispatchQuickMacroForTests("All Stop", "speed 0"));
-                Assert.IsTrue(coord.DispatchQuickMacroForTests("Status", "status"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Status", "status"), "without the screen of the fight nothing goes out");
             }
             finally
             {

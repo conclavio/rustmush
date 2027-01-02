@@ -79,8 +79,8 @@ namespace TacSim.UI
         }
 
         /// <summary>`180 m · 265°`, and from 2 s on when it was seen in the place of the bearing.</summary>
-        internal static string Far(TacSimFightFrame frame, TacSimFightFrame.Contact one, long? ageMs) => TacSimFightParts.Join(TacSimFightParts.MetersTo(frame, one) is { } meters ? $"{meters} m" : null,
-            ageMs >= TacSimFightWords.OldAfterMs ? TacSimFightWords.Seen(ageMs.Value) : one.BearingDeg is { } bearing ? $"{bearing:000}°" : null);
+        internal static string Far(TacSimFightFrame frame, TacSimFightFrame.Contact one) => TacSimFightParts.Join(TacSimFightParts.DistanceTo(frame, one),
+            one.AgeMs is { } age && age >= TacSimFightWords.OldAfterMs ? TacSimFightWords.Seen(age) : one.BearingDeg is { } bearing ? $"{bearing:000}°" : null);
 
         // ---- Drawing -----------------------------------------------------------------------------------------
 
@@ -188,7 +188,7 @@ namespace TacSim.UI
             TacSimKitWords.Stand(view.Name.rectTransform, NameAt - 1f, 0f, name, RowHigh);
 
             // While the row waits for its second press a button stands in the place of the distance, and the line of alerts says what follows.
-            string far = waits ? string.Empty : Far(_fight.Frame, one, one.AgeMs is { } age ? _fight.Clock.Age(age, TacSimFight.Now) : (long?)null);
+            string far = waits ? string.Empty : Far(_fight.Frame, one);
             float its = waits ? view.Confirm.WidthFor(act) : 0f;
             view.Confirm.Show(waits ? act : null, its);
             if (waits) view.Confirm.Root.anchoredPosition = new Vector2(right - its, -(RowHigh - TacSimKitButton.InTable) / 2f);

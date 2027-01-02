@@ -8,7 +8,7 @@ namespace TacSim.World
     /// <summary>Every sentence of the client in a fight. What the server says stands whole and is not formed here.</summary>
     internal static class TacSimFightWords
     {
-        internal const string QuitsToMind = "Your unit goes to its mind; BOARD takes it back.", QuitsOthers = "The match goes on without you.", QuitsAndEnds = "The match ends.", QuitsPod = "You cannot come back into this match.";
+        internal const string QuitsToMind = "Your unit goes to its mind; BOARD takes it back.", QuitsField = "Your unit goes to its mind until you are back.", QuitsOthers = "The match goes on without you.", QuitsAndEnds = "The match ends.", QuitsPod = "You cannot come back into this match.";
         internal const string AskingForMap = "Asking for the map.", CannotMove = "The machine cannot move.", NoTarget = "No target.", AllLost = "All guns are lost.", NoGuns = "This machine has no guns.",
             PowerOff = "Power is off.", PowerStarting = "Power is coming up.", PowerOffLong = "Power is off. A thermal sight finds a cold machine only from close by.", NoSensors = "A wreck has no sensors.",
             NotToldApart = "Not told apart yet. Keep it in sight.", NoReading = "No reading yet. Drive closer.", NotReadable = "The squad cannot be read, so no order can be given.", BuiltInMind = "This machine flies its built-in mind.",
@@ -42,6 +42,13 @@ namespace TacSim.World
         internal static string SideOf(TacSimFightFrame frame) => frame.Party.Length == 0 ? null : frame.IsField ? $"party {frame.Party}" : frame.Party switch { "R" => "red team", "B" => "blue team", _ => $"party {frame.Party}" };
         internal static string Side(string party) => party switch { "R" => "red", "B" => "blue", _ => $"party {party}" };
 
+        /// <summary>`Hold 6 v 6`, or `Hold · 6 v 6`. Without a running match in the newest answer nobody knows the size, and a range has no two sides. Null for a mode that nobody named.</summary>
+        internal static string Played(TacSimFightFrame frame, (int Red, int Blue)? size, string between)
+        {
+            string mode = Capital(Inside(frame.Mode));
+            return mode.Length == 0 ? null : size is { } sides && frame.Mode != "range" ? $"{mode}{between}{sides.Red} v {sides.Blue}" : mode;
+        }
+
         internal static string Square((int X, int Y) cell) => string.Format(CultureInfo.InvariantCulture, "({0}, {1})", cell.X, cell.Y);
 
         /// <summary>`The Crossroads (B)`, or the square where no place has this cell.</summary>
@@ -64,7 +71,7 @@ namespace TacSim.World
         /// <summary>`440 m`, and from a kilometer on `1.1 km`, on the map and in the view.</summary>
         internal static string Distance(float meters) => meters >= 1_000f ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", meters / 1_000f) : $"{(int)Math.Round(meters)} m";
 
-        /// <summary>`seen just now`, and from 2 s on `seen 2 s ago`. It stops at 3 s: the server takes an older one out of the list, and not the client.</summary>
+        /// <summary>`seen just now`, and from 2 s on `seen 2 s ago`, by the age that the newest frame tells. It stops at 3 s: the server takes an older one out of the list, and not the client.</summary>
         internal static string Seen(long ageMs) => ageMs < OldAfterMs ? "seen just now" : $"seen {Math.Min(ageMs, OldestMs) / 1_000L} s ago";
         internal static string Read(long ageMs) => ageMs < 1_000L ? "read just now" : ageMs < 60_000L ? $"read {ageMs / 1_000L} s ago" : $"read {ageMs / 60_000L} min ago";
 

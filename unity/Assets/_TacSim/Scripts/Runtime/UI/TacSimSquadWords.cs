@@ -63,7 +63,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Whom the ordered ones can support: the player, then the units that the card knows, then friends on the sensors. In a detachment the server takes its
-        /// members alone. They stand as they come, and none is marked.
+        /// members alone. They stand as they come, and none is marked. Who gets the order is not among them where a slot, a squad or the one machine is picked: the
+        /// server makes an order to support oneself into one to engage.
         /// </summary>
         internal static IReadOnlyList<TacSimKitChoice> Support(TacSimFight fight)
         {
@@ -78,9 +79,13 @@ namespace TacSim.UI
                 foreach (var slot in all.Slots.Where(slot => Number(slot) != fight.SlotPicked)) Add(slot.Callsign, slot.Pilot ?? AMachine);
                 return found;
             }
-            foreach (string unit in (frame.Command?.Squads ?? Array.Empty<TacSimFightFrame.Squad>()).SelectMany(squad => squad.Units)) Add(unit, AMachine);
-            if (frame.Command?.Wingman is { } wingman) Add(wingman, AMachine);
+            var squads = frame.Command?.Squads ?? Array.Empty<TacSimFightFrame.Squad>();
+            var ordered = (squads.FirstOrDefault(squad => squad.Id == fight.SquadPicked)?.Units ?? squads.SelectMany(squad => squad.Units)).ToList();
+            bool isPicked = squads.Any(squad => squad.Id == fight.SquadPicked);
+            if (frame.Command?.Wingman is { } wingman) ordered.Add(wingman);
+            foreach (string unit in squads.SelectMany(squad => squad.Units)) Add(unit, AMachine);
             foreach (var one in fight.Contacts.Where(one => one.Side == TacSimFightSide.Friend && !one.IsWreck)) Add(one.Name, TacSimFightWords.Machine(one.UnitType));
+            if (isPicked || ordered.Count == 1) found.RemoveAll(one => ordered.Contains(one.Id));
             return found;
         }
 

@@ -4,7 +4,7 @@ namespace TacSim.World
 {
     /// <summary>
     /// Counts on between two frames, in seconds of a clock that only runs forward, and stands while there is no connection. There are two kinds of
-    /// figures. Those of the arena (a gun that loads, an age, the time of a drill) count from the moment when a frame of this match and this moment of the
+    /// figures. Those of the arena (a gun that loads, the age of a reading, the time of a drill) count from the moment when a frame of this match and this moment of the
     /// arena came first: a read order sends the held frame again with its old figures. Those that the server works out anew for each frame (the time
     /// left, the arrival of a ship) count from the newest frame.
     /// </summary>
@@ -37,7 +37,7 @@ namespace TacSim.World
 
         /// <summary>What is left of a wait of the arena.</summary>
         internal long Left(long ms, double now) => Math.Max(0L, ms - SinceBorn(now));
-        /// <summary>How old something is now.</summary>
+        /// <summary>How old a reading is now. The age of a contact is not counted on: each pass of the sensors makes it new without a frame, and the server sends one as soon as it passes a second.</summary>
         internal long Age(long ms, double now) => ms + SinceBorn(now);
         /// <summary>The moment of the arena, or null of a frame without one.</summary>
         internal long? Arena(double now) => _t + SinceBorn(now);

@@ -702,13 +702,17 @@ unknown and never 0. `TacSimFightState` says what stands, `TacSimFightWords` has
 - **The main gun is the cannon, or else the first gun that is left.** That is the rule of the server for a bare `FIRE`. A gun that was shot off keeps its slot and reads `lost`, and the word `Space` moves on.
 - **A neutral is asked about once** for all that fires. The sentence stands over the row of the target for 8 seconds, and any control that fires is the answer. The lock is found by its id, here and on the cards.
 - **A second press** is asked for `Exit`, `Concede`, `Abort the match`, and for a lock on a friend or a neutral that a typed rule would fire at. `Exit` says what follows by the place. A first press holds no shot back. What
-  the player types goes out at once. The menu says the same for the whole game: aboard a ship the match ends or goes on without the player, and elsewhere the mind takes the machine.
+  the player types goes out at once. The menu says the same for the whole game: aboard a ship
+  the match ends or goes on without the player, in the center the mind takes the machine until `BOARD`, and in a field until the player is back. No mind flies a wreck. A first press ends with the match and the seat.
+- **Why an act is off** that a macro, another window or a press in the view has given stands on the line of alerts for 3 seconds at most, and only while it is true (`Fight.WhyOff`). Power and heat stay over it. It is no refusal:
+  what the server refuses stands first, until the next press.
+- **A contact has one distance** on the whole screen (`TacSimFightParts.DistanceTo`), the finer one for the lock. Its age is the one of the newest frame and is not counted on.
 - **The card of a squad stands only for who may order somebody** (`command` of the feed), so never aboard a ship. `Concede` stands in the center for who leads (`leads`), and aboard for every pilot.
 - **An open field is no match:** no time, no `Concede`, and `Exit` is off, since the server refuses it there.
 - **A large ground comes in windows.** When the machine nears an edge of what is loaded, the next one is asked for without a word. What is not loaded has stripes.
 - **The column shares its height** (`TacSimSideColumn`): the contacts give first, then the own machine folds to one line, then the match card gets low. After that the column scrolls. A card that is opened comes into sight.
 - **Beside a side panel** the column and the foot are covered, and the panel has the keys. The line of alerts stays for power, heat and an own loss.
-- **With the HUD hidden** the machine still drives, and V and Q work. Nothing else goes out, since nothing could ask for a second press.
+- **With the HUD hidden** the machine still drives, and V and Q work. Nothing else goes out, a macro neither, since nothing could ask for a second press.
 - **A replay and the view of staff are no fight.** They keep the older map, list and brackets.
 
 ## The solar chart

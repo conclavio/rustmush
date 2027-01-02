@@ -80,6 +80,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, camera);
                 Assert.IsFalse(Hud.TriggerContextActionSlot(0));
                 Assert.IsTrue(Game.ArenaStage.TryLock3DContactDesignator("RB"), "a press in the view is taken, and goes nowhere");
+                // The keys F5 to F8 do not look at the clean view, and a macro can hold anything.
+                Hud.FloatingCallouts.ResetSessionState();
+                foreach (string macro in new[] { "scan", "fire", "fire all", "emcon off", "order all engage", "sim abort", "sim concede", "exit", "+who" }) Assert.IsFalse(Game.DispatchQuickMacroForTests("Macro", macro), macro);
+                typeof(TacSimGameCoordinator).GetMethod("HandleArenaCockpitVerb", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(Game, new object[] { "scan" });
+                Assert.AreEqual(string.Empty, Hud.FloatingCallouts.LastShownText);
+                Assert.IsTrue(Game.ArenaStage.IsArenaActive, "the seat is not left");
                 CollectionAssert.IsEmpty(Sent);
                 Assert.AreEqual("Ground Combat", Hud.ActiveActionBarContext);
             }
@@ -465,7 +471,76 @@ namespace TacSim.Tests
             // A wreck alone in a bay: no machine flies on for it.
             Push(FightFrames.Tank.With(FightFrames.Ship).With(@"{ ""wreck"": true }"));
             Assert.AreEqual("Press again to leave: the match ends.", Fight.Exit.Names);
+            // Nor in the center.
+            Push(FightFrames.Tank.With(@"{ ""match"": 8, ""wreck"": true }"));
+            Assert.AreEqual(TacSimFightWhere.Center, Fight.State.Where);
+            Assert.AreEqual("Press again to leave: the match goes on without you.", Fight.Exit.Names);
             CollectionAssert.IsEmpty(Sent);
+        }
+
+        /// <summary>What the menu says of the machine when the player quits. `BOARD` needs a team room of the center, and in a field the server seats the pilot again by itself.</summary>
+        [Test]
+        public void WhatBecomesOfTheMachineIsTrueByThePlace()
+        {
+            Sit();
+            Assert.AreEqual("Your unit goes to its mind; BOARD takes it back.", Fight.FateOfUnit);
+            Push(FightFrames.Tank.With(@"{ ""wreck"": true }"));
+            Assert.AreEqual("The match goes on without you.", Fight.FateOfUnit);
+            Push(FightFrames.Field);
+            Assert.AreEqual("Your unit goes to its mind until you are back.", Fight.FateOfUnit);
+            Push(FightFrames.Field.With(@"{ ""wreck"": true }"));
+            Assert.AreEqual("Your machine is a wreck.", Fight.FateOfUnit);
+            Push(FightFrames.Tank.With(FightFrames.Ship).With(@"{ ""match"": 8 }"));
+            Assert.AreEqual("The match ends.", Fight.FateOfUnit);
+        }
+
+        /// <summary>The sentences of `Abort` and of `Exit` aboard name no match and no callsign, so the armed act would be the same act in the next one.</summary>
+        [Test]
+        public void AFirstPressEndsWithTheMatchAndTheSeat()
+        {
+            foreach (string next in new[] { @"{ ""match"": 9 }", @"{ ""callsign"": ""RK"" }" })
+                foreach (Func<TacSimAct> act in new Func<TacSimAct>[] { () => Fight.Abort, () => Fight.Concede, () => Fight.Exit })
+                {
+                    Sit(FightFrames.Tank.With(FightFrames.Ship));
+                    Fight.Acts.Press(act());
+                    Assert.IsNotNull(Fight.Asks);
+                    Push(FightFrames.Tank.With(FightFrames.Ship).With(next));
+                    Assert.IsNull(Fight.Asks, next);
+                    Fight.Acts.Press(act());
+                    CollectionAssert.IsEmpty(Sent, "it is the first press here");
+                    TacSimSecondPress.DropWaiting();
+                }
+        }
+
+        [Test]
+        public void AMachineWhoseGunsAreShotOffHadGuns()
+        {
+            Sit(FightFrames.Mk2().With(@"{ ""rules"": [] }"));
+            Push(FightFrames.Mk2().With(@"{ ""rules"": [], ""weapons"": null }"));
+            foreach (var act in new[] { Fight.Fire, Fight.Volley, Fight.Gate, Fight.RuleFire }) Assert.AreEqual("All guns are lost.", act.Reason, act.Label);
+            Push(FightFrames.Mk2().With(@"{ ""match"": 9, ""rules"": [], ""weapons"": null }"));
+            foreach (var act in new[] { Fight.Fire, Fight.Volley, Fight.Gate, Fight.RuleFire }) Assert.AreEqual("This machine has no guns.", act.Reason, act.Label);
+        }
+
+        /// <summary>The compact HUD is for the station and the ship. In a fight it changes nothing, and so it has no picture of its own.</summary>
+        [Test]
+        public void TheCompactHudChangesNothingInAFight()
+        {
+            Sit(ScreenPictures.Crowd(), GroundOf(ScreenPictures.Crowd()["match"].AsLong()));
+            string[] boxes = { TacSimFight.HeaderBox, TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox };
+            var (words, places) = (Fight.Words, boxes.Select(Fight.PlaceOf).ToArray());
+            Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Compact, save: false);
+            try
+            {
+                Tick();
+                Assert.IsTrue(Hud.IsFighting);
+                Assert.AreEqual(words, Fight.Words);
+                CollectionAssert.AreEqual(places, boxes.Select(Fight.PlaceOf));
+            }
+            finally
+            {
+                Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: false);
+            }
         }
 
         [Test]
@@ -609,6 +684,18 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void WhatCanBeLockedAndWhatCannot()
+        {
+            var frame = Ready();
+            var contacts = frame["contacts"].AsArray();
+            contacts.Add(contacts[0].Clone().With(@"{ ""id"": ""n1"", ""designator"": ""N1"", ""relation"": ""neutral"" }"));
+            contacts.Add(contacts[0].Clone().With(@"{ ""id"": ""w1"", ""designator"": ""BW"", ""reads_dead"": true }"));
+            Sit(frame);
+            foreach (string name in new[] { "RB", "N1", "X3", "rb" }) Assert.IsTrue(Fight.Acts.CanGo(Fight.Lock(name)), name);
+            Assert.AreEqual(("BW is a wreck.", "BA is locked.", "No target."), (Fight.Lock("BW").Reason, Fight.Lock("BA").Reason, Fight.Lock("ZZ").Reason));
+        }
+
+        [Test]
         public void APressInTheViewIsTheSameAct()
         {
             Sit(Ready(), GroundOf(7));
@@ -622,7 +709,74 @@ namespace TacSim.Tests
             Sent.Clear();
             Assert.IsTrue(Game.ArenaStage.ScreenTakesVerb("drive B"));
             CollectionAssert.IsEmpty(Sent);
-            Assert.AreEqual("The machine cannot move.", Fight.Notice, "why stands on the line");
+            Tick();
+            Assert.AreEqual((TacSimFightAlertKind.Move, "The machine cannot move."), (Fight.Alerts[0].Kind, Fight.Alerts[0].Text), "why stands on the line already");
+            Assert.AreEqual(1, Fight.Alerts.Count(one => one.Text == "The machine cannot move."));
+        }
+
+        /// <summary>Without the lost track of the recording, which every frame here has.</summary>
+        private string[] Line => Fight.Alerts.Where(one => one.Kind != TacSimFightAlertKind.Armor).Select(one => one.Act == null ? one.Text : $"{one.Text} [{Fight.ActOf(one.Act).Label}]").ToArray();
+
+        /// <summary>A reason of the client is not a refusal of the server: it stands for a moment, only while it is true, and never over power and heat.</summary>
+        [Test]
+        public void AReasonGoesAsSoonAsItIsNotTrueAndHidesNoAlert()
+        {
+            Sit(FightFrames.Mk2().With(@"{ ""power"": ""starting"" }"), GroundOf(7));
+            Assert.IsTrue(Fight.TakesVerb("drive B"));
+            Tick();
+            CollectionAssert.AreEqual(new[] { "Power is coming up." }, Line);
+            Push(FightFrames.Mk2());
+            CollectionAssert.IsEmpty(Line, "it is up");
+
+            // The seconds run on in the words, and the line goes when the moment is over.
+            Push(FightFrames.Mk2(cannonMs: 9_000));
+            Assert.IsTrue(Game.DispatchQuickMacroForTests("Fire", "fire"));
+            Tick();
+            StringAssert.StartsWith("Cannon ready in ", Line.Single());
+            string first = Line.Single();
+            Tick(1f);
+            Assert.AreNotEqual(first, Line.Single());
+            Assert.IsFalse(Fight.Alerts[0].IsBad, "nothing was refused and nothing is hurt");
+            Tick(2.2f);
+            CollectionAssert.IsEmpty(Line);
+
+            // A cold machine keeps its one bright button.
+            string cold = "Power is off. A thermal sight finds a cold machine only from close by. [Startup]";
+            Push(FightFrames.Mk2().With(@"{ ""power"": ""off"" }"));
+            Assert.IsTrue(Fight.TakesVerb("drive B"));
+            Tick();
+            CollectionAssert.AreEqual(new[] { cold }, Line);
+            Assert.IsTrue(Fight.TakesVerb("emcon"));
+            Tick();
+            CollectionAssert.AreEqual(new[] { cold, "This machine has no jammer." }, Line);
+
+            // And an overheated one its own.
+            Push(FightFrames.Mk2(heat: 70).With(@"{ ""heat"": { ""heat"": 70, ""max"": 60, ""overheated"": true }, ""receiver"": { ""reach_percent"": 40 } }"));
+            Tick(3.1f);
+            Assert.IsTrue(Game.ArenaStage.TryLock3DContactDesignator("BA"));
+            Tick();
+            CollectionAssert.AreEqual(new[] { "Overheated: 70 of 60. [Hold fire]", "Sight jammed, 40% of its reach left." }, Line, "a press on the lock says nothing, as on the map");
+            Assert.IsTrue(Fight.TakesVerb("emcon"));
+            Tick();
+            CollectionAssert.AreEqual(new[] { "Overheated: 70 of 60. [Hold fire]", "This machine has no jammer.", "Sight jammed, 40% of its reach left." }, Line);
+            CollectionAssert.IsEmpty(Sent);
+            Assert.IsNull(Fight.Notice, "the server refused nothing");
+        }
+
+        /// <summary>The sentence of the server goes first, and the next press ends the reason of the last.</summary>
+        [Test]
+        public void AReasonEndsWithTheNextPressAndWithTheSeat()
+        {
+            Sit(Ready(@"{ ""ecm"": null }"));
+            Fight.TakesVerb("emcon");
+            Tick();
+            Assert.AreEqual("This machine has no jammer.", Line[0]);
+            Fight.PressKey(KeyCode.F, false);
+            Tick();
+            CollectionAssert.DoesNotContain(Line, "This machine has no jammer.");
+            Fight.TakesVerb("emcon");
+            Push(Ready(@"{ ""match"": 9, ""ecm"": null }"));
+            CollectionAssert.DoesNotContain(Line, "This machine has no jammer.");
         }
 
         [Test]
@@ -645,6 +799,14 @@ namespace TacSim.Tests
             Verb("order all hold", "ORDER ALL HOLD");
             Verb("order red-2 advance b", "ORDER red-2 ADVANCE B");
             Verb("MIND CARD", "MIND CARD");
+            Verb("sim abort");
+            Assert.AreEqual("Press again to send: ends the match for all pilots, with no winner.", Fight.Asks);
+            Verb("sim abort", "sim abort");
+            Push(Ready(@"{ ""leads"": true }"));
+            Verb("sim concede");
+            Assert.IsNotNull(Fight.Asks);
+            Push(Ready(@"{ ""leads"": false }"));
+            Verb("sim concede", "sim concede");
             Verb("exit");
             Assert.IsNotNull(Fight.Asks, "the way out asks from everywhere");
             Verb("exit", "exit");
