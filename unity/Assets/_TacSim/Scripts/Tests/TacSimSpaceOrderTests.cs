@@ -320,7 +320,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CL8e_TheHelmBarAndTheSheetFollowTheRows()
+        public void CL8e_TheHelmBarFollowsTheRows()
         {
             var coord = Bridge(out _);
             var space = coord.SpaceStage;
@@ -330,7 +330,6 @@ namespace TacSim.Tests
                 space.ApplyCockpitFeed(on ? Fight().WithOrders() : Fight().WithNoOrders(Refusal));
                 coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
                 foreach (string key in all) Assert.AreEqual(on, coord.Hud.GetHelmOpsButtonInteractableForTests(key), key);
-                Assert.AreEqual(on, coord.Hud.CharacterSheet.ClickSpaceFitActionForTests("scan"));
             }
         }
     }

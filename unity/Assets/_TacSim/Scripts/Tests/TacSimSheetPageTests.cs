@@ -61,7 +61,7 @@ namespace TacSim.Tests
             Field(0, @"{""id"":""seal"",""label"":""Seal"",""ty"":{""kind"":""stamp""}}");
             Field(1, @"{""id"":""luck"",""label"":""Luck"",""ty"":{""kind"":""dots"",""min"":0,""max"":3}}");
             sheet["schema"]["sections"].Add(JsonNode.Parse(@"{""id"":""standing"",""label"":""Standing"",""layout"":""map"",""fields"":[{""id"":""certifications"",""label"":""Certifications"",""staff_only"":true,""ty"":{""kind"":""map"",""value"":{""kind"":""text""}}},{""id"":""reputation"",""label"":""Reputation"",""staff_only"":true,""ty"":{""kind"":""number"",""min"":-5,""max"":5}}]}"));
-            ScreenPictures.RestPuts(sheet["data"], @"{""home"":""Ceres"",""flights"":1204,""seal"":{""a"":1},""luck"":2,""certifications"":{""lift"":""Heavy lift""},""reputation"":-3}");
+            ScreenPictures.Puts(sheet["data"], @"{""home"":""Ceres"",""flights"":1204,""seal"":{""a"":1},""luck"":2,""certifications"":{""lift"":""Heavy lift""},""reputation"":-3}");
         });
 
         [Test]
@@ -76,7 +76,7 @@ namespace TacSim.Tests
         {
             StringAssert.Contains("No name yet", Words(stage));
             Assert.AreEqual(2, Words(stage).Split('\n').Count(line => line == TacSimSheetPage.None));
-        }, stage => ScreenPictures.RestPuts(SheetOn(stage)["data"], @"{""name"":"""",""callsign"":"""",""concept"":""""}"));
+        }, stage => ScreenPictures.Puts(SheetOn(stage)["data"], @"{""name"":"""",""callsign"":"""",""concept"":""""}"));
 
         // ---- Without a sheet --------------------------------------------------------------------------------------------------------
 

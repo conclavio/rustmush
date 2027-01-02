@@ -131,9 +131,6 @@ namespace TacSim.Tests
 
         // ---- The sheet (its pictures are in `ScreenPictures.Dossier*.cs`), the mail, the charts and the minds ------
 
-        private static ScreenPicture Sheet(string id, string tab, string at, string words) =>
-            new ScreenPicture { Id = id, At = $"sheet {at}", Words = words, Go = tab == null ? Ways(Named("Nav_Sheet")) : Ways(Named("Nav_Sheet"), Press(tab)) };
-
         private static readonly ScreenPicture[] Screens =
         {
             new ScreenPicture { Id = "mail-inbox", At = "squad Mail", Words = "FOLDER: INBOX (3)", Go = Ways(Named("Nav_Social"), Press("MAIL")) },

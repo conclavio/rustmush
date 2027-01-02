@@ -52,10 +52,10 @@ namespace TacSim.UI
             _charter = new TacSimCharterCard(_content, font, dossier.Acts);
             _elsewhere = new TacSimCharterCard(_root, font, dossier.Acts);
             _foot = new TacSimKitFoot(_root, FootName, font, dossier.Acts, _pen) { SaysWhyNot = false };
-            _posture = new TacSimPostureCard(_root, font, dossier.Acts, () => State.Hulls, dossier.Refusals.Of, hud.AskForHulls);
-            _held = new TacSimHeldCard(_root, font, dossier.Acts, () => State.Held, dossier.Refusals.Of, AskHeld, saysOffline: false);
+            _posture = new TacSimPostureCard(_root, font, dossier.Acts, () => hud.HullsNow, dossier.Refusals.Of, hud.AskForHulls);
+            _held = new TacSimHeldCard(_root, font, dossier.Acts, () => State.Held, dossier.Refusals.Of, AskHeld);
             // The pick goes with the window, also while another page is the open one.
-            dossier.Into.gameObject.AddComponent<TacSimKitChooserFrame>().Gone = ForgetPick;
+            dossier.OnClosed += ForgetPick;
             TacSimKitWords.Switch(_root, false);
         }
 
@@ -88,7 +88,6 @@ namespace TacSim.UI
         public void SetShown(bool on)
         {
             if (!on) _menu.Leave();
-            if (!on && !_hud.Dossier.IsOpen) ForgetPick();
             TacSimKitWords.Switch(_root, on);
         }
 
@@ -152,7 +151,7 @@ namespace TacSim.UI
 
             float y = 0f;
             if (row == null) _posture.Hide();
-            else y = _posture.Draw(row, isCommanded, null, false, "Posture", right, 0f, size.x - right) + CardGap;
+            else y = _posture.Draw(row, isCommanded, right, 0f, size.x - right) + CardGap;
             _held.Draw(State.Crew.Data, State.Passed(State.Held), right, y, size.x - right, Mathf.Max(0f, size.y - y));
         }
 

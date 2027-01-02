@@ -98,7 +98,7 @@ namespace TacSim.Tests
         }
     }
 
-    /// <summary>The Sailing tab, the character sheet and the directory, in a whole client with the recorded server.</summary>
+    /// <summary>The Sailing tab, the dossier and the directory, in a whole client with the recorded server.</summary>
     public sealed partial class TacSimPortFeedTests
     {
         private const string Hulls = @"port.fleet {""sections"":[""hulls""]}";
@@ -110,8 +110,8 @@ namespace TacSim.Tests
         private void Files(string file, string set = "{}")
         {
             var frame = HullsFeed.Sampled(file, JsonNode.Parse(set)).Frame;
-            frame["params"] = RecordedPortServer.Sections("hulls", "crew_status");
-            frame["crew_status"] = Sample("port_fleet.json")["crew_status"];
+            frame["params"] = RecordedPortServer.Sections("hulls", "crew_status", "captives");
+            foreach (string section in new[] { "crew_status", "captives" }) frame[section] = Sample("port_fleet.json")[section];
             _server.Frames["port.fleet"] = frame;
         }
 
@@ -258,23 +258,23 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheSheetAndTheDirectory_ShowThePlanOfTheFeed_AndSendNoCommandForIt()
+        public void TheDossierAndTheDirectory_ShowThePlanOfTheFeed_AndSendNoCommandForIt()
         {
             Files("port_fleet_plan");
             OpenClient();
             Follow();
             CollectionAssert.DoesNotContain(_server.Asked, Hulls);
-            _coord.Hud.CharacterSheet.SetOpen(true);
+            _coord.Hud.OpenDossier(TacSimDossierPage.Ship);
             _sent.Clear();
             Follow();
             Assert.AreEqual(1, _server.Asked.Count(asked => asked.StartsWith("port.fleet") && asked.Contains(@"""hulls""")));
+            StringAssert.Contains("3 of 16 steps", _coord.Hud.ShipPage.Words);
             var step = Sample("port_fleet_plan.json")["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][2];
             string Step = $"• 3. {step.Str("summary")} [pending] at Stickney Yards";
             int Shown() => _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Count(text => text.text.Contains(Step));
-            Assert.AreEqual(1, Shown());
             _coord.Hud.OpsDirectory.SetOpen(true);
             _coord.Hud.OpsDirectory.SelectTab(OpsDirectoryTab.ActiveOps);
-            Assert.AreEqual(2, Shown());
+            Assert.AreEqual(1, Shown());
             CollectionAssert.IsEmpty(_sent.Where(line => line.StartsWith("+ship")));
         }
     }

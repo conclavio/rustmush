@@ -10,24 +10,21 @@ namespace TacSim.Tests
     /// <summary>
     /// The pilot's condition, the claims and the rigs on their windows against the recorded server
     /// (doc 53 unit CL.38b). What the lines say is in <see cref="TacSimFieldDeskTests"/>, and here is what is asked for and what
-    /// a press does. The posture and the captives are held by <see cref="TacSimPostureViewTests"/>. The twin of `TacsimFieldDesk.test.ts`.
+    /// a press does. The posture and the captives are held by <see cref="TacSimShipPageTests"/>. The twin of `TacsimFieldDesk.test.ts`.
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-
-        private Button Extract => _coord.Hud.CharacterSheet.GetComponentsInChildren<Button>(true).Single(button => Label(button) == "EXTRACT");
-
         [Test]
-        public void TheMedicalButton_ShowsTheSheetOverTheTradeWindow_AndSendsNothing()
+        public void TheMedicalButton_ShowsTheDossierOverTheTradeWindow_AndSendsNothing()
         {
             OpenTrade(TradeTerminalTab.Jobs);
-            var sheet = _coord.Hud.CharacterSheet;
-            Transform sheetRoot = Extract.transform, trade = Desk.JobsTabBody.transform;
+            var dossier = _coord.Hud.Dossier;
+            Transform sheetRoot = dossier.Frame.Root.transform, trade = Desk.JobsTabBody.transform;
             while (!trade.IsChildOf(sheetRoot.parent)) sheetRoot = sheetRoot.parent;
             while (trade.parent != sheetRoot.parent) trade = trade.parent;
             Assert.Greater(trade.GetSiblingIndex(), sheetRoot.GetSiblingIndex(), "the trade window opened last");
             Desk.JobsTabBody.GetComponentsInChildren<Button>(true).Single(button => Label(button) == "Medical").onClick.Invoke();
-            Assert.IsTrue(sheet.IsOpen && sheet.ActiveTab == CharacterSheetTab.Pilot);
+            Assert.IsTrue(dossier.Shows(TacSimDossierPage.Pilot));
             Assert.Greater(sheetRoot.GetSiblingIndex(), trade.GetSiblingIndex());
             CollectionAssert.IsEmpty(_sent);
         }

@@ -253,9 +253,6 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
 
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                coord.Hud.CharacterSheet.SelectTab(TacSim.UI.CharacterSheetTab.ShipCargo);
-                coord.Hud.CharacterSheet.SetOpen(true);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
             {

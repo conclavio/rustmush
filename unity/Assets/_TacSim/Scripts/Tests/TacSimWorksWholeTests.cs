@@ -212,34 +212,20 @@ namespace TacSim.Tests
             Assert.AreEqual(0f, list.Down);
         }
 
-        /// <summary>The same for a unit that is taken out of an operation, and for the last captive of a long list.</summary>
-        [TestCase("trade-operations", "op:1:out:#8")]
-        [TestCase("trade-captives", "release:#950")]
-        public void TheSentenceOfTheLastRow_ComesIntoView(string picture, string id)
+        /// <summary>The same for a unit that is taken out of an operation.</summary>
+        [Test]
+        public void TheSentenceOfTheLastUnit_ComesIntoView()
         {
-            using var stage = new ScreenStage(new ScreenPicture { Id = "last-row", Before = it =>
-            {
-                ScreenPictures.All.First(one => one.Id == picture).Before?.Invoke(it);
-                if (picture != "trade-captives") return;
-                var rows = it.Server.Frames["port.fleet"]["captives"]["rows"].AsArray();
-                for (int i = 931; i <= 950; i++)
-                {
-                    var one = rows[0].Clone();
-                    one["person_id"] = JsonNode.FromString($"#{i}");
-                    rows.Add(one);
-                }
-            } });
+            const string id = "op:1:out:#8";
+            using var stage = new ScreenStage(new ScreenPicture { Id = "last-row", Before = it => ScreenPictures.All.First(one => one.Id == "trade-operations").Before?.Invoke(it) });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
-            stage.Hud.OpenWorks(picture == "trade-captives" ? TacSimWorksSection.Posture : TacSimWorksSection.Operations);
+            stage.Hud.OpenWorks(TacSimWorksSection.Operations);
             stage.Pass(ScreenStage.SettleMs);
-            var list = picture == "trade-captives" ? stage.Hud.PosturePage.List : stage.Hud.OperationsPage.Parts;
-            if (picture == "trade-operations")
-            {
-                WorksOrdersStage.Wait(1f);
-                stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
-                stage.Pass(ScreenStage.SettleMs);
-            }
+            var list = stage.Hud.OperationsPage.Parts;
+            WorksOrdersStage.Wait(1f);
+            stage.Hud.OperationsPage.List.Table.OpenOf("op:1").onClick.Invoke();
+            stage.Pass(ScreenStage.SettleMs);
             list.Show(id.Replace(":out:", ":unit:"));
             float was = list.Down;
             Assert.Greater(was, 0f);

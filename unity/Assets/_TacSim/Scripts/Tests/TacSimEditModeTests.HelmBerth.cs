@@ -224,7 +224,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Step6PreExpeditionPreflightSummary_SurfacesOnTrackerSheetJournalPaletteAndOps()
+        public void Step6PreExpeditionPreflightSummary_SurfacesOnTrackerJournalPaletteAndOps()
         {
             var rootGo = new UnityEngine.GameObject("Step6PreflightSummaryAllPanelsRoot");
             try
@@ -269,10 +269,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("[PROVISIONS SHORT]", drySummary);
                 StringAssert.Contains("→ Freeport Commons", drySummary);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", drySummary);
-
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
 
                 // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) → Co-op Chandlery
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{

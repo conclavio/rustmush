@@ -48,10 +48,8 @@ namespace TacSim.Tests
             Id = id, At = "sheet Pilot", Words = words, Go = new[] { Named("Nav_Sheet") }.Concat(ways).ToArray(),
             Before = stage =>
             {
-                // The other pages come from other files.
-                DossierStandIn.Use();
                 ALook(stage, SavedLook, LineOfTheGame, OwnWords);
-                OneShip(stage);
+                SameShip(stage);
                 before?.Invoke(stage);
             },
         };
@@ -72,7 +70,7 @@ namespace TacSim.Tests
             ("self_id", JsonNode.FromString("#7")), ("self_avatar", Text(saved)), ("self_line", Text(line)), ("self_description", Text(own)), ("avatars", JsonNode.NewObject()));
 
         /// <summary>The samples of the fleet and of the trade are of two recorded worlds, and name two ships. Here both are the Salt Moth.</summary>
-        private static void OneShip(ScreenStage stage)
+        private static void SameShip(ScreenStage stage)
         {
             var ship = stage.Server.Frames["port.trade"]["ship"];
             stage.Server.Frames["port.fleet"] = JsonNode.Parse(stage.Server.Frames["port.fleet"].ToJson().Replace("Passenger Moth", ship.Str("hull_name")).Replace("#449", ship.Str("hull_id")));

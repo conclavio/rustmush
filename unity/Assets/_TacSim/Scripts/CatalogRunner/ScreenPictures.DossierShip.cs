@@ -93,11 +93,7 @@ namespace TacSim.Tests
             var picture = new ScreenPicture
             {
                 Id = id, At = $"sheet {page}", Words = words,
-                Before = stage =>
-                {
-                    DossierStandIn.Use();
-                    before(stage);
-                },
+                Before = before,
                 Go = new[] { at == null ? null : stage => stage.StandIn("neighborhood.ceres_freeport", at), Named("Nav_Sheet"), Named(TacSimWindowFrame.TabName + page), then }.Where(go => go != null).ToArray(),
             };
             if (room != null) picture.Room = room;

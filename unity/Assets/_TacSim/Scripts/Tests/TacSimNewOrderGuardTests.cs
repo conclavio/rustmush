@@ -65,7 +65,7 @@ namespace TacSim.Tests
             string runtime = Path.GetDirectoryName(Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs")));
             var makes = new[] { "TacSimEconomyParsers.cs", "TacSimPassage.cs", "TacSimChartActs.cs", "TacSimGroundChartModal.cs", "TacSimDepartureActs.cs", "TacSimPlanActs.cs", "TacSimWayBack.cs" };
             // These only read a line: where the quest sails, and whether a wreck shuts it.
-            var reads = new[] { "TacSimQuestJournal.cs", "TacSimCharacterSheet.cs", "TacSimCommandPalette.cs" };
+            var reads = new[] { "TacSimQuestJournal.cs", "TacSimCommandPalette.cs" };
             var others = Directory.GetFiles(runtime, "*.cs", SearchOption.AllDirectories).Where(file => !makes.Concat(reads).Contains(Path.GetFileName(file)))
                 .SelectMany(file => File.ReadAllLines(file).Where(line => !line.TrimStart().StartsWith("//") && Regex.IsMatch(line, @"""\+ship/order (buy|sell|depart|await|stop)")).Select(line => $"{Path.GetFileName(file)}: {line.Trim()}"));
             CollectionAssert.IsEmpty(others);

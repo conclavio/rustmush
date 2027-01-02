@@ -64,7 +64,7 @@ namespace TacSim.Tests
         private static string Card(string fields, double passed = 0d, bool termEnded = false)
         {
             var frame = Recorded();
-            ScreenPictures.RestPuts(frame["rigs"]["rows"][0], fields);
+            ScreenPictures.Puts(frame["rigs"]["rows"][0], fields);
             return Read(frame, passed, termEnded).Split('\n')[1];
         }
 
@@ -126,7 +126,7 @@ namespace TacSim.Tests
         public void EachOtherPlaceSaysWhoseItIs(string slot, string line)
         {
             var frame = Recorded();
-            ScreenPictures.RestPuts(frame["rigs"]["bay"]["slots"][1], slot);
+            ScreenPictures.Puts(frame["rigs"]["bay"]["slots"][1], slot);
             StringAssert.EndsWith($"\n{line}", Read(frame));
         }
 
@@ -199,7 +199,7 @@ namespace TacSim.Tests
         public void WithoutThePriceOfEachOfferNobodyKnowsTheLeast(string fields)
         {
             var rigs = Recorded()["rigs"];
-            ScreenPictures.RestPuts(rigs, fields);
+            ScreenPictures.Puts(rigs, fields);
             Assert.AreEqual(TacSimRigsRows.NoPrice, TacSimRigsRows.PriceOf(rigs));
         }
 
@@ -216,7 +216,7 @@ namespace TacSim.Tests
             string Lines(string fields)
             {
                 var frame = Recorded();
-                ScreenPictures.RestPuts(frame["rigs"], fields);
+                ScreenPictures.Puts(frame["rigs"], fields);
                 return string.Join("\n", TacSimRigsRows.LinesOf(frame["rigs"], frame));
             }
             Assert.AreEqual(string.Empty, Lines("{}"));
@@ -265,10 +265,10 @@ namespace TacSim.Tests
         }, stage =>
         {
             long now = stage.Server.Frames["port.operations"].Long("now_ic"), day = 86_400L;
-            ScreenPictures.RestPuts(RigsOn(stage)["rows"][0], isPast
+            ScreenPictures.Puts(RigsOn(stage)["rows"][0], isPast
                 ? $@"{{""past_term"":true,""terms_due"":1,""terms_paid"":1,""owed_minor"":140000,""leased_at_ic"":{now + 7200 - 2 * day},""term_ends_ic"":{now + 7200 - day},""remaining_term_ic_secs"":0}}"
                 : $@"{{""term_ends_ic"":{now + 7200},""remaining_term_ic_secs"":7200}}");
-            ScreenPictures.RestPuts(RigsOn(stage)["rows"][1], $@"{{""term_ends_ic"":{now + 1_900_000},""remaining_term_ic_secs"":1900000}}");
+            ScreenPictures.Puts(RigsOn(stage)["rows"][1], $@"{{""term_ends_ic"":{now + 1_900_000},""remaining_term_ic_secs"":1900000}}");
         });
 
         // ---- The way to the bay ------------------------------------------------------------------------------------------------------

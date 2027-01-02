@@ -128,11 +128,11 @@ namespace TacSim.Tests
             hud.WindowStack.Follow();
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
             Assert.IsTrue(hud.SolarMap.Chart.IsSeen);
-            hud.CharacterSheet.SetOpen(true);
+            hud.OpsDirectory.SetOpen(true);
             hud.WindowStack.Follow();
             Assert.AreEqual(0f, Behind().a);
             Assert.IsTrue(hud.SolarMap.IsOpen && !hud.SolarMap.Chart.IsSeen);
-            hud.CharacterSheet.SetOpen(false);
+            hud.OpsDirectory.SetOpen(false);
             hud.WindowStack.Follow();
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
             Assert.IsTrue(hud.SolarMap.Chart.IsSeen);

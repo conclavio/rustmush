@@ -374,7 +374,7 @@ namespace TacSim.UI
                                         : $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"))
                                 : string.Empty));
                     string phaseNote = onPassage ? $"<color={phaseHex}>{phaseTag}</color> <color=#A8C8DE>({pct}%)</color>  ·  " : string.Empty;
-                    // The card of the ship says the leg and the fuel, and the sheet of the ship the cargo and the delay of the relay.
+                    // The card of the ship says the leg and the fuel, and the cargo window the cargo.
                     string where = onPassage ? TacSimVoyageStrip.ShortLine(trade, unscaledTimeS) : TacSimVoyageStrip.Line(trade, unscaledTimeS);
                     _helmPrimarySummaryText.text = $"{phaseNote}<b>{MushProtocol.EscapeUnityRichText(where)}</b>{combatAlertNote}{flipNote}";
                 }

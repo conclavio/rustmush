@@ -5,6 +5,7 @@ using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.UI
 {
@@ -18,7 +19,7 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimDossier
     {
-        /// <summary>The name in the scene, by which the stack, the room and the panel bar find it. It is that of the older sheet.</summary>
+        /// <summary>The name in the scene, by which the stack, the room and the panel bar find it.</summary>
         internal const string Name = "CharacterShipSheetModal";
         internal const string OutId = "self:ooc", InId = "self:ic", SaveLookId = "look:save", RemoveLookId = "look:remove";
         private const string OutLine = "+ooc", InLine = "+ic";
@@ -30,6 +31,9 @@ namespace TacSim.UI
         internal static readonly TacSimDossierPage[] Pages = (TacSimDossierPage[])Enum.GetValues(typeof(TacSimDossierPage));
 
         private readonly TacSimHudController _hud;
+        // These two have the names by which `ScreenStateExporter` and `tacsim-shot` read a window.
+        private readonly GameObject _modalRoot;
+        private readonly Text _titleText;
         private readonly TacSimPagePen _pen;
         private readonly Dictionary<TacSimDossierPage, ITacSimDeskPage> _pages = new Dictionary<TacSimDossierPage, ITacSimDeskPage>();
         private string _room;
@@ -42,6 +46,7 @@ namespace TacSim.UI
         {
             _hud = hud;
             Frame = new TacSimWindowFrame(into, Name, font, () => SetOpen(false), () => hud.OpenMoney());
+            (_modalRoot, _titleText) = (Frame.Root, Frame.TitleText);
             Frame.PutTabs(Pages.Select(page => (page.ToString(), NameOf(page))), id => Turn((TacSimDossierPage)Enum.Parse(typeof(TacSimDossierPage), id)));
             Frame.PutRight(new[] { WayName, RefreshName }, Press);
             var body = TacSimKitChoices.Root((RectTransform)Frame.Root.transform, "DossierBody");
@@ -74,8 +79,6 @@ namespace TacSim.UI
         internal ITacSimDeskPage PageOf(TacSimDossierPage page) => _pages.TryGetValue(page, out var one) ? one : null;
         private ITacSimDeskPage Here => PageOf(Page);
 
-        /// <summary>All five pages are in. Until then the older sheet is the window of the player.</summary>
-        internal bool Stands => Pages.All(_pages.ContainsKey);
         /// <summary>It is open, also while another window lies over it. Then it asks for what it shows.</summary>
         internal bool IsOpen => Frame.IsOpen;
         /// <summary>It is open and not under another window.</summary>
@@ -83,8 +86,8 @@ namespace TacSim.UI
         /// <summary>This page is the open one of the open window.</summary>
         internal bool Shows(TacSimDossierPage page) => IsOpen && Page == page;
 
-        /// <summary>A test or a picture fills in what has no page yet, for the next window that is built and for that one alone. No player ever sees it.</summary>
-        internal static Action<TacSimHudController> StandIn { get; set; }
+        /// <summary>It went off the screen: what belongs to one look at it goes, also on a page that is not the open one.</summary>
+        internal event Action OnClosed;
 
         internal static string NameOf(TacSimDossierPage page) => page switch
         {
@@ -135,6 +138,7 @@ namespace TacSim.UI
             Frame.SetOpen(false);
             Here?.SetShown(false);
             _hud.Look.SetOpen(false);
+            OnClosed?.Invoke();
         }
 
         /// <summary>Turns to a page. A first press of the last one does not wait behind it.</summary>

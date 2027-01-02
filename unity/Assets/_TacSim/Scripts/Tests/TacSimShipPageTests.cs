@@ -277,7 +277,6 @@ namespace TacSim.Tests
             rig.Stage.PressNamed($"{TacSimShipPage.ChooserName}_#500");
             rig.Hud.OpenDossier(TacSimDossierPage.Rigs);
             rig.Hud.CloseDossier();
-            if (rig.Page.Picked != null) rig.Window.Into.GetComponent<TacSimKitChooserFrame>().Gone();
             Assert.IsNull(rig.Page.Picked);
         });
 
@@ -391,6 +390,43 @@ namespace TacSim.Tests
 
         // ---- The posture ------------------------------------------------------------------------------------------------------
 
+        private static string Segment(string posture) => $"{TacSimPostureCard.SegmentsName}_{posture}";
+        private static UnityEngine.UI.Button SegmentOf(DossierShipRig rig, string posture) => rig.Window.Into.GetComponentsInChildren<UnityEngine.UI.Button>().Single(one => one.name == Segment(posture));
+
+        [Test]
+        public void AnOrderGoesOutOnOnePress_AndOnce_AndTheOneInForceNot() => With("trade-posture", rig =>
+        {
+            ScreenStage.AMoment();
+            rig.Stage.PressNamed(Segment("guard"));
+            CollectionAssert.IsEmpty(rig.Sent, "it is in force");
+            ScreenStage.AMoment();
+            SegmentOf(rig, "hold").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+ship/posture hold" }, rig.Sent);
+            StringAssert.Contains("Sent. The ship has not answered yet.", rig.Words);
+            Assert.IsFalse(SegmentOf(rig, "return").interactable);
+            rig.Settle();
+            ScreenStage.AMoment();
+            rig.Stage.PressNamed(Segment("return"));
+            CollectionAssert.AreEqual(new[] { "+ship/posture hold", "+ship/posture return" }, rig.Sent);
+        });
+
+        [Test]
+        public void WhileNothingCanBeOrdered_TheServerSaysWhy_AndTheOneInForceStaysMarked() => With("trade-captives", rig =>
+        {
+            StringAssert.Contains("Set the Salt Moth's from aboard her.", rig.Words);
+            Assert.IsFalse(SegmentOf(rig, "hold").interactable);
+            SegmentOf(rig, "hold").onClick.Invoke();
+            CollectionAssert.IsEmpty(rig.Sent);
+        });
+
+        [TestCase("null", "The posture is not told to you.")]
+        [TestCase(null, "The posture is unknown.")]
+        public void APostureThatNobodyTold_IsNotGuessed(string posture, string says) => With("trade-posture", rig => StringAssert.Contains(says, rig.Words), stage =>
+        {
+            if (posture == null) RowOf(stage).AsObject().Remove("posture");
+            else RowOf(stage)["posture"] = JsonNode.Null;
+        });
+
         [Test]
         public void AnOldListOfTheShipsOrdersNoPosture() => With("trade-posture", rig =>
         {
@@ -438,6 +474,42 @@ namespace TacSim.Tests
             Assert.AreEqual(2, Shown(rig).Length);
             StringAssert.StartsWith("Cedar | injured · held aboard the Salt Moth for 3 h 00 min (3.0 game days)", Shown(rig)[1]);
             rig.GoesAtTheSecondPress("release:#892", "releases Ash to the arrivals of Ceres Freeport.", "+ship/release #892", "Confirm release");
+        });
+
+        [Test]
+        public void NobodyIsReleasedWithoutKnowingWhereTo()
+        {
+            var row = RecordedPortServer.Sample("port_fleet_captives.json")["captives"]["rows"][0].Clone();
+            TacSimAct Act() => TacSimHeldCard.RowOf(row, null, 0).Acts[0];
+            Assert.AreEqual(("+ship/release #892", "releases Ash to the arrivals of Stickney Yards.", TacSimKitKind.Destructive), (Act().Command, Act().Names, Act().Kind));
+            StringAssert.EndsWith("for an unknown time", TacSimHeldCard.RowOf(row, null, 0).Cells[0].Second);
+            long since = row.Long("since_ic");
+            StringAssert.EndsWith("for 5 min (2.0 game hours)", TacSimHeldCard.RowOf(row, since, 7_200).Cells[0].Second);
+            row["released_to"] = JsonNode.Null;
+            Assert.AreEqual((false, "The server did not say where it leaves them."), (Act().IsOn, Act().Reason));
+            row.AsObject().Remove("person_id");
+            Assert.AreEqual((false, "The server did not say which one it is."), (Act().IsOn, Act().Reason));
+        }
+
+        /// <summary>Nobody confirms what they could not read: the sentence of the last one of a long list comes into it.</summary>
+        [Test]
+        public void TheSentenceOfTheLastCaptive_ComesIntoView() => With("trade-captives", rig =>
+        {
+            var list = rig.Page.Held.List;
+            list.Show("release:#950");
+            float was = list.Down;
+            Assert.Greater(was, 0f);
+            CollectionAssert.IsEmpty(rig.Press("release:#950"));
+            Assert.Greater(list.Down, was);
+        }, stage =>
+        {
+            var rows = stage.Server.Frames["port.fleet"]["captives"]["rows"];
+            for (int i = 931; i <= 950; i++)
+            {
+                var one = rows[0].Clone();
+                one["person_id"] = JsonNode.FromString($"#{i}");
+                rows.Add(one);
+            }
         });
 
         [Test]

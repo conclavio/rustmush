@@ -9,7 +9,7 @@ namespace TacSim.UI
 {
     /// <summary>
     /// What several windows read of the books of a trader as `port.finance` sends them: when a time in a list passes, which goods are
-    /// paid for and not yet settled, and the credit line of the character sheet.
+    /// paid for and not yet settled.
     /// The rules of the feed are in `docs/interface/08-panel-feeds.md`.
     /// </summary>
     internal static class TacSimMarketBooks
@@ -39,17 +39,5 @@ namespace TacSim.UI
         /// <summary>The goods in `my_orders` that are paid for and may be aboard, and whose purchase has not settled.</summary>
         public static IEnumerable<string> SettlingGoods(JsonNode orders) =>
             TacSimFeedWords.Rows(orders).Where(row => row.Str("state") == "paid").Select(row => QuestTradeNeed.NormalizeGoodSlug(row.Str("good")));
-
-        /// <summary>The credit line of the character sheet, for a rich text label.</summary>
-        public static string CreditLine(PortSectionView view)
-        {
-            const string label = "<color=#88E5B8><b>CREDIT LINE:</b></color> ";
-            if (view.State == PortSectionState.NotHere) return "<color=#FFAA66><b>CREDIT LINE:</b></color> No credit account open";
-            string line = view.Data == null
-                ? string.Empty
-                : $"Posted {TacSimFeedWords.Of(view.Data, "posted_text")} · Held {TacSimFeedWords.Of(view.Data, "held_text")} · Available <b>{TacSimFeedWords.Of(view.Data, "available_text")}</b>";
-            if (view.Notice == null) return label + line;
-            return label + line + (line.Length > 0 ? " " : string.Empty) + MushProtocol.EscapeUnityRichText(view.Notice);
-        }
     }
 }

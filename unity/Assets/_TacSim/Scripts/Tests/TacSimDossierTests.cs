@@ -23,8 +23,8 @@ namespace TacSim.Tests
         /// <summary>A client whose dossier has a page that says its name on each tab.</summary>
         private static void With(Action<ScreenStage> check, string room = "exchange", Action<ScreenStage> before = null)
         {
-            DossierStandIn.UseForAll();
             using var stage = new ScreenStage(new ScreenPicture { Id = "dossier", Room = room, At = string.Empty, Words = string.Empty, Before = before });
+            DossierStandIn.Fill(stage.Hud);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
             Frame(stage);
@@ -56,25 +56,11 @@ namespace TacSim.Tests
         private static string SaysOf(Button button) => button.GetComponentInChildren<Text>(true).text;
         private static DossierStandIn PageOf(ScreenStage stage, TacSimDossierPage page) => DossierStandIn.On(stage.Hud, page);
 
-        // ---- Which of the two windows -----------------------------------------------------------------------------------------------
+        // ---- The ways in -----------------------------------------------------------------------------------------------
 
         [Test]
-        public void UntilAllPagesAreIn_TheOlderSheetIsTheWindow()
+        public void EveryWayInOpensIt() => With(stage =>
         {
-            using var stage = new ScreenStage(new ScreenPicture { Id = "dossier", At = string.Empty, Words = string.Empty });
-            if (Window(stage).Stands) Assert.Ignore("all five pages are built");
-            stage.PressNamed(Bar);
-            Assert.IsTrue(stage.Hud.CharacterSheet.IsOpen && stage.Hud.IsDossierOpen && !Window(stage).IsOpen);
-            stage.Hud.OpenDossier(TacSimDossierPage.Rigs);
-            Assert.AreEqual(CharacterSheetTab.GroundArena, stage.Hud.CharacterSheet.ActiveTab);
-            stage.Hud.CloseDossier();
-            Assert.IsFalse(stage.Hud.IsDossierOpen);
-        }
-
-        [Test]
-        public void EveryWayInOpensIt_AndTheOlderSheetIsNotBuilt() => With(stage =>
-        {
-            Assert.IsTrue(stage.Hud.CharacterSheet == null);
             var ways = new Action[] { () => stage.PressNamed(Bar), () => stage.Hud.OpenDossier(), () => ((Action<string>)typeof(TacSimCommandPalette).GetField("OnUiActionRequested", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(stage.Hud.CommandPalette))("ui:sheet") };
             foreach (var way in ways)
             {

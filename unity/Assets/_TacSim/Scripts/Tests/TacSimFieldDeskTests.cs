@@ -7,9 +7,8 @@ using TacSim.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The words of the pilot's condition, the claims, the loans of a rig and the grades (doc 53 unit
-    /// CL.38b). `field_desk_words.json` is read by the tests of the web, of Unity and, for the loans and the grades, of the
-    /// terminal. The posture and the captives have words of their own here (<see cref="TacSimPostureViewTests"/>). The twin of `fieldDesk.test.ts`.
+    /// The words of the claims, the loans of a rig and the grades (doc 53 unit CL.38b). `field_desk_words.json` is read by the tests of the web, of Unity and, for the loans and the grades, of the
+    /// terminal. The pilot's condition, the posture and the captives have words of their own here (<see cref="TacSimConditionTests"/>, <see cref="TacSimShipPageTests"/>), and the web alone reads those of the file. The twin of `fieldDesk.test.ts`.
     /// </summary>
     [TestFixture]
     public sealed class TacSimFieldDeskTests
@@ -23,7 +22,6 @@ namespace TacSim.Tests
             long? now = TacSimBayDesk.Number(frame, "now_ic");
             switch (of.Str("desk"))
             {
-                case "condition": return Words(TacSimFieldDesk.Condition(frame["crew_status"], now).ToArray());
                 case "claims": return Words(TacSimFieldDesk.Claims(frame["claims"], now).ToArray());
                 case "registry": return Words(TacSimFieldDesk.Registry(frame["claims"], now).ToArray());
                 case "loans": return TacSimFeedWords.Rows(frame["rigs"]).Select(TacSimSquadFeeds.LoansLine);
@@ -34,8 +32,8 @@ namespace TacSim.Tests
         [Test]
         public void TheDesks_SayTheSameAsTheOtherClients()
         {
-            var cases = RecordedPortServer.Sample("../field_desk_words.json")["cases"].AsArray().FindAll(of => of.Str("desk") != "posture" && of.Str("desk") != "captives");
-            Assert.AreEqual(5, cases.Select(of => of.Str("desk")).Distinct().Count());
+            var cases = RecordedPortServer.Sample("../field_desk_words.json")["cases"].AsArray().FindAll(of => of.Str("desk") is not ("condition" or "posture" or "captives"));
+            Assert.AreEqual(4, cases.Select(of => of.Str("desk")).Distinct().Count());
             foreach (var of in cases) CollectionAssert.AreEqual(of["words"].AsArray().ConvertAll(text => text.AsString()), Said(of).ToList(), of.Str("name"));
         }
 

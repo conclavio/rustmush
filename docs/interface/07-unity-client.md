@@ -47,7 +47,7 @@ in `Scripts/Runtime/UI`.
 | Key | Window | Class |
 |---|---|---|
 | Ctrl+K | command palette | `TacSimCommandPalette` |
-| C | pilot, ship and unit sheet | `TacSimCharacterSheet` |
+| C | [dossier](#the-dossier): the look and the papers of the character, the ship, the rigs, the sheet | `TacSimDossier` |
 | I | [cargo](#the-cargo-window): the hold, the supplies and the player's locker at this port | `TacSimCargoWindow` |
 | M | [solar chart](#the-solar-chart): the sky, ports, landing sites and belts | `TacSimSolarSystemMap` |
 | G | ground survey chart | `TacSimGroundChartModal` |
@@ -454,9 +454,38 @@ other windows can take (`TacSimWindowFrame`), and a run of sales on the Exchange
   what one is for and opens it on one press, on a charter too.
 - **It asks** for `port.jobs/work` and `port.finance/my_listings` only while a part of a good is held or an own ship lies here, and for `port.fleet/hulls` while a ship lies here.
 
+## The dossier
+
+Key C and the word `Sheet` on the panel bar (`TacSimDossier`). It is about the player's own character alone, in the frame of the cargo window, with five pages. Each page is a file of its own and puts itself in
+(`TacSimHudController.PutDossier*.cs`), and its sections of the feeds are asked for only while it is the open one (`TacSimDossierState`). It names other people in two places only: who holds the player, and whom the
+player holds, with no more than the row of the server has.
+
+- **The head** has the ship that the player commands, with hold, tank and stores, on every page, also while the page `Ship` shows another one. The credits lead to [`Money`](#money).
+- **The way out of character** stands at the right of the tabs, one word by the room: `Step out of character` in a port, `Return to character` out of it. Elsewhere it is off and says why. The window stays open.
+- **It opens on the page that was open last**, and in a fight and on the ground on `Rigs`.
+
+**`Pilot and look`** has the look, what others read, the license and the condition. The look is a model of the client and not of the window (`TacSimLookDraft`), since the login picks one too. It is called saved only after the
+server has sent it back. A look that is not saved goes when the window closes, and words that were typed stay. Who is hurt, held or stranded reads that over the license, with who is on the way and what the treatment does
+(`TacSimConditionRows`). `Request extraction` is there only when it is about the player.
+
+**`Ship`** has one ship of the player, picked by name when there are several: its charter, its sailing plan, its berth, and at the foot the way to hand it back. What a charter act gives up and costs stands in its sentence, and
+without one of the figures the act is off. At the right stand the posture and the people held aboard, on all ships together. What a berth costs comes from the debt, which names neither port nor ship: the rate stands only
+where it can be about this ship alone.
+
+**`Space fit`** is about the ship that the player commands, and says from where it knows that. In an encounter and aboard it is the frame of the cockpit, and in every other case the record of the ship bay. It has no lock, no damage and
+no mode of a gun.
+
+**`Rigs`** has all rigs of the player by ship and by place, each with its charge, its hopper, its posture and its lease. The acts of a rig are at the vehicle bay, and `Go to vehicle bay` walks there from aboard. In a match or a field
+the machine stands on top with its rounds and its heat.
+
+**`Sheet`** reads the schema of the server, with dots and a figure for each rating. It is asked for when its page opens, and not at the login. Without one the page has the words of the server and how to get a sheet with `+chargen`. Fields of the staff are
+never shown.
+
+The client no longer subscribes to `tactics.unit` and `tactics.vitals`: the sections of a unit stand in the ship bay and in the fight, and this game has no vitals of a character.
+
 ## The works
 
-The tab `Works & yard` (`TacSimWorksTab`) has a sidebar with twelve sections, and the link `Minds` to the window of the minds. `TacSimDeskHost` is
+The tab `Works & yard` (`TacSimWorksTab`) has a sidebar with eleven sections, and the link `Minds` to the window of the minds. `TacSimDeskHost` is
 the frame: the sidebar, the title, the band of the quest, the strip and the open section. Another tab can take it.
 - **It picks nothing for the player.** The recipes stand in the order of the works, ports by flight time, and each head names its order. No quote is open
   before a press. The tab opens on the section that was open last, and a way in from a quest opens the section of its recipe.
@@ -499,8 +528,7 @@ asked for only when somebody is to be picked. A term that adds an entry leaves t
 page failed, it says once that it may be out of date, and no act goes out until there is news (`TacSimAct.WaitForNews`). The other sections and windows leave their acts on then, and
 the server answers them.
 
-**The other sections:** `Co-op yard` has both fits of the Dray with their figures, and the refit. `Posture and captives` has on what a mind flies the ship while the
-crew has no link, and whom the player holds. `Walk to ...` beside an act that is off leads to the room where it can be done. The bay and the core shop go by the entry of
+**The other section:** `Co-op yard` has both fits of the Dray with their figures, and the refit. The posture of the ship and the people held aboard stand in the [dossier](#the-dossier). `Walk to ...` beside an act that is off leads to the room where it can be done. The bay and the core shop go by the entry of
 the room that the server sends. The server sends none for the Co-op yard: its room is a constant of the client (`TacSimCoopYard.OfficeEntry`), and a test holds it to the lane.
 
 **A refusal is about what was asked for.** It goes with the next press, and also when the player turns to another hull, quote, offer or operation or types another amount

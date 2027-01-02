@@ -49,25 +49,17 @@ namespace TacSim.UI
             if (_row != null && _row.Str("posture") != posture) _desk.Press(ActOf(_row, posture));
         }
 
-        /// <param name="row">The ship, or null when there is none to speak of.</param>
+        /// <param name="row">The ship.</param>
         /// <param name="isCommanded">Only of the ship that the player commands is it told.</param>
-        /// <param name="none">What stands there without a ship, or null.</param>
-        /// <param name="saysNotice">No other part of the page says that the list of the ships is old, or that nothing can be sent now.</param>
         /// <returns>Its height.</returns>
-        internal float Draw(JsonNode row, bool isCommanded, string none, bool saysNotice, string label, float x, float y, float width)
+        internal float Draw(JsonNode row, bool isCommanded, float x, float y, float width)
         {
             _row = isCommanded ? row : null;
             _block.Begin(width);
-            _block.Label(label);
+            _block.Label("Posture");
             TacSimKitWords.Switch(_segments.Root, false);
-            string notice = saysNotice ? _ships().Notice : null;
-            if (notice != null) _block.Y += _block.Pen.Line(notice, TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room) + Under;
-            if (row == null)
-            {
-                if (none != null) Say(none);
-            }
-            else if (!isCommanded) Say(NotTold);
-            else DrawShip(row, saysNotice);
+            if (!isCommanded) Say(NotTold);
+            else DrawShip(row);
             float high = _block.High();
             _block.Place(x, y, high);
             return high;
@@ -75,7 +67,7 @@ namespace TacSim.UI
 
         private void Say(string words) => _block.Y += _block.Pen.Text(words, TacSimKitBlock.Pad, _block.Y, _block.Room);
 
-        private void DrawShip(JsonNode row, bool saysNotice)
+        private void DrawShip(JsonNode row)
         {
             string now = row["posture"].Kind == JsonKind.String ? row.Str("posture") : null;
             Say(now != null ? $"While the crew has no link, a mind flies the ship on {TacSimFeedWords.Capital(now)}." : TacSimBayDesk.IsNullIn(row, "posture") ? NotTold : "The posture is unknown.");
@@ -92,7 +84,7 @@ namespace TacSim.UI
             string refused = _refusalOf(PostureId);
             // One line has its place from the start, so what stands under the card does not move at a press.
             _block.Y += Mathf.Max(TacSimKitLine.LineHeight, _block.Pen.Line(refused ?? (isOut ? "Sent. The ship has not answered yet."
-                : gate.Reason ?? (saysNotice ? _desk.WhyNot : null)), refused != null ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room));
+                : gate.Reason), refused != null ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room));
         }
     }
 }

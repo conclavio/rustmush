@@ -14,7 +14,6 @@ namespace TacSim.Tests
         /// <summary>The client with the dossier open at its first page.</summary>
         private void OpenPilot()
         {
-            DossierStandIn.Use();
             OpenClient();
             Follow();
             _coord.Hud.OpenDossier(TacSimDossierPage.Pilot);

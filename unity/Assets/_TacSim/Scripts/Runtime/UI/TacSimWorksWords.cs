@@ -10,7 +10,7 @@ using static TacSim.UI.TacSimBayDesk;
 namespace TacSim.UI
 {
     /// <summary>The sections of the tab Works &amp; yard, in the order of its sidebar.</summary>
-    internal enum TacSimWorksSection { Orders, Refining, Munitions, Parts, Modules, LightYard, HeavyYard, CoopYard, ShipBay, CoreShop, Posture, Operations }
+    internal enum TacSimWorksSection { Orders, Refining, Munitions, Parts, Modules, LightYard, HeavyYard, CoopYard, ShipBay, CoreShop, Operations }
 
     /// <summary>A good of a recipe, and how many units of it one run takes or makes.</summary>
     internal readonly struct TacSimWorksGood

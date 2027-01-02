@@ -8393,9 +8393,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaCharacterSheetDossierAndOverviewLockBestIffCounts_AutoFocusesAndLocksHighestOdds()
+        public void ArenaOverviewIffCounts_AndLockBest()
         {
-            var rootGo = new UnityEngine.GameObject("Wave12PR2_CharacterSheetAndOverviewTest");
+            var rootGo = new UnityEngine.GameObject("Wave12PR2_OverviewTest");
             try
             {
                 var catalog = TacSimAssetCatalog.LoadOrDefault();
@@ -8427,28 +8427,9 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.CharacterSheet.BindSources(null, null, null, arena);
                 hud.TacticalOverview.BindControllers(null, arena);
 
-                // 1. Opening [C] Character Sheet during SimulatorArena auto-focuses GroundArena tab with full Combat Dossier
-                hud.CharacterSheet.SetPilotContext("Voss", "Proving Ground", "R1", TacSimActiveStage.SimulatorArena);
-                hud.CharacterSheet.SetOpen(true);
-                Assert.AreEqual(TacSim.UI.CharacterSheetTab.GroundArena, hud.CharacterSheet.ActiveTab,
-                    "Opening [C] during SimulatorArena must auto-focus Ground & Arena Rigs dossier tab");
-                StringAssert.Contains("MATCH #160", hud.CharacterSheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("2:05", hud.CharacterSheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("Standard Doctrine", hud.CharacterSheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("Line", hud.CharacterSheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("ECM POD: ACTIVE", hud.CharacterSheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("RCVR 80%", hud.CharacterSheet.ArenaRigDossierSnapshot);
-
-                var arenaActions = new List<string>();
-                hud.CharacterSheet.OnArenaActionRequested += arenaActions.Add;
-                Assert.IsTrue(hud.CharacterSheet.ClickArenaDossierActionForTests("scan"));
-                Assert.IsTrue(hud.CharacterSheet.ClickArenaDossierActionForTests("emcon"));
-                CollectionAssert.AreEqual(new[] { "scan", "emcon off" }, arenaActions);
-
-                // 2. Tactical Overview displays live IFF counts on tabs, health/band tags, and 1-click Lock Best hostile
+                // Tactical Overview displays live IFF counts on tabs, health/band tags, and 1-click Lock Best hostile
                 hud.TacticalOverview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
                 Assert.AreEqual(3, hud.TacticalOverview.VisibleRowCount);
                 StringAssert.Contains("3", hud.TacticalOverview.GetFilterTabLabelForTests(0));
@@ -10158,7 +10139,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestWayfinderGoldBeacon_AndCharacterSheetSummary_ReflectActiveQuestProgress()
+        public void QuestWayfinderGoldBeacon_ReflectsActiveQuestProgress()
         {
             var rootGo = new UnityEngine.GameObject("QuestWayfinderAndSheetTestRoot");
             try
@@ -10208,7 +10189,7 @@ namespace TacSim.Tests
                 hud.OpsDirectory.SyncWayfinderBanner(TacSimActiveStage.StationWalk);
                 StringAssert.DoesNotContain("Quest · ", hud.OpsDirectory.WayfinderBannerText);
 
-                // 2. [C] Character Sheet Pilot Summary reflects tracked active quest progress & completed count
+                // 2. The tracker has the quest in hand, and the Journal what is done
                 var questJson = JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#10"",
@@ -10231,12 +10212,11 @@ namespace TacSim.Tests
                     ]
                 }");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(questJson));
-                hud.CharacterSheet.RefreshContents();
-
-                StringAssert.Contains("ACTIVE QUEST", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("Stock the Locker and Tanks", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("(1/2)", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("Completed: 1", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.Contains("Stock the Locker and Tanks", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("Buy 5 propellant", hud.QuestJournal.TrackerDetailSnapshot);
+                hud.QuestJournal.SetOpen(true);
+                hud.QuestJournal.SelectQuestSubTab("completed");
+                StringAssert.Contains("First Papers at the Registry", hud.QuestJournal.JournalBodySnapshot);
             }
             finally
             {
@@ -14356,7 +14336,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorCaptainMastery_UpdatesEmptyJournalActiveTabAndCharacterSheetPilotTab()
+        public void CorridorCaptainMastery_UpdatesEmptyJournalActiveTab()
         {
             var rootGo = new UnityEngine.GameObject("CorridorCaptainMasteryTest");
             try
@@ -14379,13 +14359,7 @@ namespace TacSim.Tests
                     ]
                 }")));
 
-                // 1. Character Sheet Pilot tab celebrates Corridor Captain (8/8)
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("CORRIDOR CAPTAIN (8/8)", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("Guided Tour Complete", hud.CharacterSheet.PilotSummarySnapshot);
-
-                // 2. Without a quest in hand the Journal says that the tour is done, and has the jobs board
+                // Without a quest in hand the Journal says that the tour is done, and has the jobs board
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 StringAssert.Contains("All 8 steps of the guided tour are done.\nJobs board", hud.QuestJournal.JournalBodySnapshot);
@@ -15210,9 +15184,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.QuestJournal.TryGetNextGuidedOffer(out _));
                 StringAssert.Contains("Corridor Captain", hud.QuestJournal.TrackerDetailSnapshot);
                 Assert.AreEqual("Jobs board", hud.QuestJournal.TrackerActionLabelSnapshot);
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("CORRIDOR CAPTAIN (8/8)", hud.CharacterSheet.PilotSummarySnapshot);
             }
             finally
             {
@@ -18307,9 +18278,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("→ Stickney Yards", pfDry);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", pfDry);
 
-                hud.CharacterSheet.SetOpen(true);
-                hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
                 hud.OpsDirectory.SetOpen(true);
                 hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.OpsDirectory.OpsSummarySnapshot);
@@ -21886,21 +21854,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("1 Silver", hud.Overlays.LobbyCareerSnapshot);
                 Assert.AreEqual("Chase Gold: Hold the Crossing", hud.Overlays.LobbyRecommendedDrillLabel);
 
-                // 3. Pilot Character Sheet surfaces SIMULATOR HONORS with career tally + next recommendation
-                hud.CharacterSheet.BindSources(null, null, null, arena);
-                hud.CharacterSheet.SetOpen(true);
-                StringAssert.Contains("SIMULATOR HONORS:", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.Contains("Chase Gold: Hold the Crossing", hud.CharacterSheet.PilotSummarySnapshot);
-                // The simulator center refuses drills, so the sheet names none there (B-471).
-                arena.IsShipSimBay = false;
-                hud.CharacterSheet.SetOpen(false);
-                hud.CharacterSheet.SetOpen(true);
-                StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
-                StringAssert.DoesNotContain("Chase Gold", hud.CharacterSheet.PilotSummarySnapshot);
-                arena.IsShipSimBay = true;
-
-                // 4. All Ace -> switches to Defend Ace on lowest-score Ace drill
+                // 3. All Ace -> switches to Defend Ace on lowest-score Ace drill
                 arena.TournamentDrills[1].MyBestScore = 10600;
                 arena.TournamentDrills[1].MyBestMedal = "Ace";
                 arena.TournamentDrills[2].MyBestScore = 10700;
@@ -35239,7 +35193,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveKA_CharacterSheetCombatActionsAndOverviewHeaderGuardWreckDockingAndEcm()
+        public void WaveKA_OverviewHidesWhileDocking()
         {
             var rootGo = new UnityEngine.GameObject("WaveKA_Root");
             try
@@ -35247,46 +35201,9 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.ShowLoginOverlay(false);
-                var sheet = coord.Hud.CharacterSheet;
                 var overview = coord.Hud.TacticalOverview;
                 var space = coord.SpaceStage;
-                var arena = coord.ArenaStage;
 
-                var spaceCmds = new List<string>();
-                sheet.OnCommandRequested += spaceCmds.Add;
-                var arenaCmds = new List<string>();
-                sheet.OnArenaActionRequested += arenaCmds.Add;
-
-                // 1. SpaceFit tab: intact hull allows scan/emcon, while wrecked hull disables all three and badges header
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 240, ""thrust_permille"": 500,
-                    ""emcon"": ""standard""
-                }"));
-                sheet.SetOpen(true);
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                Assert.IsTrue(sheet.IsSpaceTacScanInteractable);
-                Assert.IsTrue(sheet.IsSpaceEmconGhostInteractable);
-                Assert.IsTrue(sheet.IsSpaceEmconStandardInteractable);
-                Assert.IsTrue(sheet.ClickSpaceFitActionForTests("scan"));
-                Assert.IsTrue(sheet.ClickSpaceFitActionForTests("ghost"));
-                CollectionAssert.AreEqual(new[] { "+tac/scan", "+helm/emcon ghost" }, spaceCmds);
-                spaceCmds.Clear();
-
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""thrust_permille"": 0,
-                    ""emcon"": ""ghost""
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                Assert.IsFalse(sheet.IsSpaceTacScanInteractable);
-                Assert.IsFalse(sheet.IsSpaceEmconGhostInteractable);
-                Assert.IsFalse(sheet.IsSpaceEmconStandardInteractable);
-                StringAssert.Contains("[HULL WRECKED]", sheet.SpaceFitHeaderSnapshot);
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("scan"));
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("ghost"));
-                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("standard"));
-                Assert.AreEqual(0, spaceCmds.Count);
-
-                // 2. Active 6-DOF docking surfaces [DOCKING] & [0 dV] in CharacterSheet SpaceFit and hides TacticalOverview drawer
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 0,
                     ""emcon"": ""standard""
@@ -35295,43 +35212,12 @@ namespace TacSim.Tests
                     ""active"": true, ""session_id"": ""dock.ka.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                StringAssert.Contains("[DOCKING]", sheet.SpaceFitHeaderSnapshot);
-                StringAssert.Contains("[0 dV]", sheet.SpaceFitHeaderSnapshot);
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 Assert.IsFalse(overview.IsVisible, "Tactical Overview drawer must hide cleanly during active 6-DOF docking");
                 space.StopDockingSession();
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 Assert.IsTrue(overview.IsVisible);
                 StringAssert.Contains("[0 dV]", overview.HeaderTextSnapshot);
-
-                // 3. GroundArena tab: no ECM disables EMCON toggle; wrecked rig disables both SCAN and EMCON and tags header
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 161, ""seated"": true, ""t_ms"": 30000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""ecm"": null
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
-                Assert.IsTrue(sheet.IsArenaScanInteractable);
-                Assert.IsFalse(sheet.IsArenaEmconInteractable);
-                Assert.IsTrue(sheet.ClickArenaDossierActionForTests("scan"));
-                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("emcon"));
-                CollectionAssert.AreEqual(new[] { "scan" }, arenaCmds);
-                arenaCmds.Clear();
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 161, ""seated"": true, ""t_ms"": 45000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""off"",
-                    ""wreck"": true, ""ecm"": ""on""
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
-                Assert.IsFalse(sheet.IsArenaScanInteractable);
-                Assert.IsFalse(sheet.IsArenaEmconInteractable);
-                StringAssert.Contains("[WRECKED]", sheet.ArenaRigDossierSnapshot);
-                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("scan"));
-                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("emcon"));
-                Assert.IsTrue(sheet.ClickArenaDossierActionForTests("status"));
-                CollectionAssert.AreEqual(new[] { "status" }, arenaCmds);
             }
             finally
             {
@@ -36562,132 +36448,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveKP_CharacterSheetGuardsColdArenaWeaponsWreckedSpaceMountsAndShipSailPrompts()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveKP_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var sheet = coord.Hud.CharacterSheet;
-                var arena = coord.ArenaStage;
-                var space = coord.SpaceStage;
-                var trade = coord.TradeState;
-                var journal = coord.Hud.QuestJournal;
-                sheet.SetOpen(true);
-
-                // 1. Cold & Starting & Wrecked Arena rig suppresses stale lock/weapon hit % and RDY
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""off"", ""wreck"": false,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
-                    ]
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
-                sheet.RefreshContents();
-                StringAssert.Contains("[COLD]", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("OFFLINE", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain(": RDY", sheet.ArenaRigDossierSnapshot);
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""starting"", ""wreck"": false,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
-                    ]
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("[BOOT]", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("STARTING", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": true,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
-                    ]
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("[WRECKED]", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("cannon: WRECKED", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false,
-                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
-                    ""weapons"": [
-                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
-                    ]
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("82% hit", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("cannon: RDY", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("Hit 82%", sheet.ArenaRigDossierSnapshot);
-
-                // 2. Wrecked space hull marks mounts WRECKED, omits DMG@LOCK, badges Ship Identity [HULL WRECKED], and hides +ship/plan
-                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1, ""active"": [], ""available"": [],
-                    ""completed"": [
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"", ""title"": ""S2"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"", ""title"": ""S3"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""S4"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 5"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 6"" }
-                    ]
-                }")));
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
-                }"));
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300,
-                    ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("READY", sheet.SpaceMountsSnapshot);
-                StringAssert.Contains("DMG@LOCK 24", sheet.SpaceMountsSnapshot);
-                StringAssert.Contains("+ship/plan stickney", sheet.PilotSummarySnapshot);
-                StringAssert.Contains("+ship/plan stickney", sheet.ShipOrdersSnapshot);
-
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0,
-                    ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("WRECKED", sheet.SpaceMountsSnapshot);
-                StringAssert.DoesNotContain("READY", sheet.SpaceMountsSnapshot);
-                StringAssert.DoesNotContain("DMG@LOCK 24", sheet.SpaceMountsSnapshot);
-                StringAssert.Contains("[HULL WRECKED]", sheet.ShipIdentitySnapshot);
-                StringAssert.DoesNotContain("+ship/plan stickney", sheet.PilotSummarySnapshot);
-                StringAssert.DoesNotContain("+ship/plan stickney", sheet.ShipOrdersSnapshot);
-
-                // 3. Active 6-DOF docking badges Ship Identity [DOCKING] and hides +ship/plan
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300 }"));
-                space.StartDockingWithOrders(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.kp.1"", ""target_label"": ""Ceres Bay 2"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
-                }"));
-                sheet.RefreshContents();
-                StringAssert.Contains("[DOCKING]", sheet.ShipIdentitySnapshot);
-                StringAssert.DoesNotContain("+ship/plan stickney", sheet.PilotSummarySnapshot);
-                StringAssert.DoesNotContain("+ship/plan stickney", sheet.ShipOrdersSnapshot);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveKQ_LiveObserverSurfacesFocusedUnitStatusAndReactorStateInRosterAndFeed()
         {
             var rootGo = new UnityEngine.GameObject("WaveKQ_Root");
@@ -37521,114 +37281,6 @@ namespace TacSim.Tests
                 sent.Clear();
                 hud.TriggerSailingQueueDepartForTests();
                 Assert.AreEqual(0, sent.Count);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveLD_CharacterSheetGuardsSpaceFitDockingAndDryMountsArenaUnarmedDryAndPilotNextCmd()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveLD_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var sheet = coord.Hud.CharacterSheet;
-                var space = coord.SpaceStage;
-                var arena = coord.ArenaStage;
-                var trade = coord.TradeState;
-                var journal = coord.Hud.QuestJournal;
-
-                var cmds = new System.Collections.Generic.List<string>();
-                sheet.OnCommandRequested += cmds.Add;
-
-                // 1. SpaceFit: active docking disables TAC SCAN / EMCON Ghost / EMCON Standard, hides strike facet & DMG@LOCK,
-                //    and dry mounts (rounds 0/8) show EMPTY without DMG@LOCK even when undocked.
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 240,
-                    ""fire"": {
-                        ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 4200, ""facet"": ""rear"" },
-                        ""mounts"": [
-                            { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 36 },
-                            { ""id"": ""r1"", ""family"": ""railgun"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 8, ""damage"": 65 }
-                        ]
-                    }
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                Assert.IsTrue(sheet.IsSpaceTacScanInteractable);
-                StringAssert.Contains("REAR", sheet.SpaceFitHeaderSnapshot);
-                StringAssert.Contains("DMG@LOCK 36", sheet.SpaceMountsSnapshot);
-                StringAssert.Contains("EMPTY", sheet.SpaceMountsSnapshot);
-                StringAssert.DoesNotContain("DMG@LOCK 65", sheet.SpaceMountsSnapshot, "Dry mount must omit DMG@LOCK");
-
-                space.StartDockingWithOrders(JsonNode.Parse(@"{
-                    ""active"": true, ""session_id"": ""dock.ld.1"", ""target_label"": ""Ceres Bay 2"",
-                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
-                Assert.AreEqual(0, cmds.Count);
-                StringAssert.DoesNotContain("REAR", sheet.SpaceFitHeaderSnapshot, "Active docking must suppress strike facet");
-                StringAssert.DoesNotContain("DMG@LOCK 36", sheet.SpaceMountsSnapshot, "Active docking must suppress DMG@LOCK");
-                space.StopDockingSession();
-
-                // 2. GroundArena: unarmed hull tags [UNARMED], notes no weapons, omits hit %;
-                //    all-dry hull tags [ALL DRY], labels weapons DRY, and omits hit %
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 210, ""seated"": true, ""t_ms"": 12000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
-                StringAssert.Contains("[UNARMED]", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("unarmed hull", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain("74%", sheet.ArenaRigDossierSnapshot);
-
-                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 210, ""seated"": true, ""t_ms"": 15000, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""armed"": true, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
-                    ""weapons"": [{ ""id"": ""autocannon"", ""ready"": true, ""rounds"": 0, ""rounds_max"": 20, ""hit_percent"": 74 }]
-                }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
-                StringAssert.Contains("[ALL DRY]", sheet.ArenaRigDossierSnapshot);
-                StringAssert.Contains("autocannon: DRY", sheet.ArenaRigDossierSnapshot);
-                StringAssert.DoesNotContain("74%", sheet.ArenaRigDossierSnapshot);
-
-                // 3. Pilot tab: Corridor Captain suppresses +market/jobs while aboard & under way (or wrecked)
-                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1, ""active"": [], ""available"": [],
-                    ""completed"": [
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""1"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""2"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""3"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_04_return_haul"", ""title"": ""4"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"", ""title"": ""5"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"", ""title"": ""6"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""7"" }
-                    ]
-                }")));
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
-                }"));
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                sheet.SelectTab(TacSim.UI.CharacterSheetTab.Pilot);
-                StringAssert.Contains("+market/jobs", sheet.PilotSummarySnapshot);
-
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
-                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] }
-                    }
-                }"));
-                sheet.RefreshContents();
-                StringAssert.DoesNotContain("+market/jobs", sheet.PilotSummarySnapshot, "Departing voyage must hide +market/jobs while aboard");
             }
             finally
             {

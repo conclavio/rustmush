@@ -24,23 +24,21 @@ namespace TacSim.UI
         private readonly Action _again;
         private readonly TacSimArmedRow _armed = new TacSimArmedRow();
         private readonly RectTransform _listBox;
-        private readonly bool _saysOffline;
 
         /// <param name="held">The section `captives`.</param>
-        /// <param name="saysOffline">No other part of the page says that nothing can be sent now.</param>
-        internal TacSimHeldCard(RectTransform into, Font font, TacSimKitDesk desk, Func<PortSectionView> held, Func<string, string> refusalOf, Action again, bool saysOffline)
+        internal TacSimHeldCard(RectTransform into, Font font, TacSimKitDesk desk, Func<PortSectionView> held, Func<string, string> refusalOf, Action again)
         {
-            (_held, _refusalOf, _again, _saysOffline) = (held, refusalOf, again, saysOffline);
+            (_held, _refusalOf, _again) = (held, refusalOf, again);
             _block = new TacSimKitBlock(into, Name, font, desk);
             _listBox = TacSimBarParts.Box(_block.Root, "CaptivesTable");
-            List = new TacSimKitList(_listBox, font, desk, again, Columns, TacSimKitTable.Tall) { SaysNotices = saysOffline };
+            List = new TacSimKitList(_listBox, font, desk, again, Columns, TacSimKitTable.Tall) { SaysNotices = false };
         }
 
         internal TacSimKitList List { get; }
         internal string Words => string.Join("\n", new[] { _block.Words, _listBox.gameObject.activeSelf ? List.Shown : null }.Where(words => !string.IsNullOrEmpty(words)));
 
         /// <summary>Why the server tells nothing of them. It does so to everybody who may operate nothing now, and never because there are none.</summary>
-        /// <param name="crew">The section `crew_status`, or null where the page does not read it.</param>
+        /// <param name="crew">The section `crew_status`, or null while nobody told it.</param>
         internal static string WhyNotTold(JsonNode crew) => crew?["hold"].Str("kind", null) switch
         {
             "captured" => "You are held yourself, so this is not told to you.",
@@ -117,7 +115,7 @@ namespace TacSim.UI
             // For a player who may operate nothing there is no list at all, and that is not an empty one.
             bool isTold = view.State != PortSectionState.NotHere;
             TacSimKitWords.Switch(_listBox, isTold);
-            if (!_saysOffline && view.Data != null && view.Notice != null) _block.Y += _block.Pen.Line(view.Notice, TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room) + UnderNotice;
+            if (view.Data != null && view.Notice != null) _block.Y += _block.Pen.Line(view.Notice, TacSimKitLine.Tone.Reason, TacSimKitBlock.Pad, _block.Y, _block.Room) + UnderNotice;
             float high;
             if (!isTold)
             {

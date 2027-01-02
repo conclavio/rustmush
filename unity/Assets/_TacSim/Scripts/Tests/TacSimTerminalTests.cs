@@ -206,7 +206,7 @@ namespace TacSim.Tests
         {
             Color Behind() => Part<Image>(stage, TacSimWindowRoom.Shield).color;
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
-            stage.Hud.CharacterSheet.SetOpen(true);
+            stage.Hud.OpsDirectory.SetOpen(true);
             Frame(stage);
             Assert.AreEqual(Color.clear, Behind(), "the other windows get that with their own cuts");
             stage.Hud.TryCloseTopmostModal();
@@ -412,7 +412,7 @@ namespace TacSim.Tests
             var twice = new TacSimSecondPress(() => hud.Terminal.IsSeen);
             foreach (var (open, name) in new (Action, string)[]
             {
-                (() => hud.Cargo.SetOpen(true), "the cargo"), (() => hud.CharacterSheet.SetOpen(true), "the sheet"), (() => hud.QuestJournal.SetOpen(true), "a side panel"), (hud.OpenMinds, "the minds"),
+                (() => hud.Cargo.SetOpen(true), "the cargo"), (() => hud.OpenDossier(), "the dossier"), (() => hud.QuestJournal.SetOpen(true), "a side panel"), (hud.OpenMinds, "the minds"),
                 (() => { hud.QuestJournal.SetOpen(true); hud.Cargo.SetOpen(true); }, "the cargo over a side panel"),
             })
             {

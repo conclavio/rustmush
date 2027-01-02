@@ -1,4 +1,5 @@
 using System;
+using TacSim.Net;
 
 namespace TacSim.UI
 {
@@ -21,44 +22,22 @@ namespace TacSim.UI
             PutDossierPilot();
             PutDossierShip();
             PutDossierRest();
-            var fill = TacSimDossier.StandIn;
-            TacSimDossier.StandIn = null;
-            fill?.Invoke(this);
-            if (Dossier.Stands) return;
-            // Until all its pages are in, the older sheet is the window of the player, and has the name by which everything finds it.
-            Dossier.Frame.Root.name = "DossierInTheMaking";
-            CharacterSheet = gameObject.GetComponent<TacSimCharacterSheet>() ?? gameObject.AddComponent<TacSimCharacterSheet>();
-            CharacterSheet.BindLook(Look);
-            CharacterSheet.BuildModal(_hudRoot.transform, _uiFont);
         }
 
-        internal bool IsDossierOpen => Dossier is { Stands: true } ? Dossier.IsOpen : CharacterSheet != null && CharacterSheet.IsOpen;
+        internal bool IsDossierOpen => Dossier is { IsOpen: true };
 
         /// <summary>Opens the window, from everywhere. Nothing is sent by this.</summary>
         /// <param name="page">Null leaves the page that was open last.</param>
-        internal void OpenDossier(TacSimDossierPage? page = null)
-        {
-            if (Dossier is { Stands: true })
-            {
-                Dossier.Open(page);
-                return;
-            }
-            CharacterSheet.SetOpen(true);
-            if (page is { } at) CharacterSheet.SelectTab((CharacterSheetTab)(int)at);
-        }
+        internal void OpenDossier(TacSimDossierPage? page = null) => Dossier.Open(page);
 
+        /// <summary>A list that is open on the page closes first.</summary>
         internal void CloseDossier()
         {
-            if (!(Dossier is { Stands: true })) CharacterSheet.SetOpen(false);
-            else if (!Dossier.Leaves()) Dossier.SetOpen(false);
+            if (!Dossier.Leaves()) Dossier.SetOpen(false);
         }
 
         /// <summary>Key C, and the word `Sheet` on the panel bar.</summary>
-        internal void ToggleDossier()
-        {
-            if (Dossier is { Stands: true }) Dossier.ToggleOpen();
-            else CharacterSheet.ToggleOpen();
-        }
+        internal void ToggleDossier() => Dossier.ToggleOpen();
 
         // ---- What it asks for ------------------------------------------------------------------------------------------
 
@@ -69,6 +48,8 @@ namespace TacSim.UI
         internal Net.MushRoomView RoomHere => _roomHere;
 
         internal void AskForHulls() => _hullsFeed.Refresh();
+        /// <summary>The list of the ships as the store has it at this moment: that it is being asked for again stands in it at once, and in <see cref="HullsView"/> only with the next answer. An act that waits for the list needs this one.</summary>
+        internal PortSectionView HullsNow => _hullsFeed.View("hulls");
         internal void AskForOwnListings() => _ownListings.Refresh();
 
         /// <summary>The sheet is no section of a feed, and has a question of its own.</summary>

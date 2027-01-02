@@ -260,7 +260,6 @@ namespace TacSim.Tests
         [Test]
         public void ADescriptionInTheMaking_OutlivesAReconnect_AndNotAChangeOfCharacter()
         {
-            DossierStandIn.Use();
             var root = new GameObject("LooksReconnect");
             try
             {
@@ -300,7 +299,6 @@ namespace TacSim.Tests
         [Test]
         public void TheDossier_ShowsBothPartsOfWhatPeopleRead_AndSavesOnlyThePlayersOwn()
         {
-            DossierStandIn.Use();
             var root = new GameObject("LooksParts");
             try
             {

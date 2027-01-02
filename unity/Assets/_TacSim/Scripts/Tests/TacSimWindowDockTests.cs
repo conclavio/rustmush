@@ -118,7 +118,7 @@ namespace TacSim.Tests
             room.Arrange(Wide, false);
             Assert.IsTrue(stage.Hud.Minimap.IsBesideWindow);
             stage.Hud.TryCloseTopmostModal();
-            stage.Hud.CharacterSheet.SetOpen(true);
+            stage.Hud.OpsDirectory.SetOpen(true);
             room.Arrange(Wide, false);
             Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow, "there is room for both");
             Assert.AreEqual(stage.Hud.Minimap.CornerPlace(Wide), room.Place(map, Wide));

@@ -2395,7 +2395,7 @@ namespace TacSim.UI
         {
             var view = _tradeState?.Charter.License ?? PortSectionView.Loading;
             var row = view.Data;
-            // One that is in force needs no button here. The character sheet has it.
+            // One that is in force needs no button here. The dossier has it.
             _license?.Show(row == null || row.Str("status") == "in_force" ? null : TacSimTreasury.LicenseAct(row));
             string line = _license != null ? _license.Line : string.Empty;
             OrbitalLicenseStatusSnapshot = TacSimTreasury.LicenseLine(view) + (line.Length > 0 ? $" — {line}" : string.Empty);

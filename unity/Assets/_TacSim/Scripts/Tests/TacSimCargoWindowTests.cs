@@ -675,7 +675,7 @@ namespace TacSim.Tests
         {
             Color Behind() => stage.Hud.Cargo.Frame.Root.transform.parent.Find(TacSimWindowRoom.Shield).GetComponent<Image>().color;
             Assert.AreEqual(TacSimPalette.WorldDim, Behind());
-            stage.Hud.CharacterSheet.SetOpen(true);
+            stage.Hud.OpsDirectory.SetOpen(true);
             Frame(stage);
             Assert.AreEqual((true, false, Color.clear), (Window(stage).IsOpen, Window(stage).Frame.IsSeen, Behind()));
             Window(stage).Redraw();

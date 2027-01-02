@@ -100,7 +100,6 @@ namespace TacSim.UI
         public TacSimRigProgress RigProgress { get; private set; }
         public TacSimUnitFrames UnitFrames { get; private set; }
         public TacSimTacticalMinimap Minimap { get; private set; }
-        public TacSimCharacterSheet CharacterSheet { get; private set; }
         public TacSimTacticalBrackets TacticalBrackets { get; private set; }
         public TacSimOpsDirectory OpsDirectory { get; private set; }
         public TacSimFloatingCallouts FloatingCallouts { get; private set; }
@@ -169,7 +168,6 @@ namespace TacSim.UI
             (Cargo != null && Cargo.IsOpen) ||
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
-            (CharacterSheet != null && CharacterSheet.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
@@ -187,17 +185,15 @@ namespace TacSim.UI
             Works?.FollowFeeds(isWorks, feeds);
             Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
             Prices?.FollowFeeds(isPrices, feeds);
-            CharacterSheet?.FollowFeeds(feeds);
             Dossier?.FollowFeeds(feeds);
             GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
-            bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
             // What a sale from a chartered hold brings goes by the share in the papers, in the trade window as at the counter of a talk.
             bool sells = _boundTradeState != null && _boundTradeState.ShipHoldCharterLocked && (Panels.Wants(TacSimPanelFeeds.Board) ||
                 IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing) || SolarMap != null && SolarMap.IsOpen);
-            _boundTradeState?.Charter.Follow(feeds, sheet || charter || sells || Dossier is { } papers && papers.Shows(TacSimDossierPage.Ship),
-                sheet || Dossier is { } pilot && pilot.Shows(TacSimDossierPage.Pilot) || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
+            _boundTradeState?.Charter.Follow(feeds, charter || sells || Dossier is { } papers && papers.Shows(TacSimDossierPage.Ship),
+                Dossier is { } pilot && pilot.Shows(TacSimDossierPage.Pilot) || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             QuestJournal?.FollowFeeds(feeds);
@@ -247,7 +243,6 @@ namespace TacSim.UI
         /// <summary>The windows that do not follow the state of the ship by themselves.</summary>
         internal void DrawPassages()
         {
-            if (CharacterSheet != null && CharacterSheet.IsOpen) CharacterSheet.RefreshContents();
             Dossier?.Draw();
             CommandPalette?.Redraw();
         }
@@ -526,7 +521,6 @@ namespace TacSim.UI
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
             Look.Forget();
-            CharacterSheet?.ResetSessionState();
             Dossier?.Reset();
             Cargo?.Reset();
             OpsDirectory?.ResetSessionState();
@@ -617,7 +611,6 @@ namespace TacSim.UI
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
             OpsDirectory?.BindQuestJournal(QuestJournal);
-            CharacterSheet?.BindQuestJournal(QuestJournal);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 FollowTrip();
@@ -1674,7 +1667,6 @@ namespace TacSim.UI
             GroundChart?.BindTradeState(state);
             SolarMap?.BindTradeState(state);
             OpsDirectory?.BindTradeState(state);
-            CharacterSheet?.BindTradeState(state);
             if (_boundTradeState != null)
             {
                 _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, Cargo?.Queue, GroundChart?.BatchQueue);

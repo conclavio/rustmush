@@ -12,22 +12,20 @@ namespace TacSim.Tests
         [Test]
         public void AWindowDrawsAgainWhenThePassageHasCome_AndWhenItHasChanged()
         {
-            OpenClient();
+            OpenTrade(TacSimSailingPage.Departure);
             Trade.PickTrip("isidis");
-            Follow();
-            _coord.Hud.CharacterSheet.SetOpen(true);
-            _coord.Hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
             Follow();
             Follow();
             var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
-            int needed = passage.Int("tank_needed_t");
-            StringAssert.Contains($"[READY TO LEAVE] Fuel {passage.Int("tank_t")}/{needed} t", _coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+            StringAssert.Contains($"Fuel {passage.Int("tank_t")} of {passage.Int("tank_needed_t")} t\n", _coord.Hud.Sailing.Words);
+            StringAssert.Contains("Ready to leave", _coord.Hud.Sailing.Words);
 
             HasEmptyTanks();
             _server.Frames[PortFeedStore.PassageFeed]["passage"]["can_depart"] = JsonNode.FromBool(false);
             _server.Change("port.trade/ship");
             Follow();
-            StringAssert.Contains("[FUEL AND PROVISIONS SHORT] Fuel 0/50 t (50 t short)", _coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+            StringAssert.Contains("Fuel 0 of 50 t · 50 t short", _coord.Hud.Sailing.Words);
+            StringAssert.DoesNotContain("Ready to leave", _coord.Hud.Sailing.Words);
             CollectionAssert.IsEmpty(_sent);
         }
 

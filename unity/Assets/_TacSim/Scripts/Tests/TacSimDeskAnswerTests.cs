@@ -121,32 +121,32 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
                 TacSimPortFeedTests.SayNothingChanged(MushWsClient.LatestInstance);
-                var sheet = coord.Hud.CharacterSheet;
+                var look = coord.Hud.Look;
                 var none = JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": null, ""avatars"": {} }");
 
                 coord.ApplyServerAvatarPanel(none);
                 Assert.AreEqual(0, sent.Count, "the default look needs no command");
 
                 var astra = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
-                sheet.SetAvatarProfile(astra, markSynced: false);
+                look.Begin(astra, isPickedHere: true);
                 coord.ApplyServerAvatarPanel(none);
                 coord.ApplyServerAvatarPanel(none);
                 CollectionAssert.AreEqual(new[] { "+avatar/set " + astra.ToWireSpec() }, sent);
-                Assert.AreEqual(PlayerAvatarPreset.StellarGirlAstra, sheet.SelectedAvatar);
+                Assert.AreEqual(PlayerAvatarPreset.StellarGirlAstra, look.Draft.Archetype);
 
                 // A room view brings a keyframe while the player edits.
-                sheet.SetOpen(true);
-                sheet.CycleHair(1);
-                string edit = sheet.CurrentAvatarProfile.ToWireSpec();
+                look.SetOpen(true);
+                look.TurnHair(1);
+                string edit = look.Draft.ToWireSpec();
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": """ + astra.ToWireSpec() + @""" }"));
-                Assert.AreEqual(edit, sheet.CurrentAvatarProfile.ToWireSpec());
+                Assert.AreEqual(edit, look.Draft.ToWireSpec());
                 Assert.AreEqual(edit, coord.ActiveAvatarProfileForTests.ToWireSpec());
-                sheet.SetOpen(false);
-                Assert.AreEqual(astra.ToWireSpec(), sheet.CurrentAvatarProfile.ToWireSpec());
+                look.SetOpen(false);
+                Assert.AreEqual(astra.ToWireSpec(), look.Draft.ToWireSpec());
 
                 // The server's own reset clears it.
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""updates"": { ""#7"": null } }"));
-                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, sheet.SelectedAvatar);
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, look.Draft.Archetype);
             }
             finally
             {
@@ -164,15 +164,15 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
-                var sheet = coord.Hud.CharacterSheet;
+                var look = coord.Hud.Look;
                 // The login window remembers the look too, and would send it at the next login.
                 coord.Hud.SelectAvatar(PlayerAvatarPreset.StellarGirlAstra);
 
                 // The look that this device kept from the server.
-                sheet.SetAvatarProfile(TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra), markSynced: true);
+                look.Begin(TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra), isPickedHere: false);
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": null, ""avatars"": {} }"));
                 Assert.AreEqual(0, sent.Count);
-                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, sheet.SelectedAvatar);
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, look.Draft.Archetype);
                 Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, coord.Hud.LoginAvatarPick);
             }
             finally

@@ -573,7 +573,8 @@ namespace TacSim.Tests
 
         [TestCase("quests-offer")]
         [TestCase("directory-operations")]
-        [TestCase("unit-sections")]
+        [TestCase("avatar-gear")]
+        [TestCase("charter-walk")]
         public void NoWindowShowsAnEntityOfHtml(string id) => With(id, (stage, _) => StringAssert.DoesNotContain("&amp;", stage.Words));
 
         [Test]

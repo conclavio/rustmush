@@ -56,8 +56,6 @@ namespace TacSim.UI
         internal bool IsInHand => _isOpen && IsChanged;
         /// <summary>The kept look was picked here, and the server neither holds it nor was sent it.</summary>
         internal bool IsUnsent => _kept.ToWireSpec() != _wire;
-        /// <summary>The picked look is not the one that the server holds or was sent.</summary>
-        internal bool IsUnsaved => _draft.ToWireSpec() != _wire;
 
         internal TacSimLookStand Stand => IsRefused ? TacSimLookStand.Refused : Rests;
         /// <summary>The same without the refusal, which changes nothing of what the server holds: what can be pressed after it goes by this.</summary>
@@ -157,8 +155,6 @@ namespace TacSim.UI
             _draft.Eyes = Turn(_draft.Eyes, step, TacSimAvatarProfile.MaxEyeIndex);
             Picked();
         }
-
-        internal void TurnOutfit(int step) => PickOutfit(Turn(_draft.Outfit, step, TacSimAvatarProfile.MaxOutfitIndex));
 
         internal void PickOutfit(int outfit)
         {
@@ -290,13 +286,6 @@ namespace TacSim.UI
             _isRemoval = false;
         }
 
-        /// <summary>The kept look stays on this computer: there was no connection to send it.</summary>
-        internal void StaysHere()
-        {
-            (_wire, IsSent) = (string.Empty, false);
-            OnChanged?.Invoke();
-        }
-
         /// <summary>The look with which a character comes into the game, before the server has said anything.</summary>
         /// <param name="isPickedHere">It was picked at the login, and is not the one that this computer kept from the server.</param>
         internal void Begin(TacSimAvatarProfile look, bool isPickedHere)
@@ -322,14 +311,13 @@ namespace TacSim.UI
             OnChanged?.Invoke();
         }
 
-        /// <summary>This is the kept look from now on. For <see cref="Begin"/> and <see cref="Adopt"/>, and for the older sheet.</summary>
-        /// <param name="wire">What the server holds as far as this client knows, and null leaves that as it was.</param>
-        /// <param name="always">Also while the player is in the middle of picking.</param>
-        internal bool Take(TacSimAvatarProfile look, string wire, bool always = false)
+        /// <summary>This is the kept look from now on.</summary>
+        /// <param name="wire">What the server holds as far as this client knows.</param>
+        private bool Take(TacSimAvatarProfile look, string wire)
         {
-            _wire = wire ?? _wire;
+            _wire = wire;
             (IsSent, IsRefused, _isRemoval) = (false, false, false);
-            bool stays = !always && IsInHand;
+            bool stays = IsInHand;
             _kept = look.Clone();
             _kept.ClampForArchetype();
             if (!stays) _draft = _kept.Clone();

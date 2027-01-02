@@ -124,7 +124,7 @@ namespace TacSim.UI
         /// <summary>The button of the quest over the jobs leads to the next room of the tracked quest.</summary>
         public event Action OnQuestWayfinderRequested;
         public event Action OnQuestTurnInDispatched;
-        /// <summary>The pilot's condition has its desk in the character sheet.</summary>
+        /// <summary>The pilot's condition stands in the dossier.</summary>
         public event Action OnConditionRequested;
         /// <summary>The player changed what is on the board. Its rows have no number, so no hint tells of it.</summary>
         public event Action OnBoardRefreshRequested;

@@ -442,7 +442,7 @@ namespace TacSim.Tests
             typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
             var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);
             var astra = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
-            _coord.Hud.CharacterSheet.SetAvatarProfile(astra, markSynced: false);
+            _coord.Hud.Look.Begin(astra, isPickedHere: true);
             // The room is the first thing that a connection brings, and the word of an offer comes long after it.
             _coord.ResetSessionState();
             Feeds.Clear();

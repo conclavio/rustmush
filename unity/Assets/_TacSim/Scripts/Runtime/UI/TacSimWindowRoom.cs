@@ -50,8 +50,7 @@ namespace TacSim.UI
         /// window, and would look out behind it. So they go whole when one lies over them.
         /// </summary>
         private static bool IsLarge(RectTransform window) => window.name == TacSimTerminal.Name || window.name == TacSimCargoWindow.Name || window.name == TacSimChart.LayerName ||
-            // The older sheet has the name too, and a size of its own.
-            window.name == TacSimDossier.Name && window.anchorMin != window.anchorMax;
+            window.name == TacSimDossier.Name;
 
         /// <summary>
         /// Takes the mouse behind an open window, so that a press beside it moves nothing in the world. The keys are held back

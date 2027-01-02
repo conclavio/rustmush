@@ -21,7 +21,6 @@ namespace TacSim.Tests
 
         private static void With(Action<ScreenStage, TacSimPilotPage> check, Action<ScreenStage> before = null)
         {
-            DossierStandIn.Use();
             using var stage = new ScreenStage(new ScreenPicture
             {
                 Id = "pilot", At = string.Empty, Words = string.Empty,
@@ -461,7 +460,6 @@ namespace TacSim.Tests
         [Test]
         public void BeforeTheAnswerNobodyIsCalledFit()
         {
-            DossierStandIn.Use();
             using var stage = new ScreenStage(new ScreenPicture { Id = "pilot", At = string.Empty, Words = string.Empty });
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);

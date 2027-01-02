@@ -15,7 +15,6 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string Finance = "port.finance";
-        private TacSimCharacterSheet Sheet => _coord.Hud.CharacterSheet;
 
         private static void Set(JsonNode row, string values)
         {
@@ -30,17 +29,6 @@ namespace TacSim.Tests
         {
             _server.Change($"{feed}/{section}");
             Follow();
-        }
-
-        private void OpenSheet(CharacterSheetTab tab)
-        {
-            OpenClient();
-            Follow();
-            Sheet.SetOpen(true);
-            Sheet.SelectTab(tab);
-            Follow();
-            Sheet.RefreshContents();
-            _sent.Clear();
         }
 
         [Test]
