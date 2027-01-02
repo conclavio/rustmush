@@ -20,6 +20,7 @@ namespace TacSim.Tests
         {
             ["OocArenaController.Keys.cs"] = "a",
             ["OocArenaController.Replay.cs"] = "a",
+            ["TacSimFight.Acts.cs"] = "a",
             ["TacSimCameraRig.cs"] = "sf",
             ["ThirdPersonPlayerController.cs"] = "f",
             ["TacSimGameCoordinator.cs"] = "w",

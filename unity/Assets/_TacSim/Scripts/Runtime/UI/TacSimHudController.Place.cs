@@ -52,12 +52,12 @@ namespace TacSim.UI
         /// <summary>The strip and the frame of the player are written also while the header stands in their place.</summary>
         internal void StandPlace()
         {
-            bool isQuiet = HelmState.IsQuiet, walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !isQuiet && !IsOnGround && !_placeIsHidden;
+            bool isQuiet = HelmState.IsQuiet, walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !isQuiet && !HasMachine && !_placeIsHidden;
             if (_topStripPanel != null && _topStripPanel.activeSelf != sits) _topStripPanel.SetActive(sits);
             _placeHeader?.SetShown(walks || (isQuiet || IsOnGround) && !_placeIsHidden);
             DeckMap.SetShown(walks);
             ShipCard?.SetShown(isQuiet && !_placeIsHidden);
-            UnitFrames?.ShowPlayer(!OnFoot && !isQuiet && !IsOnGround);
+            UnitFrames?.ShowPlayer(!OnFoot && !isQuiet && !HasMachine);
         }
 
         /// <summary>The place that the header showed last. The head of the trade terminal says it too.</summary>

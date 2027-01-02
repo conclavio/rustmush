@@ -1450,10 +1450,13 @@ namespace TacSim.UI
             detachment.offsetMax = new Vector2(-446f, _arenaBarsTop + 70f);
         }
 
+        /// <summary>The new screen of a fight stands, so this one does not.</summary>
+        internal bool StepsBackInFight { get; set; }
+
         public void RefreshArenaHud()
         {
             if (_arenaBattleHudRoot == null) return;
-            bool active = _arena != null && _arena.IsArenaActive;
+            bool active = _arena != null && _arena.IsArenaActive && !StepsBackInFight;
             _arenaBattleHudRoot.SetActive(active);
 
             if (!active) return;

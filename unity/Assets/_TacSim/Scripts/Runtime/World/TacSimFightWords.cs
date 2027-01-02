@@ -12,7 +12,8 @@ namespace TacSim.World
             PowerOff = "Power is off.", PowerStarting = "Power is coming up.", PowerOffLong = "Power is off. A thermal sight finds a cold machine only from close by.", NoSensors = "A wreck has no sensors.",
             NotToldApart = "Not told apart yet. Keep it in sight.", NoReading = "No reading yet. Drive closer.", NotReadable = "The squad cannot be read, so no order can be given.", BuiltInMind = "This machine flies its built-in mind.",
             NeedsTarget = "needs a target", NobodyToOrder = "You have no squad to order.", NotInField = "A unit leaves a field up the ramp of its carrier.", OwnWreck = "Your machine is a wreck.", LogSays = "in the log", NoOrder = "No order to answer.",
-            NoJammer = "This machine has no jammer.", FliesNow = "It flies by this one now.", NotOnMap = "Nobody can place it on the map.";
+            NoJammer = "This machine has no jammer.", FliesNow = "It flies by this one now.", NotOnMap = "Nobody can place it on the map.",
+            NoGunNow = "No gun can fire now.", NotSeated = "Nobody sits at the controls.", OnlyLeader = "Only the leader of the detachment gives orders.", ThatIsYourAnswer = "That is your answer.", NoPlace = "Pick a place.", NoUnit = "Pick a unit.";
 
         // ---- Names -------------------------------------------------------------------------------------------
 
@@ -86,6 +87,8 @@ namespace TacSim.World
             _ => null,
         };
 
+        /// <summary>What a contact is, for acts that no shot is part of.</summary>
+        internal static string Is(TacSimFightFrame.Contact one) => $"{one.Name} is {(one.IsWreck ? "a wreck" : one.Side == TacSimFightSide.Friend ? "a friend" : one.Side == TacSimFightSide.Neutral ? "neutral" : TacSimContacts.WordOf(one.Side))}.";
         internal static string IsFriend(string name) => $"{name} is friendly. Nothing was fired.";
         internal static string IsWreck(string name) => $"{name} is a wreck. Nothing was fired.";
         internal static string IsNeutral(string name) => $"{name} is neutral. Nothing was fired: press again to fire on them.";

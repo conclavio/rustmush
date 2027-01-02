@@ -1061,6 +1061,7 @@ namespace TacSim.Core
                 Hud?.Panels.Sent(line);
                 Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.Ground?.Refusals.Sent(line);
+                Hud?.Fight?.HearSent(line);
                 Hud?.Works?.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
@@ -1372,6 +1373,11 @@ namespace TacSim.Core
 
         private void HandleCycleTargetDirection(int direction)
         {
+            if (Hud != null && Hud.IsFighting)
+            {
+                Hud.Fight.PressKey(KeyCode.Tab, direction < 0);
+                return;
+            }
             int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
@@ -3653,6 +3659,7 @@ namespace TacSim.Core
         private void ApplySimulatorTradeRoster(JsonNode simNode)
         {
             if (simNode == null || !simNode.IsObject || ArenaStage == null) return;
+            Hud?.Fight?.HearSimulator(simNode);
             bool isShipBay = simNode.Bool("is_ship_sim", false);
             ArenaStage.IsShipSimBay = isShipBay;
             // The center does not say its mode and its own unit, so those of a ship do not stay on its console.
@@ -4008,6 +4015,7 @@ namespace TacSim.Core
                 Hud.Panels.Hear(line);
                 Hud.Exchange?.Refusals.Hear(line);
                 Hud.Ground?.Refusals.Hear(line);
+                Hud.Fight?.HearLine(line);
                 Hud.SocialModal?.Hear(line);
             }
 

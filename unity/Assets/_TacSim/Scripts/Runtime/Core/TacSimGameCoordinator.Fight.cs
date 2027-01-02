@@ -90,6 +90,17 @@ namespace TacSim.Core
             };
             ArenaStage.OnToggleCameraViewRequested += ToggleGroundVehicleCameraMode;
             ArenaStage.OnCycleOpticsZoomRequested += CycleArenaOpticsZoom;
+            ArenaStage.OnFightFrame += frame => Hud?.Fight?.Hear(frame);
+            ArenaStage.OnGroundTold += () => Hud?.Fight?.Touch();
+            ArenaStage.ScreenHasKeys = () => Hud != null && Hud.IsFighting;
+            ArenaStage.OnFightKey = (key, shift) => Hud?.Fight?.PressKey(key, shift) == true;
+            ArenaStage.ScreenTakesVerb = verb => Hud?.Fight?.TakesVerb(verb) == true;
+            if (Hud?.Fight is { } fight)
+            {
+                fight.OnVerb += SendArenaCockpitVerb;
+                fight.OnCamera += ToggleGroundVehicleCameraMode;
+                fight.OnOptics += CycleArenaOpticsZoom;
+            }
         }
 
         /// <summary>The ground of a fight or of a replay.</summary>
@@ -109,6 +120,7 @@ namespace TacSim.Core
             if (ArenaStage != null)
             {
                 bool wasActive = ArenaStage.IsArenaActive;
+                if (Hud?.Fight != null) Hud.Fight.Room = FightRoom;
                 ArenaStage.ApplyLiveCockpitFrame(data);
                 if (ArenaStage.IsArenaActive)
                 {
@@ -141,6 +153,8 @@ namespace TacSim.Core
         /// <summary>The frames of the own machine and of the lock, in a fight.</summary>
         private void SyncFightUnitFrames()
         {
+            // The cards of the new screen say all of it.
+            if (Hud.IsFighting) return;
             var st = ArenaStage?.State;
             if (st != null)
             {
@@ -313,7 +327,13 @@ namespace TacSim.Core
         /// <summary>The machine stands on a site of the world. There is no pod to step out of, and the server says so.</summary>
         private bool IsInOpenField => ArenaStage != null && ArenaStage.OpenField != null;
 
+        /// <summary>A line of the controls from any window. While the new screen stands it is an act of that, with its reasons and its second press.</summary>
         private void HandleArenaCockpitVerb(string verb)
+        {
+            if (Hud?.Fight?.TakesVerb(verb) != true) SendArenaCockpitVerb(verb);
+        }
+
+        private void SendArenaCockpitVerb(string verb)
         {
             if (ArenaStage == null) return;
             ArenaStage.ExecuteCockpitAction(verb);

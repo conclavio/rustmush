@@ -695,7 +695,8 @@ namespace TacSim.Arena
                 // ORDER <squad|ALL> ADVANCE <spot> requires a spot argument (orders.rs:191-193).
                 if (TryResolveDefaultAdvanceSpot(out string advanceSpot)) trimmed = $"order all advance {advanceSpot}";
             }
-            else if (low.StartsWith("lock ", StringComparison.Ordinal))
+            // `LOCK nearest WHEN nolock` sets a rule, and goes out as it is.
+            else if (low.StartsWith("lock ", StringComparison.Ordinal) && low.IndexOf(" when ", StringComparison.Ordinal) < 0)
             {
                 string target = trimmed.Substring("lock ".Length).Trim();
                 if (!MushProtocol.TryValidateSafeCommandToken(target, out string safeTarget))
@@ -718,10 +719,37 @@ namespace TacSim.Arena
             OnLiveCockpitVerbRequested?.Invoke(trimmed);
         }
 
+        /// <summary>The new screen of a fight stands: every key but those that drive goes to it, and a press in the view is an act of it.</summary>
+        internal Func<bool> ScreenHasKeys;
+        internal Func<KeyCode, bool, bool> OnFightKey;
+        /// <summary>It takes a line that the mouse would send, and answers it with the act of the screen.</summary>
+        internal Func<string, bool> ScreenTakesVerb;
+
+        private static readonly KeyCode[] FightKeys =
+        {
+            KeyCode.Space, KeyCode.V, KeyCode.Q, KeyCode.X, KeyCode.F, KeyCode.G, KeyCode.N, KeyCode.M, KeyCode.Z, KeyCode.L, KeyCode.Y,
+        };
+
+        /// <summary>A press in the view: on the new screen it is the same act as the button that does it, with its reasons and its question.</summary>
+        private void OrderFromView(string verb)
+        {
+            if (ScreenTakesVerb?.Invoke(verb) != true) ExecuteCockpitAction(verb);
+        }
+
         private void Handle3DBattlefieldMouseAndKeys()
         {
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (TakesKeys)
+            if (ScreenHasKeys?.Invoke() == true)
+            {
+                bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                foreach (var key in FightKeys)
+                    if (TakesKeys && Input.GetKeyDown(key))
+                    {
+                        OnFightKey?.Invoke(key, shiftHeld);
+                        break;
+                    }
+            }
+            else if (TakesKeys)
             {
                 bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 if (Input.GetKeyDown(KeyCode.Space)) HandleArenaCombatHotkey(KeyCode.Space);
@@ -757,13 +785,13 @@ namespace TacSim.Arena
                             TryLock3DContactDesignator(desig);
                             return;
                         }
-                        if ((State != null && State.Immobile) || IsPowerNotOnline)
+                        if (ScreenHasKeys?.Invoke() != true && ((State != null && State.Immobile) || IsPowerNotOnline))
                             return;
                         if (hn.StartsWith("KeySpot_", StringComparison.OrdinalIgnoreCase))
                         {
                             string letter = hn.Substring("KeySpot_".Length);
                             if (MushProtocol.TryValidateSafeCommandToken(letter, out string safeLetter, maxLen: 16))
-                                ExecuteCockpitAction($"drive {safeLetter}");
+                                OrderFromView($"drive {safeLetter}");
                             return;
                         }
 
@@ -772,7 +800,7 @@ namespace TacSim.Arena
                             Vector3 lp = hit.point - ArenaStageOrigin;
                             int cx = TerrainGrid.LocalPosToSiteCellX(lp.x);
                             int cy = TerrainGrid.LocalPosToSiteCellY(lp.z);
-                            ExecuteCockpitAction($"drive {cx},{cy}");
+                            OrderFromView($"drive {cx},{cy}");
                         }
                     }
                 }
@@ -784,6 +812,8 @@ namespace TacSim.Arena
             if (State != null && State.IsWreck) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(designator, out string safeDesig))
                 return false;
+            // A friend and a neutral can be locked there: nothing is fired at them without a question.
+            if (ScreenTakesVerb?.Invoke($"lock {safeDesig}") == true) return true;
             if (State?.Contacts != null)
             {
                 for (int i = 0; i < State.Contacts.Count; i++)

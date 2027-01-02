@@ -356,32 +356,17 @@ namespace TacSim.UI
         {
             float room = _placed.Screen.y - ColumnTop - FootMargin;
             TacSimKitWords.Stand(_column, _placed.Screen.x - Side - ColumnWidth, ColumnTop, ColumnWidth, room);
-            var there = new List<(TacSimGroundPlace Where, float High)>();
+            var cards = new List<(TacSimGroundPlace, float)>();
             foreach (var where in Column)
             {
                 bool isHere = where == TacSimGroundPlace.Plan ? Plans : !Plans || where != TacSimGroundPlace.Readings && where != TacSimGroundPlace.Hopper;
-                float high = isHere ? Mathf.Ceil(CardOf(where).High(ColumnWidth)) : 0f;
-                if (high > 0f) there.Add((where, high));
-                else Switch(where, false);
+                float high = isHere ? CardOf(where).High(ColumnWidth) : 0f;
+                cards.Add((where, high));
+                if (high <= 0f) Switch(where, false);
             }
-            float over = there.Sum(one => one.High) + Between * Mathf.Max(0, there.Count - 1) - room;
-            foreach (var where in new[] { TacSimGroundPlace.Readings, TacSimGroundPlace.Hopper, TacSimGroundPlace.Plan })
-            {
-                int at = there.FindIndex(one => one.Where == where);
-                if (over <= 0f || at < 0) continue;
-                float given = Mathf.Min(over, Mathf.Max(0f, there[at].High - CardOf(where).Least(ColumnWidth)));
-                there[at] = (where, there[at].High - given);
-                over -= given;
-            }
-            int grows = there.FindIndex(one => CardOf(one.Where).Grows);
-            if (over < 0f && grows >= 0) there[grows] = (there[grows].Where, there[grows].High - over);
-            float y = 0f;
-            foreach (var (where, high) in there)
-            {
-                PutIn(where, new Rect(0f, y, ColumnWidth, high));
-                y += high + Between;
-            }
-            TacSimKitScroll.Fit(_scroll, ColumnWidth, Mathf.Max(0f, y - Between), room);
+            var placed = TacSimSideColumn.Share(cards, new[] { TacSimGroundPlace.Readings, TacSimGroundPlace.Hopper, TacSimGroundPlace.Plan }, where => CardOf(where).Least(ColumnWidth), where => CardOf(where).Grows, room, Between);
+            foreach (var (where, top, high) in placed) PutIn(where, new Rect(0f, top, ColumnWidth, high));
+            TacSimKitScroll.Fit(_scroll, ColumnWidth, placed.Count == 0 ? 0f : placed[placed.Count - 1].Top + placed[placed.Count - 1].High, room);
         }
 
         /// <summary>The foot grows upward from the slots: the card of the drill over them, and over that what else goes on.</summary>

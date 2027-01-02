@@ -77,6 +77,7 @@ namespace TacSim.UI
             "PlaceHeader", "DeckMap", TacSimHelmDesk.PanelName, ShipCard, "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
             "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip",
             TacSimGround.HeaderBox, TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
+            TacSimFight.HeaderBox, TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox, TacSimFight.AlertBox,
         };
 
         /// <summary>
@@ -95,6 +96,7 @@ namespace TacSim.UI
             "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
             "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", TacSimHelmDesk.PanelName, Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
             TacSimGround.CardBox, TacSimGround.MapBox, TacSimGround.ColumnBox, TacSimGround.FootBox,
+            TacSimFight.UnitBox, TacSimFight.MapBox, TacSimFight.ColumnBox, TacSimFight.FootBox, TacSimFight.AlertBox,
         };
 
         /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>
@@ -144,7 +146,7 @@ namespace TacSim.UI
         internal bool PanelIsFree { get; set; }
         /// <summary>The width of what stands at the right edge.</summary>
         internal float SideWidth { get; set; } = TacSimFrameLayout.TrackerWidth;
-        /// <summary>The player has a rig before them on the ground, with names over what was read there.</summary>
+        /// <summary>The player has a machine before them on the ground, a rig or one in a fight, with names over what is there.</summary>
         internal bool IsOnGround { get; set; }
         /// <summary>How far down the middle of a line over the ground is: under the bar of the panels, and over the names.</summary>
         internal const float BelowBar = 94f;

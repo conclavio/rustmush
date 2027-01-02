@@ -532,7 +532,7 @@ namespace TacSim.UI
         {
             get
             {
-                if (Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
+                if (IsFighting || Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
                 if (IsOnGround) return "Surface Rig";
                 if ((_lastQuickActionSeated ?? false) || (Overlays != null && Overlays.IsSpaceHelmActionBarActive)) return "Space Helm";
                 string k = _lastQuickActionKey ?? string.Empty;
