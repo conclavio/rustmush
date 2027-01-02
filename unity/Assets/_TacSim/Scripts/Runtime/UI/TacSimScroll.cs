@@ -6,6 +6,9 @@ namespace TacSim.UI
     /// <summary>The one place that makes a pane scroll.</summary>
     internal static class TacSimScroll
     {
+        /// <summary>Pixels a wheel notch moves a list, in every panel.</summary>
+        internal const float Speed = 28f;
+
         /// <summary>
         /// Makes a pane scroll. The mouse wheel goes to what lies under the mouse, and up from there. A clear pane takes no
         /// mouse by itself, and neither do its texts, so that the wheel went to the panel behind it and did nothing. What
@@ -15,6 +18,42 @@ namespace TacSim.UI
         {
             viewport.GetComponent<Image>().raycastTarget = true;
             return viewport.AddComponent<ScrollRect>();
+        }
+
+        /// <summary>Makes a text that is longer than its viewport scroll in it.</summary>
+        internal static void MakeScrolling(GameObject viewport, Text txt)
+        {
+            LetGrow(txt);
+            MakeScrolling(viewport, txt.rectTransform);
+        }
+
+        /// <summary>Makes a text wrap at its width and be as high as its lines.</summary>
+        internal static void LetGrow(Text txt)
+        {
+            txt.supportRichText = true;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+        }
+
+        internal static void MakeScrolling(GameObject viewport, RectTransform content)
+        {
+            viewport.AddComponent<RectMask2D>();
+            var sr = AddTo(viewport);
+            sr.scrollSensitivity = Speed;
+            var csf = content.gameObject.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.offsetMin = new Vector2(12f, 0f);
+            content.offsetMax = new Vector2(-12f, 0f);
+
+            sr.viewport = viewport.GetComponent<RectTransform>();
+            sr.content = content;
+            sr.horizontal = false;
+            sr.vertical = true;
+            sr.movementType = ScrollRect.MovementType.Clamped;
         }
 
         /// <summary>Puts a bar at the right edge of a pane that scrolls.</summary>

@@ -144,7 +144,6 @@ namespace TacSim.UI
         public TacSimDeskTab? Money { get; set; }
         public TacSimDeskTab? Prices { get; set; }
         public TacSimDeskTab? Jobs { get; set; }
-        public TacSimEconomyPanels? EconomyPanels { get; set; }
         public TacSimOpsDirectory? OpsDirectory { get; set; }
         public int Stage { get; set; }
         public TacSimDisplayOptions? DisplayOptions { get; set; }
@@ -156,8 +155,6 @@ namespace TacSim.UI
         public TacSimSidePanel? CoopPanel { get; set; }
         public TacSimCommsLog? CommsLog { get; set; }
     }
-
-    internal sealed class TacSimEconomyPanels { public GameObject? JobsTabBody { get; set; } }
 
     internal sealed class TacSimPanelHead { public string? Title, Line; }
     internal sealed class TacSimPanelPage { public TacSimPanelHead? Head; }

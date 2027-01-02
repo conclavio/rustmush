@@ -46,8 +46,7 @@ namespace TacSim.Tests
             typeof(UnityEngine.Time).GetProperty(nameof(UnityEngine.Time.frameCount)).GetSetMethod(true).Invoke(null, new object[] { UnityEngine.Time.frameCount + Mathf.RoundToInt(seconds * 60f) });
 
         private static GameObject Body(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => IsBody(one) && one.gameObject.activeSelf).gameObject;
-        /// <summary>Of the jobs the older body lies there too, without a use.</summary>
-        private static bool IsBody(Transform one) => one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName;
+        private static bool IsBody(Transform one) => one.name.EndsWith("TabBody");
 
         [TestCase("sailing-plan")]
         [TestCase("sailing-plan-held")]
@@ -168,7 +167,7 @@ namespace TacSim.Tests
             Assert.IsFalse(Page(stage).activeSelf, "another tab closes it");
             Answer(stage);
             Assert.IsFalse(Page(stage).activeSelf);
-            StringAssert.DoesNotContain("Trading", stage.Hud.EconomyPanels.JobsTabBody.transform.Find("JobsViewport").GetComponentInChildren<Text>().text);
+            StringAssert.DoesNotContain("Trading", string.Join("\n", stage.Hud.Jobs.Body.GetComponentsInChildren<Text>().Select(text => text.text)));
             Answer(stage, "Works", "The works.\n## Orders\nThey take slots.");
             Assert.IsTrue(Page(stage).activeSelf, "this one was typed");
             StringAssert.StartsWith("Works\n", Reads(stage));

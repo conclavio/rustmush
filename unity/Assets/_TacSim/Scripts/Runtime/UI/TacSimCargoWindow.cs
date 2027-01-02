@@ -382,7 +382,7 @@ namespace TacSim.UI
             var ask = new TacSimCargoAsk
             {
                 Trade = trade, Stand = stand, Search = _searchQuery, Sort = _sort, Open = _openRow, Amounts = _amounts, IsForJob = IsForJob, IsListed = IsListed, Refused = Refusals.Of, Wire = Wire, Toggle = Toggle,
-                InHand = () => _hud.OpenJobsFromCargo(true), JobBoard = () => _hud.OpenJobsFromCargo(false), Exchange = atPort ? _hud.OpenExchangeFromCargo : (Action)null,
+                InHand = () => _hud.OpenJobs(TacSimJobsSection.InHand), JobBoard = () => _hud.OpenJobs(TacSimJobsSection.Board), Exchange = atPort ? _hud.OpenExchangeFromCargo : (Action)null,
             };
             bool hasShip = stand != TacSimCargoStand.NoShip;
             List<HoldCargoLot> Found(IEnumerable<HoldCargoLot> lots) => TacSimCargoRows.Sorted(trade, lots, _sort).FindAll(lot => TacSimCargoRows.Matches(trade, lot, _searchQuery));

@@ -41,16 +41,6 @@ namespace TacSim.Tests
 
         private static TacSimAct Ends(string id = "one:end") => new TacSimAct { Id = id, Label = "End", Command = $"@end {id}", Names = "ends it" };
 
-        [Test]
-        public void ItStands_OnceEachSectionHasItsPage() => With((_, tab, pages) =>
-        {
-            Assert.IsFalse(tab.Stands);
-            tab.Put(Sections[0], pages[0]);
-            Assert.IsFalse(tab.Stands);
-            tab.Put(Sections[1], pages[1]);
-            Assert.IsTrue(tab.Stands);
-        });
-
         /// <summary>A short sidebar has no labels, and its rows begin at the top.</summary>
         [Test]
         public void TheSidebar_CanStandWithoutALabel() => With((_, tab, pages) =>

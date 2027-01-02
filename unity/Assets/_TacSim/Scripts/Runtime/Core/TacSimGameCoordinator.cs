@@ -2641,7 +2641,6 @@ namespace TacSim.Core
             Hud?.Money?.AskAgain();
             Hud?.Prices?.AskAgain();
             Hud?.Jobs?.AskAgain();
-            Hud?.EconomyPanels?.RefreshJobs();
         }
 
         /// <summary>The works, the yard and the ship's bay.</summary>
@@ -4153,7 +4152,7 @@ namespace TacSim.Core
         }
 
         private IEnumerable<TacSimBatchCommandQueue> BatchQueues =>
-            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.EconomyPanels?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.Cargo?.Queue }
+            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.Cargo?.Queue }
                 .Where(queue => queue != null);
 
         /// <summary>Ends every run. The player reads in the log what was not sent, when there is a reason.</summary>

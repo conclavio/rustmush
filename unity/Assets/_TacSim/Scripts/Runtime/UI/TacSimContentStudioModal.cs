@@ -3790,7 +3790,7 @@ namespace TacSim.UI
             // Summary / live calculator / DAG / digest box
             var summaryBox = CreatePanel(_structuredPanel.transform, "SummaryBox", new Vector2(0f, 0.68f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -34f), new Color(0.03f, 0.05f, 0.09f, 0.94f), TacSimUiTheme.ChromeKind.Input);
             _inspectorSummaryText = CreateText(summaryBox.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.78f, 0.88f, 0.96f));
-            TacSimEconomyPanels.MakeScrolling(summaryBox, _inspectorSummaryText);
+            TacSimScroll.MakeScrolling(summaryBox, _inspectorSummaryText);
 
             // 3 compact single-line fields + 1 multiline body editor
             _fieldALabel = CreateText(_structuredPanel.transform, "Field A", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));

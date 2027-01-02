@@ -17,9 +17,6 @@ namespace TacSim.UI
         /// <summary>The debts under Money, from `Pay the rent` and from the credits in the head. Nothing is paid by this.</summary>
         internal void OpenRent() => OpenMoney(TacSimMoneySection.Debts);
 
-        /// <summary>The job board, or the jobs that the player has posted or taken.</summary>
-        internal void OpenJobsFromCargo(bool inHand) => OpenJobs(inHand ? TacSimJobsSection.InHand : TacSimJobsSection.Board);
-
         /// <summary>The Exchange as it opens by itself.</summary>
         internal void OpenExchangeFromCargo() => OpenTerminal(TradeTerminalTab.Exchange);
 

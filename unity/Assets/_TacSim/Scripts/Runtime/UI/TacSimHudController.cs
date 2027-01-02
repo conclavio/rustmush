@@ -93,7 +93,6 @@ namespace TacSim.UI
         /// </summary>
         public bool IsInitialized { get; private set; }
         public TacSimMissionOverlays Overlays { get; private set; }
-        public TacSimEconomyPanels EconomyPanels { get; private set; }
         public TacSimDisplayOptions DisplayOptions { get; private set; }
         public TacSimSolarSystemMap SolarMap { get; private set; }
         public TacSimGroundChartModal GroundChart { get; private set; }
@@ -183,8 +182,7 @@ namespace TacSim.UI
         {
             bool isWorks = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry;
             bool isPrices = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Prices;
-            bool isJobs = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld;
-            EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen && !isPrices && !isJobs ? ActiveTradeTab : (TradeTerminalTab?)null);
+            bool isJobs = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Jobs;
             Works?.FollowFeeds(isWorks, feeds);
             Money?.FollowFeeds(IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Money, feeds);
             Prices?.FollowFeeds(isPrices, feeds);
@@ -229,7 +227,6 @@ namespace TacSim.UI
         {
             if (trade) NoteShipAndPort();
             ReadHulls(_hullsFeed.View("hulls"));
-            EconomyPanels?.ReadFeeds(trade);
             Works?.Read();
             Money?.Read();
             Prices?.Read();
@@ -413,7 +410,7 @@ namespace TacSim.UI
             if (rv.TacSim != null)
             {
                 string candidateHull = !string.IsNullOrEmpty(rv.TacSim.HullId) ? rv.TacSim.HullId : rv.TacSim.OwnHull;
-                if (TacSimEconomyPanels.IsValidHullDbref(candidateHull))
+                if (IsHullNumber(candidateHull))
                     _activeHullRef = candidateHull.Trim();
 
                 string p = CanonicalizeCorridorPort(rv.TacSim.Port);
@@ -434,8 +431,11 @@ namespace TacSim.UI
 
         public void SetActiveHullRef(string hullRef)
         {
-            _activeHullRef = TacSimEconomyPanels.IsValidHullDbref(hullRef) ? hullRef.Trim() : null;
+            _activeHullRef = IsHullNumber(hullRef) ? hullRef.Trim() : null;
         }
+
+        /// <summary>`#412`: the one way in which a command takes a hull.</summary>
+        private static bool IsHullNumber(string word) => word != null && System.Text.RegularExpressions.Regex.IsMatch(word.Trim(), @"^#[1-9]\d*$");
 
         public void SetActivePortHint(string portCode)
         {
@@ -521,7 +521,6 @@ namespace TacSim.UI
             _tradeHelp?.Forget();
             Exchange?.Reset();
 
-            EconomyPanels?.ResetSessionState();
             Overlays?.ResetSessionState();
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
@@ -621,7 +620,6 @@ namespace TacSim.UI
             {
                 FollowTrip();
                 RefreshJournalBadge();
-                RefreshEconomyPanelsQuestGuidance();
                 if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
                 {
                     string key = _lastQuickActionKey;
@@ -667,7 +665,7 @@ namespace TacSim.UI
 
             var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-116f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            TacSimEconomyPanels.MakeScrolling(answer, _answerText);
+            TacSimScroll.MakeScrolling(answer, _answerText);
             answer.SetActive(false);
             Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts, Minimap);
             WindowStack = new TacSimWindowStack(this, Room);
@@ -1528,7 +1526,7 @@ namespace TacSim.UI
                     }
                 }
                 // Note: `_npcSayInput` and `_chatInput` already submit via Unity `InputField.onSubmit`,
-                // preventing double-submit (`U-H30`) and cross-modal Enter leaks into EconomyPanels / Rhai editor.
+                // preventing double-submit (`U-H30`) and cross-modal Enter leaks into the trade terminal / Rhai editor.
             }
         }
 
@@ -1670,7 +1668,7 @@ namespace TacSim.UI
             CharacterSheet?.BindTradeState(state);
             if (_boundTradeState != null)
             {
-                _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, Cargo?.Queue, GroundChart?.BatchQueue);
+                _boundTradeState.KnowRuns(BatchQueue, Cargo?.Queue, GroundChart?.BatchQueue);
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }

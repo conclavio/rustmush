@@ -34,6 +34,9 @@ namespace TacSim.UI
         private (string Venue, string Kind) _askedFor;
         /// <summary>When a time passes that the jobs in hand or the board count down to.</summary>
         private (JsonNode Frame, float At) _workDue, _boardDue;
+        /// <summary>What the ships were like when they were last read while the passengers are on the screen, or null.</summary>
+        private string _shipsSeen;
+        private bool _showsPassengers;
         /// <summary>The port where the player was last.</summary>
         private string _port;
 
@@ -157,12 +160,13 @@ namespace TacSim.UI
             _board.Follow(isOpen, feeds, _asks);
             _work.Follow(isOpen, feeds);
             _passengers.Follow(isOpen, feeds);
-            _finished.Follow(ShowsFinished && Is(TacSimJobsSection.Passengers), feeds, WithFinished);
+            _showsPassengers = Is(TacSimJobsSection.Passengers);
+            _finished.Follow(ShowsFinished && _showsPassengers, feeds, WithFinished);
             if (isOpen) AskWhatPassed();
             _people.Follow(Is(TacSimJobsSection.Crew), feeds);
             _salvage.Follow(Is(TacSimJobsSection.Salvage), feeds);
             var form = Form != TacSimJobsForm.None && Is(SectionOf(Form)) ? Form : TacSimJobsForm.None;
-            _ships.Follow(form == TacSimJobsForm.Escort || form == TacSimJobsForm.Authorize || form == TacSimJobsForm.Retrieval, feeds);
+            _ships.Follow(form == TacSimJobsForm.Escort || form == TacSimJobsForm.Authorize || form == TacSimJobsForm.Retrieval || _showsPassengers, feeds);
             _rigs.Follow(form == TacSimJobsForm.Escort || form == TacSimJobsForm.Authorize, feeds);
             // A haul and an escort can be posted for an organization, and somebody of one can be named.
             _money.Follow(form != TacSimJobsForm.None && form != TacSimJobsForm.Evidence, feeds);
@@ -187,6 +191,16 @@ namespace TacSim.UI
         {
             foreach (var view in new[] { Board, Work, ForHire, Passengers, Finished, Salvage }) PassedOf(view);
             KeepWhole();
+            ReadTheShips();
+        }
+
+        /// <summary>Whether a passenger can come aboard goes by where the ship is, and only the ships tell that it has moved (`docs/interface/08-panel-feeds.md`).</summary>
+        private void ReadTheShips()
+        {
+            string ships = _showsPassengers ? Ships.Data?.ToJson() : null;
+            bool isNews = _shipsSeen != null && ships != null && ships != _shipsSeen;
+            _shipsSeen = ships;
+            if (isNews) AskAgain(TacSimJobsSection.Passengers);
         }
 
         private void KeepWhole()
@@ -249,7 +263,7 @@ namespace TacSim.UI
         internal void Reset()
         {
             Ask(null, null);
-            (OnlyMine, ShowsFinished, Form, Whole, _port) = (false, false, TacSimJobsForm.None, null, null);
+            (OnlyMine, ShowsFinished, Form, Whole, _port, _shipsSeen) = (false, false, TacSimJobsForm.None, null, null, null);
         }
     }
 }

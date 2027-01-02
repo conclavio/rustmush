@@ -59,11 +59,6 @@ namespace TacSim.UI
             return clean;
         }
 
-        /// <summary>Why no command can be built from a box, or empty when one can.</summary>
-        public static string OptionWordProblem(string label, string value, string whatToType) =>
-            OptionWord(value) == null ? $"{label} takes one word: {whatToType}." : string.Empty;
-
-        public const string OrgWordHint = "the organization's alias or its #id";
         /// <summary>
         /// The price of one unit in whole minor units, as the command sends it. Every total is made of this, for the server
         /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
@@ -167,8 +162,6 @@ namespace TacSim.UI
         public static readonly int MinDepartThrottlePermille = Ref.Constant("min_throttle_permille");
         public static readonly int MaxDepartThrottlePermille = Ref.Constant("max_throttle_permille");
 
-        public static readonly string[] EscortFieldSites = new List<string>(Ref.SiteIds).ToArray();
-
         private static readonly Regex RxDepartRelWindow = new Regex(
             @"^\+([1-9]\d*)([hm])$",
             RegexOptions.Compiled);
@@ -180,12 +173,6 @@ namespace TacSim.UI
         private static readonly Regex RxDepartClock = new Regex(
             @"^(\d{2}):(\d{2})$",
             RegexOptions.Compiled);
-
-        public static long ComputeDeclaredHaulBondMinor(int valueCredits)
-        {
-            if (valueCredits <= 0) return 0L;
-            return (long)Math.Round(valueCredits * 100.0 * 0.25, MidpointRounding.AwayFromZero);
-        }
 
         /// <summary>
         /// Wave OD: Formats `+haul/post &lt;qty&gt; &lt;good&gt; to=&lt;port&gt; fee=&lt;cr&gt; [value=&lt;cr&gt;] [as=&lt;org&gt; [into=&lt;org&gt;]] [go]`.
@@ -219,20 +206,6 @@ namespace TacSim.UI
             }
             if (commit) sb.Append(" go");
             return sb.ToString();
-        }
-
-        /// <summary>
-        /// Wave OD: Formats `+haul/accept #&lt;job&gt; [as=&lt;org&gt;] [go]`.
-        /// </summary>
-        public static string FormatHaulAcceptCommand(string jobId, bool commit = true, string asOrg = null)
-        {
-            string digits = (jobId ?? string.Empty).Trim().TrimStart('#');
-            if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) || id <= 0)
-                return string.Empty;
-            string org = OptionWord(asOrg);
-            if (org == null) return string.Empty;
-            string orgTok = string.IsNullOrEmpty(org) ? string.Empty : $" as={org}";
-            return commit ? $"+haul/accept #{id}{orgTok} go" : $"+haul/accept #{id}{orgTok}";
         }
 
         /// <summary>
@@ -274,24 +247,6 @@ namespace TacSim.UI
             }
 
             return string.IsNullOrWhiteSpace(destPort) ? string.Empty : $"+escort/post {h} to={destPort.Trim()} fee={feeCredits}{orgTok}{goTok}";
-        }
-
-        /// <summary>
-        /// Wave OD: Formats `+escort/accept #&lt;job&gt; with=#&lt;hull&gt; [as=&lt;org&gt;] [go]`.
-        /// </summary>
-        public static string FormatEscortAcceptCommand(string jobId, string hullDbref, bool commit = true, string asOrg = null)
-        {
-            string digits = (jobId ?? string.Empty).Trim().TrimStart('#');
-            if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) || id <= 0)
-                return string.Empty;
-            string h = (hullDbref ?? string.Empty).Trim();
-            if (!Regex.IsMatch(h, @"^#\d+$")) return string.Empty;
-            string org = OptionWord(asOrg);
-            if (org == null) return string.Empty;
-            string orgTok = string.IsNullOrEmpty(org) ? string.Empty : $" as={org}";
-            return commit
-                ? $"+escort/accept #{id} with={h}{orgTok} go"
-                : $"+escort/accept #{id} with={h}{orgTok}";
         }
 
         public static bool TryNormalizeDepartAtToken(string raw, out string normalized)
@@ -597,14 +552,6 @@ namespace TacSim.UI
             return confirm ? $"+salvage/report {r}={who} go" : $"+salvage/report {r}={who}";
         }
 
-        public static string FormatSalvageRegistryLogCommand(string site, string filter = "")
-        {
-            string s = (site ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(s)) return string.Empty;
-            string f = (filter ?? string.Empty).Trim();
-            return string.IsNullOrEmpty(f) ? $"+salvage/report {s} registry" : $"+salvage/report {s}={f} registry";
-        }
-
         public static string FormatSalvageAuthorizeCommand(string targetRef, string who, long? untilSec, bool confirm)
         {
             string t = (targetRef ?? string.Empty).Trim();
@@ -615,21 +562,6 @@ namespace TacSim.UI
             return confirm
                 ? $"+salvage/authorize {normTarget}={w}{untilPart} go"
                 : $"+salvage/authorize {normTarget}={w}{untilPart}";
-        }
-
-        public static string FormatSalvageAskConsentCommand(string siteBlock, bool confirm)
-        {
-            string sb = (siteBlock ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(sb) || !sb.Contains("/")) return string.Empty;
-            return confirm ? $"+salvage/ask {sb} go" : $"+salvage/ask {sb}";
-        }
-
-        public static string FormatSalvageRefuseConsentCommand(string siteBlock, string who, bool confirm)
-        {
-            string sb = (siteBlock ?? string.Empty).Trim();
-            string w = (who ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(sb) || !sb.Contains("/") || string.IsNullOrEmpty(w)) return string.Empty;
-            return confirm ? $"+salvage/refuse {sb}={w} go" : $"+salvage/refuse {sb}={w}";
         }
 
         public static string FormatSalvageRetrieveCommand(string hullRef, string destPort, int? feeCredits, bool confirm)

@@ -73,7 +73,7 @@ namespace TacSim.Tests
             Opens(stage, TacSimJobsSection.Board);
             foreach (var (section, asks) in new[]
             {
-                (TacSimJobsSection.InHand, string.Empty), (TacSimJobsSection.Crew, "port.jobs crew_for_hire crew"), (TacSimJobsSection.Passengers, string.Empty),
+                (TacSimJobsSection.InHand, string.Empty), (TacSimJobsSection.Crew, "port.jobs crew_for_hire crew"), (TacSimJobsSection.Passengers, "port.fleet hulls"),
                 (TacSimJobsSection.Salvage, "port.operations salvage used_hulls"), (TacSimJobsSection.Post, string.Empty),
             }) Assert.AreEqual(asks, Opens(stage, section), section.ToString());
             stage.Server.Change("port.jobs/crew", "port.operations/salvage");
@@ -135,6 +135,25 @@ namespace TacSim.Tests
             foreach (string one in new[] { "board", "salvage", "passengers" }) StringAssert.Contains(one, asked);
             StringAssert.DoesNotContain("work", asked);
             StringAssert.DoesNotContain("crew", asked);
+        });
+
+        /// <summary>Whether a passenger can come aboard goes by where the ship is, and that is told by the ships alone.</summary>
+        [Test]
+        public void TheShipMoves_AndThePassengersAreReadAgain_WhileTheyAreOnTheScreen() => With((stage, _) =>
+        {
+            Opens(stage, TacSimJobsSection.Passengers);
+            Assert.AreEqual(string.Empty, Asks(stage), "the first answer is no news");
+            // What the ships were asked and answered: the same as before, or another place.
+            string Hears(string name)
+            {
+                stage.Server.Frames["port.fleet"]["hulls"]["rows"][0]["port_name"] = JsonNode.FromString(name);
+                stage.Server.Change("port.fleet/hulls");
+                return $"{Asks(stage)} | {Asks(stage)}";
+            }
+            Assert.AreEqual("port.fleet hulls | port.fleet passengers", Hears("Aitken Highport").Replace("passengers | ", "passengers"));
+            Assert.AreEqual("port.fleet hulls | ", Hears("Aitken Highport"), "nothing of them is new");
+            Opens(stage, TacSimJobsSection.Crew);
+            StringAssert.DoesNotContain("passengers", Hears("Ceres Freeport"));
         });
 
         private static void Walk(ScreenStage stage, string id)
@@ -330,7 +349,7 @@ namespace TacSim.Tests
 
         // ---- The ways in ------------------------------------------------------------------------------------------------
 
-        private static string BodyOf(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => (one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName) && one.gameObject.activeSelf).name;
+        private static string BodyOf(ScreenStage stage) => stage.Hud.Terminal.Root.transform.Cast<Transform>().Single(one => one.name.EndsWith("TabBody") && one.gameObject.activeSelf).name;
 
         [Test]
         public void EachWayIn_OpensItsSection_AndElseTheLastOne() => With((stage, state) =>
@@ -348,8 +367,8 @@ namespace TacSim.Tests
             hud.CloseTradeTerminal();
             Assert.AreEqual($"{desk} Salvage", Does(() => hud.OpenTerminal(TradeTerminalTab.Jobs)), "the last one of this session");
             Assert.AreEqual($"{desk} Board survey", Does(() => hud.OpenJobs(TacSimJobsSection.Board, OneKind)));
-            Assert.AreEqual($"{desk} InHand survey", Does(() => hud.OpenJobsFromCargo(inHand: true)));
-            Assert.AreEqual($"{desk} Board survey", Does(() => hud.OpenJobsFromCargo(inHand: false)));
+            Assert.AreEqual($"{desk} InHand survey", Does(() => hud.OpenJobs(TacSimJobsSection.InHand)));
+            Assert.AreEqual($"{desk} Board survey", Does(() => hud.OpenJobs(TacSimJobsSection.Board)));
             Assert.AreEqual("MoneyTabBody Board survey", Does(() => stage.PressNamed("TradeTab_Money")));
             Assert.AreEqual($"{desk} Board survey", Does(() => stage.PressNamed("TradeTab_Jobs")));
             Assert.AreEqual("Jobs and crew", hud.TradeTitleSnapshot);

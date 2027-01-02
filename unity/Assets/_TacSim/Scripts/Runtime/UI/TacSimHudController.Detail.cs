@@ -184,14 +184,14 @@ namespace TacSim.UI
                 SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
                 ShowInAnswerStrip(richLine, resetPreviousResponses);
             }
-            // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
+            // The echo of the help button clears nothing. The title of the page is the last line there (`TryShowTradeHelp`).
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
             if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)
             {
                 if (!playerText)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
-                    if (resetPreviousResponses && !(EconomyPanels != null && EconomyPanels.IsAskingForPreview))
+                    if (resetPreviousResponses)
                         tabLines.Clear();
                     if (!string.IsNullOrWhiteSpace(richLine))
                     {
@@ -201,8 +201,7 @@ namespace TacSim.UI
                             string clean = sub.TrimEnd('\r');
                             tabLines.Add(clean);
                         }
-                        // The card of a first press stays: its line is not dropped while the press waits.
-                        while (tabLines.Count > MaxTabEchoLines && !(EconomyPanels != null && EconomyPanels.WaitsForSecondPress))
+                        while (tabLines.Count > MaxTabEchoLines)
                             tabLines.RemoveAt(0);
                     }
                     ShowTabLines(tabLines);
@@ -220,10 +219,8 @@ namespace TacSim.UI
                 Money.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Prices)
                 Prices.Draw();
-            else if (ActiveTradeTab == TradeTerminalTab.Jobs && !IsJobsOld)
-                Jobs.Draw();
             else if (ActiveTradeTab == TradeTerminalTab.Jobs)
-                EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
+                Jobs.Draw();
         }
     }
 }

@@ -136,7 +136,7 @@ namespace TacSim.Tests
             bool tradeOpen = GoActive(hud, "_tradePanel");
             string tradeTab = hud.ActiveTradeTab.ToString();
             JsonNode tradeExtra = null;
-            if (tradeOpen && hud.EconomyPanels != null)
+            if (tradeOpen)
             {
                 var subs = OpenTradeSubPanels(hud, tradeTab);
                 if (subs.Count > 0)
@@ -283,7 +283,7 @@ namespace TacSim.Tests
 
         private static List<string> OpenTradeSubPanels(TacSimHudController hud, string tab)
         {
-            string section = tab == "Money" ? hud.Money.OpenSection : tab == "Prices" ? hud.Prices.OpenSection : tab == "Industry" ? hud.Works.OpenSection : tab == "Jobs" && hud.Jobs.Stands ? hud.Jobs.OpenSection : null;
+            string section = tab == "Money" ? hud.Money.OpenSection : tab == "Prices" ? hud.Prices.OpenSection : tab == "Industry" ? hud.Works.OpenSection : tab == "Jobs" ? hud.Jobs.OpenSection : null;
             return section == null ? new List<string>() : new List<string> { section };
         }
 

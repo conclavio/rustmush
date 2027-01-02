@@ -14,10 +14,7 @@ namespace TacSim.Tests
     /// </summary>
     internal static class BookFeed
     {
-        public static void Give(TacSimEconomyPanels panels, TradeTerminalTab tab, params (string section, JsonNode data)[] sections) =>
-            Give(store => panels.FollowFeeds(store, tab), () => panels.ReadFeeds(), sections);
-
-        /// <summary>The same for any window, by what it asks with and what it reads with.</summary>
+        /// <summary>For any window, by what it asks with and what it reads with.</summary>
         public static void Give(Action<PortFeedStore> follow, Action read, params (string section, JsonNode data)[] sections)
         {
             double now = 0;

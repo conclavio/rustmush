@@ -70,7 +70,6 @@ namespace TacSim.Tests
             Assert.AreEqual((width, height, screen == Board ? 0 : 1), (terminal.Width, terminal.Height, sized), "told once");
             Assert.AreEqual(TacSimWindowRoom.RightArea(screen), stage.Hud.Room.Place((RectTransform)terminal.Root.transform, screen));
             Assert.AreEqual((width - 50f, height - 139f), (terminal.BodyWidth, terminal.BodyHeight));
-            Assert.AreEqual(height - 139f, stage.Hud.EconomyPanels.BodyHeight);
 
             // Every part of the head lies in the window, and none over another.
             var names = new[] { "TerminalKicker", "TerminalTitle", "TerminalShip", "TerminalShipLine_0", "TerminalCreditsLabel", "TerminalCredits", TacSimTerminal.CloseName, "TradeTab_Exchange", "TradeTab_Prices", "TradeTab_Jobs", "TradeTab_Industry",
@@ -168,11 +167,10 @@ namespace TacSim.Tests
                     stage.PressNamed(TacSimTerminal.TabName + tab);
                     stage.Pass(ScreenStage.SettleMs);
                     Frame(stage, screen);
-                    var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody") || one.name == TacSimHudController.JobsBodyName).Cast<RectTransform>().ToList();
-                    // The older one of the jobs lies there still, and is never open.
-                    Assert.AreEqual(7, bodies.Count);
+                    var bodies = stage.Hud.Terminal.Root.transform.Cast<Transform>().Where(one => one.name.EndsWith("TabBody")).Cast<RectTransform>().ToList();
+                    Assert.AreEqual(6, bodies.Count);
                     var open = bodies.Single(body => body.gameObject.activeSelf);
-                    Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : tab == TradeTerminalTab.Jobs ? TacSimHudController.JobsBodyName : $"{tab}TabBody", open.name);
+                    Assert.AreEqual(tab == TradeTerminalTab.Industry ? TacSimWorksTab.BodyName : $"{tab}TabBody", open.name);
                     Assert.AreEqual((new Vector2(25f, 15f), new Vector2(-25f, -124f)), (open.offsetMin, open.offsetMax));
                     Assert.AreEqual(tab != TradeTerminalTab.Sailing, Part<Transform>(stage, TacSimTerminal.RefreshName).gameObject.activeSelf);
                 }
@@ -370,7 +368,7 @@ namespace TacSim.Tests
             ("the button", stage => stage.PressNamed(TacSimTerminal.CloseName)),
             ("Esc", stage => Assert.IsTrue(stage.Hud.TryCloseTopmostModal())),
             ("a talk", stage => stage.Hud.ShowDetailModal("A thing", "Words")),
-            ("a line to finish", stage => stage.Hud.EconomyPanels.FillInputLine("+market/post ")),
+            ("a page to somebody who offers to work", stage => { stage.Hud.OpenJobs(TacSimJobsSection.Board); stage.Pass(ScreenStage.SettleMs); ScreenStage.AMoment(); stage.Press("Write to Hand"); }),
             ("the desk of a ship that has left", stage => { stage.PressNamed("TradeTab_Sailing"); stage.Hud.CloseSailingDesk(); }),
             ("another character", stage => stage.Hud.ResetSessionState()),
         };

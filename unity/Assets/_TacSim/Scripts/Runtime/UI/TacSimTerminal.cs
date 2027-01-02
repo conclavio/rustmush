@@ -6,6 +6,18 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
+    /// <summary>The tabs of the trade terminal.</summary>
+    public enum TradeTerminalTab
+    {
+        Exchange = 0,
+        Prices = 1,
+        Jobs = 2,
+        Industry = 3,
+        Sailing = 4,
+        // `tools/tacsim-shot` reads the number, so a new one comes last. The order on the screen is that of the terminal.
+        Money = 5
+    }
+
     /// <summary>
     /// The window of the trade terminal (boards Exchange, Spreads and Exchange-states): its frame, its head with the ship and the money, and
     /// its tabs. It fills the right area of <see cref="TacSimFrameLayout"/> and grows with the screen. It knows no goods and sends nothing by
