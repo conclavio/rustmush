@@ -2767,6 +2767,27 @@ and none should set them.
 | `tow` | The derelict on the tow line: `{ "hull_id": "#42", "name": "Drifter", "contact_id": "picket.14.1" }`, or null |
 | `tow.contact_id` | Her `id` among the `contacts` of this frame and of `space.holotank`, which is another word than `hull_id`. Null when no contact is hers, as out of a bubble |
 | `clamp` | The derelict in the collar, in the same form. `+helm/tow` takes no other, and it stays while she is on the line |
+| `goes_on_in_s` | The real seconds until the voyage goes on, while it waits beside a disabled ship after an encounter: 30 to 1. Null when nothing waits, and while `hold` is there |
+| `hold` | What keeps the ship beside a disabled one, an approach or a collar: `{ "id": "raider.14.1", "flies": true, "left_s": 42 }`, or null |
+| `hold.id` | The disabled ship, by its `id` among the `contacts`. Null when her sensors do not hold it |
+| `hold.flies` | Whether the approach flies the ship. An order of thrust ends that, `+helm/thrust 0` too, and the hold runs on |
+| `hold.left_s` | The real seconds until the hold ends by itself. Each `+helm/approach` sets 60. Null when it has no end by itself |
+| `picket` | Customs at Kirkwood, always an object: `{ "hailed": true, "pending": null, "by": "customs.14.1", "under_mps": 10, "run_past_m": 35000 }` |
+| `picket.hailed` | Whether a picket holds her now, neither cleared nor run |
+| `picket.pending` | The order of hers that customs has yet to record, `submit` or `run`, or null |
+| `picket.by` | The corvette that hails, by its `id` among the `contacts`. Null when her sensors do not hold it, and when nobody hails |
+| `picket.under_mps`, `picket.run_past_m` | The speed against the corvette under which customs inspects, m/s, and the distance from it past which she has run, m. They are there at all times |
+| `interdictor` | The hail of an interdictor, where no customs picket is: `{ "id": "picket.14.1", "state": "hails", "under_mps": 10 }`. Null when her sensors do not hold it, and when it is disabled |
+| `interdictor.state` | `hails`, `let_go`, or `again` when it has let her go once and she took up the fight again |
+
+**What these keys do not say.** The wait begins by what her own sensors hold: a disabled ship, and no hostile ship
+and no shot. Somebody may be there in the dark. The seconds, the hold, the row of `+helm/resume` and its answers are
+then the same as with nobody there, and after the last second the encounter stays open. So a client says nothing of
+the voyage while `goes_on_in_s` is null, and never that somebody is there or that an approach waits. A key that is
+missing is an older server, and null is an answer. Between two frames a client may count the seconds down itself.
+
+The samples are `space_cockpit_waiting.json`, `space_cockpit_approach.json` and `space_cockpit_customs.json` in
+`web/src/lib/fixtures/space/`.
 
 A person with no station is told what the ship does and what she tows, as the room tells them. The guidance mode
 and the autopilot are the crew's, as in `+helm/status`.
@@ -2801,6 +2822,7 @@ none, so a client offers no control for it.
 | `bubble`, with a lock | `+tac/lock off` |
 | `bubble`, with `picket.hailed` | `+helm/submit`, `+helm/run` |
 | A derelict is in `contacts` | `+helm/approach derelict`, `+helm/dock derelict`, `+helm/tow` |
+| A wait runs (`goes_on_in_s`), or `hold` is there | `+helm/resume` |
 | A docking session is open | `+helm/dock abort` |
 | `tow` or `clamp` is set | `+helm/tow release`, and `+helm/tow` until the derelict is on the line |
 
@@ -2817,9 +2839,11 @@ and the number, with what they cost, when the line is sent. So a line can be ref
 - `+tac/beam`, `+tac/torp` and `+tac/railgun` are about the lock. They say no while no mount can fire at it, and
   the reason counts the seconds.
 - In a bubble `+helm/thrust` is about a burn without `force`.
-- `+helm/approach derelict` and `+helm/dock derelict` are about the first derelict in `contacts`. They judge only
-  the ships and shots that her sensors hold. The command can still answer that the bubble is not secure, that
+- `+helm/approach derelict` and `+helm/dock derelict` are about one ship: the lock when that is a derelict, else the
+  nearest derelict in `contacts`. With an id the commands take the ship that is named. The rows judge only the ships and shots that her sensors hold. The command can still answer that the bubble is not secure, that
   ordnance is in flight, or that another ship has the derelict by clamp or tow, although the row says yes.
+- `+helm/resume` is refused by what is her own alone: an open docking, or a derelict in the collar with no line on it.
+  It never says that an encounter goes on.
 - `+mine/laser` and `+mine/drones` are about the rock that she is matched to, and one drone. They say no when
   nothing is left in it, and yes when one family of its ore is. A line without a family asks for the main one, so it
   can still be refused. Whether the hold has room and the rock has ore is read only in a frame that the server sends

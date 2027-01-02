@@ -1518,3 +1518,45 @@ bubble opens on her"):
 - **A linked pilot across a restart** was not flown here. A boundary that falls after the boot and before the
   gateway has given her connection back would find her not connected and with no record; whether the server's
   order of work allows that gap was not traced.
+
+## The wait after a won encounter, and `+helm/resume` (ruled 2026-12-31)
+
+**The ruling (owner, 2026-12-31).** After a won encounter the ship waits 30 seconds, real time, before the voyage
+goes on, so that `Approach` on a disabled ship is a choice, and the player can skip the wait. Until now the bubble
+closed about a second after the last hostile ship was disabled. The rule of 28 IC days for a wait on a player
+does not hold for this one.
+
+The code is `crates/tacsim/src/space/wreck_wait.rs`. What was decided while building it:
+
+1. **Won** is a fight that is over with a disabled ship in sight of the ship's own sensors, whoever disabled it.
+   Customs that clear her, or an interdictor that lets her go, leave nothing to choose, and she goes on at once.
+2. **It is judged by what her crew can know.** The wait begins when her sensors hold no hostile ship and no
+   ordnance and no customs hail stands. Judged by everything that is there, a wreck in sight with no seconds
+   beside it would have told of a raider in the dark. The price: with one there the seconds run out and the
+   encounter stays open, as it did before. The line to the crew says that the voyage waits, and not that the
+   fight is over. The corvette's rounds in flight are seen by no sensor either, so the wait may begin a few
+   seconds before the last of them lands.
+3. **Thirty seconds that somebody had.** The wait counts seconds and not a deadline: a space tick takes off at most
+   two, a frozen world none, so a restart or a stall in the middle does not eat it. It runs for an empty bridge as
+   well. The 60 s of an approach and of a collar are still a deadline on the wall clock, as `SF.R17` made them.
+4. **It runs once.** A fight that begins again forgets it, and another whole one follows. So does an open docking or
+   a wreck in the collar: when that ends without a tow line, a wait begins anew. That covers each way in which a
+   docking can end without a clamp. A tow line ends the wait as it ends the hold.
+5. **`+helm/resume`** ends the wait, and an approach with its hold, for a station that steers. Its refusals are about
+   her own ship alone: a docking, the collar, or nothing that waits.
+6. **An approach is an order that flies the ship.** It flies to the wreck that was named; it took the nearest,
+   whatever the pilot had typed. The word `derelict` is the lock when that is a wreck, else the nearest one in
+   sight, for approach, docking and both rows alike (it was the first by id). An order of thrust ends the flight,
+   with a line to the bridge, and the hold runs on; the server used to burn that thrust away at each step and say
+   nothing.
+7. **The frame** has `goes_on_in_s`, `hold` and `interdictor`, and `picket` names the corvette with its two bounds.
+   Nothing says that an approach is paused, for what pauses it can be a ship in the dark.
+8. A bubble steps each second while a ship waits or is held, so the helm answers as in a fight, and
+   `@tacsim/time skip` is refused under a player's ship that waits or is held.
+
+**Left as found.** An approach stands still while an operational hostile is in the bubble, seen or not, and
+`+helm/dock` is refused then with the words that the bubble is not secure (`SF.R25`). Both can tell a careful crew
+of somebody in the dark.
+
+**Tests.** `wreck_wait_tests.rs` in one bubble; `crates/tacsim/tests/domain_world/voyage_wreck.rs` at Kirkwood.
+The other stories there order `+helm/resume` (`skip_the_wait`).
