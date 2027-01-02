@@ -772,7 +772,7 @@ The owner can overrule each.
 - **Not from the server:** why a part of a good is held, and out of which store a listing sells. A sale out of the locker sends no hint for `port.trade/locker` before the goods leave, so the client asks by itself after its
   own sales, and one that was typed in another client shows only then.
 - **What a ship takes at all** (`accepts`) counts in the cargo window alone. The Exchange still offers ore to a ship that has no place for it, and the server refuses the sale.
-- **`Pay the rent` and the money** open the older tab with the debts, and the two links to the jobs the older tab `Jobs & crew`: `OpenRent` and `OpenJobsFromCargo` change that in one place each.
+- **The two links to the jobs** open the older tab `Jobs & crew`, until the jobs have their own slice: `OpenJobsFromCargo` changes that in one place. `Pay the rent` and the credits open the debts under `Money` (§17).
 - **With rent that is owed** and three goods in the locker the card scrolls by half a row at 1600 by 900.
 - **Not run against a real server:** a sale out of the locker beside a docked hold, a pilot of an organization, a ship for sale. Nobody pressed it by hand.
 

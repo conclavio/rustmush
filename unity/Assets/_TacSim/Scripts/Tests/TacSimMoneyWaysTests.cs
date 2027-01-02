@@ -64,7 +64,7 @@ namespace TacSim.Tests
             var hud = stage.Hud;
             Assert.AreEqual("PricesTabBody Prices", Does(stage, () => hud.OpenPrices()), "the first time");
             Assert.AreEqual("MoneyTabBody Overview", Does(stage, () => stage.PressNamed("TradeTab_Money")));
-            Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenMoney(TacSimMoneySection.Debts)));
+            Assert.AreEqual("MoneyTabBody Debts", Does(stage, hud.OpenRent));
             hud.CloseTradeTerminal();
             Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenTerminal(TradeTerminalTab.Money)), "the last one of this session");
             Assert.AreEqual("MoneyTabBody Debts", Does(stage, () => hud.OpenMoney(null)));

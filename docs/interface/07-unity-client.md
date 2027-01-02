@@ -430,7 +430,7 @@ A purchase that leaves too little for them says so and is not held back.
 ## The cargo window
 
 Key I, at a port and at sea (`TacSimCargoWindow`). It shows what is aboard and what lies in the player's locker at this port, and moves goods between the two. **It
-sells nothing and says nothing of what a good is worth.** Its foot leads to `In hold` of the Exchange and to the shop with fuel. It fills the right area in a frame that
+sells nothing and says nothing of what a good is worth.** Its foot leads to `In hold` of the Exchange and to the shop with fuel, and the credits in its head to the debts under [`Money`](#money). It fills the right area in a frame that
 other windows can take (`TacSimWindowFrame`), and a run of sales on the Exchange goes on under it.
 
 - **The head** has the ship, its class, where it is and, under way, the time that is left. Four bars show hold, volume, tank and stores. What nobody told is `unknown`
@@ -450,7 +450,7 @@ other windows can take (`TacSimWindowFrame`), and a run of sales on the Exchange
   With fuel or provisions in the locker the second press of `All that fits` says of them that they stay aboard, and only of the goods that they can be sold.
 - **Nothing moves** aboard, on a pad, under way, stopped at no port, in free flight, while the ship is at another port, cleared to sail or for sale, and for a pilot who may fly the ship and not trade from its hold
   (`may_trade_hold`). One line says which it is. Aboard at a berth `Step ashore` stands in the foot.
-- **The locker** (`TacSimLockerCard`) has its two bars, its rent by the hour and its goods. Rent that is owed leads to the debts, and nothing is paid here. Without a locker the card says
+- **The locker** (`TacSimLockerCard`) has its two bars, its rent by the hour and its goods. `Pay the rent` leads to the debts under [`Money`](#money), and nothing is paid here. Without a locker the card says
   what one is for and opens it on one press, on a charter too.
 - **It asks** for `port.jobs/work` and `port.finance/my_listings` only while a part of a good is held or an own ship lies here, and for `port.fleet/hulls` while a ship lies here.
 

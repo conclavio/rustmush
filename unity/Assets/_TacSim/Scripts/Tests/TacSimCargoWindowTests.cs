@@ -561,13 +561,34 @@ namespace TacSim.Tests
             StringAssert.Contains("The locker is empty.", Window(stage).Words);
         });
 
+        /// <summary>Both ways open the debts, also where the trade window lies open behind this one with another tab or another section of the money.</summary>
         [Test]
-        public void RentThatIsOwedLeadsToTheDebts_AndPaysNothing() => With("cargo-rent", stage =>
+        public void RentThatIsOwedAndTheCredits_LeadToTheDebts_AndPayNothing([Values] bool byTheCredits, [Values("closed", "jobs", "accounts")] string behind) => With("cargo-rent", stage =>
         {
             StringAssert.Contains("You owe 32 cr of rent for this locker.", Window(stage).Words);
-            Press(stage, TacSimLockerCard.RentId);
-            Assert.AreEqual((true, TradeTerminalTab.Money), (stage.Hud.Terminal.IsSeen, stage.Hud.ActiveTradeTab));
+            if (behind != "closed")
+            {
+                Window(stage).SetOpen(false);
+                if (behind == "jobs") stage.Hud.OpenTerminal(TradeTerminalTab.Jobs);
+                else stage.Hud.OpenMoney(TacSimMoneySection.Accounts);
+                stage.Pass(ScreenStage.SettleMs);
+                Window(stage).SetOpen(true);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            Frame(stage);
+            Assert.AreEqual((true, false), (Window(stage).Frame.IsSeen, stage.Hud.Terminal.IsSeen));
+            stage.Server.Asked.Clear();
+            if (byTheCredits) Window(stage).Frame.Root.transform.Find(TacSimWindowFrame.CreditsName).GetComponent<Button>().onClick.Invoke();
+            else Press(stage, TacSimLockerCard.RentId);
+            stage.Pass(ScreenStage.SettleMs);
+            Frame(stage);
+            Assert.AreEqual((true, TradeTerminalTab.Money, "Debts"), (stage.Hud.Terminal.IsSeen, stage.Hud.ActiveTradeTab, stage.Hud.Money.OpenSection));
+            if (behind != "accounts") Assert.IsTrue(stage.Server.Asked.Any(ask => ask.StartsWith("port.finance") && ask.Contains("obligations")), "the debts are asked for at once");
             CollectionAssert.IsEmpty(Sent.Where(line => line.StartsWith("+") && !line.StartsWith("+quest")));
+            // The window of the cargo waits behind it.
+            Assert.IsTrue(stage.Hud.TryCloseTopmostModal());
+            Frame(stage);
+            Assert.AreEqual((true, false), (Window(stage).Frame.IsSeen, stage.Hud.Terminal.IsSeen));
         });
 
         [Test]
