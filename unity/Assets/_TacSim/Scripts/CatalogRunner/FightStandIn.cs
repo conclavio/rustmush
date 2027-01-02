@@ -45,6 +45,14 @@ namespace TacSim.Tests
             return made;
         }
 
+        /// <summary>A box in this place instead of the part that is there, for a test of how the places share their room. Before the fight is shown.</summary>
+        internal static FightStandIn InPlaceOf(TacSimHudController hud, TacSimFightPlace where)
+        {
+            var made = new FightStandIn(hud, where);
+            hud.Fight.Put(where, made);
+            return made;
+        }
+
         public void Draw(Rect at)
         {
             (At, Draws) = (at, Draws + 1);
