@@ -591,6 +591,27 @@ namespace TacSim.Tests
             Assert.AreEqual((true, false), (Window(stage).Frame.IsSeen, stage.Hud.Terminal.IsSeen));
         });
 
+        /// <summary>The cargo window stays open behind the debts, so nothing opens it anew: the server's hint about the locker brings it up to date.</summary>
+        [Test]
+        public void AfterTheRentIsPaid_TheWindowBehindOwesNothing() => With("cargo-rent", stage =>
+        {
+            Assert.IsTrue(Reads(stage, TacSimLockerCard.RentId).IsOn);
+            Press(stage, TacSimLockerCard.RentId);
+            stage.Pass(ScreenStage.SettleMs);
+            MoneyStage.Twice(stage, "debt:70:pay", "pays 32 cr", "+debts/pay 70");
+            MoneyStage.Only(stage, "obligations");
+            Trade(stage)["locker"]["arrears_minor"] = JsonNode.FromLong(0);
+            stage.Server.Asked.Clear();
+            MoneyStage.Changed(stage, "obligations", "port.trade/locker");
+            Assert.IsTrue(stage.Server.Asked.Any(ask => ask.StartsWith("port.trade") && ask.Contains("locker")), "the locker is asked for again behind the trade window");
+            Assert.IsTrue(stage.Hud.TryCloseTopmostModal());
+            Frame(stage);
+            Assert.AreEqual((true, false), (Window(stage).Frame.IsSeen, stage.Hud.Terminal.IsSeen));
+            StringAssert.DoesNotContain("of rent for this locker", Window(stage).Words);
+            Assert.IsNull(Window(stage).ButtonOf(TacSimLockerCard.RentId));
+        }, stage => MoneyStage.Only(stage, "obligations", MoneyStage.Like(MoneyStage.Row(stage, "obligations"),
+            @"{""id"":70,""cause"":""locker"",""repeats"":false,""can_pay"":true,""in_debts"":true,""amount_minor"":3200,""amount_text"":""32.00cr""}")));
+
         [Test]
         public void ThreeGoodsOfTheLockerStandWithoutAScroll() => With("cargo-own", stage =>
         {
