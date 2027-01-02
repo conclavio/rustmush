@@ -381,7 +381,7 @@ namespace TacSim.Tests
             const string line = "+market/buy #65=1 go max=4000";
             stage.Hud.SolarMap.SetOpen(true);
             stage.Hud.SolarMap.Desk.Press(new TacSimAct { Id = "chart:supplies", Label = "Top up", Command = line });
-            Assert.IsTrue(stage.Hud.Trade.AreSuppliesOut(line));
+            Assert.IsTrue(stage.Hud.Trade.IsSent(line));
         }
     }
 }

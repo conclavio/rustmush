@@ -44,7 +44,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab)))
                 {
-                    string page = TacSimEconomyPanels.HelpPageFor(tab);
+                    string page = TacSimTerminalHelp.PageFor(tab);
                     Assert.IsTrue(File.Exists(Path.Combine(HelpFolder(), page + ".md")), page);
 
                     hud.SwitchTradeTerminalTab(tab, autoQuery: false);
@@ -84,7 +84,6 @@ namespace TacSim.Tests
                 coord.Hud.ShowLoginOverlay(false);
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 var hud = coord.Hud.gameObject;
-                var panels = coord.Hud.EconomyPanels;
                 string asked = null;
                 coord.OnCommandDispatched += cmd => asked = cmd;
                 foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab)))
@@ -92,7 +91,7 @@ namespace TacSim.Tests
                     coord.Hud.SwitchTradeTerminalTab(tab, autoQuery: false);
                     Assert.IsFalse(FindPart(hud, "TradeHelpView").activeSelf, $"{tab}: another tab closes the page");
                     if (tab == TradeTerminalTab.Jobs)
-                        BookFeed.Give(panels, tab, ("board", BookFeed.List(JobRows.Haul("metals", 3_000, 1_200))));
+                        coord.Hud.OpenJobs(TacSimJobsSection.Post);
                     if (tab == TradeTerminalTab.Industry)
                         coord.Hud.OpenWorks(TacSimWorksSection.Munitions);
 
@@ -117,8 +116,8 @@ namespace TacSim.Tests
 
                     if (tab == TradeTerminalTab.Jobs)
                     {
-                        StringAssert.Contains("Haul 19", panels.JobsTextForTests, "the job card stays");
-                        StringAssert.DoesNotContain(title, FindPart(hud, "JobsViewport").GetComponentInChildren<Text>().text);
+                        Assert.IsFalse(coord.Hud.Jobs.Body.gameObject.activeSelf);
+                        Assert.AreEqual("Post", coord.Hud.Jobs.OpenSection, "the section stays");
                     }
                     if (tab == TradeTerminalTab.Industry)
                     {

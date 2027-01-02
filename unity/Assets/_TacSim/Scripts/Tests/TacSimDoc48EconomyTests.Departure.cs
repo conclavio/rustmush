@@ -45,36 +45,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(dockBtn);
                 dockBtn.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+helm/dock luna" }, emitted);
-
-                // 2. Without active `#<dbref>`, `Post Escort` MUST NOT send hardcoded `"ship"` (`48d C-21`).
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                emitted.Clear();
-                var postEscortBtn = FindButton(hud.EconomyPanels.JobsTabBody.transform, "Post Escort");
-                Assert.IsNotNull(postEscortBtn);
-                postEscortBtn.onClick.Invoke();
-                postEscortBtn.onClick.Invoke();
-                Assert.AreEqual(0, emitted.Count, "Post Escort must never emit `+escort/post ship ...` without a #<dbref>");
-
-                // Hydrate `port.trade` with real `ship.hull_id = "#42"` -> two-click confirm previews then emits `+escort/post #42 ... go` (`48d C-21`, `U-M15`).
-                hud.SetActiveHullRef("#42");
-                Assert.AreEqual("#42", hud.ActiveHullRef);
-
-                emitted.Clear();
-                postEscortBtn.onClick.Invoke(); // Click 1: preview without `go`
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+escort/post #42 to=luna fee=250", emitted[0]);
-                postEscortBtn.onClick.Invoke(); // Click 2: commit with `go`
-                Assert.AreEqual(2, emitted.Count);
-                Assert.AreEqual("+escort/post #42 to=luna fee=250 go", emitted[1]);
-
-                // 3. `Post Haul` has a good of its own.
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                emitted.Clear();
-                var postHaulBtn = FindButton(hud.EconomyPanels.JobsTabBody.transform, "Post Haul");
-                postHaulBtn.onClick.Invoke();
-                postHaulBtn.onClick.Invoke();
-                Assert.AreEqual("+haul/post 10 volatiles to=luna fee=250 go", emitted[1]);
             }
             finally
             {

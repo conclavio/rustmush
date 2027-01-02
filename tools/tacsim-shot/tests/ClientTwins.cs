@@ -143,6 +143,7 @@ namespace TacSim.UI
         public TacSimWorksTab? Works { get; set; }
         public TacSimDeskTab? Money { get; set; }
         public TacSimDeskTab? Prices { get; set; }
+        public TacSimDeskTab? Jobs { get; set; }
         public TacSimOpsDirectory? OpsDirectory { get; set; }
         public int Stage { get; set; }
         public TacSimDisplayOptions? DisplayOptions { get; set; }

@@ -53,7 +53,7 @@ namespace TacSim.UI
             column.childForceExpandWidth = true;
             column.childForceExpandHeight = false;
             var content = column.GetComponent<RectTransform>();
-            TacSimEconomyPanels.MakeScrolling(viewport, content);
+            TacSimScroll.MakeScrolling(viewport, content);
             return content;
         }
 
@@ -138,7 +138,7 @@ namespace TacSim.UI
         private Text AddBlock()
         {
             var block = _newText(_content);
-            TacSimEconomyPanels.LetGrow(block);
+            TacSimScroll.LetGrow(block);
             _blocks.Add(block);
             return block;
         }

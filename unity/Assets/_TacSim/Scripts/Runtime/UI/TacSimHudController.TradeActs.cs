@@ -19,9 +19,6 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>Until the board has been read again, a purchase is on its way, and its button says so.</summary>
-        internal const string SentLabel = "SENT";
-
         private bool IsTradeOut(string sends) => _boundTradeState != null && _boundTradeState.IsTradeOut(sends);
 
         /// <summary>Call it after the command, which asks for the board again.</summary>

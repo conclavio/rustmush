@@ -147,7 +147,7 @@ namespace TacSim.UI
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = TacSimEconomyPanels.ScrollSpeed;
+            scroll.scrollSensitivity = TacSimScroll.Speed;
             return scroll;
         }
 

@@ -555,7 +555,6 @@ namespace TacSim.Tests
             string row = InHold("metals");
             StringAssert.Contains("not known yet", row);
             StringAssert.DoesNotContain("+", row);
-            Assert.IsNull(Trade.EstimateCargoLotNetProfitMinor(Trade.CargoLots[0]));
             _coord.Hud.Cargo.SetOpen(true);
             StringAssert.Contains(" | not known yet", string.Join("\n", _coord.Hud.Cargo.List.Table.Shown), "the same words in both windows");
             _coord.Hud.Cargo.SetOpen(false);

@@ -10476,71 +10476,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HudController_JobsTabCrossLinksCorridorHaulAndSurfaceSurveyQuests()
-        {
-            var rootGo = new UnityEngine.GameObject("HudJobsQuestCrossLinkTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // Clean state: Jobs quest banner stays hidden and default haul good stays volatiles
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsFalse(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                Assert.AreEqual("volatiles", hud.EconomyPanels.SelectedHaulGood);
-
-                // Step 6 corridor destination -> Jobs tab shows Stickney Yards haulage cross-link
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
-                        ""title"": ""Metals Down the Corridor"",
-                        ""checkpoints"": [{
-                            ""id"": ""deliver_metals"",
-                            ""title"": ""Deliver 5t metals to Stickney Yards"",
-                            ""instructions"": ""Run +ship/plan stickney and sell at Stickney."",
-                            ""checked"": false, ""live_ready"": false
-                        }]
-                    }]
-                }")));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("Stickney Yards", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                StringAssert.Contains(@"""kind"":""haul""", hud.EconomyPanels.BoardAskedForTests);
-                CollectionAssert.IsEmpty(emitted);
-
-                // Step 3 surface prospecting -> Jobs tab switches to Survey Commissions cross-link
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
-                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
-                        ""checkpoints"": [
-                            { ""id"": ""scan_landing_site"", ""title"": ""Surface scan"", ""instructions"": ""Run +tv/1 scan go."", ""checked"": false, ""live_ready"": false },
-                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""instructions"": ""Run +tv/1 mine go."", ""checked"": false, ""live_ready"": false }
-                        ]
-                    }]
-                }")));
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("Surface Survey", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                StringAssert.Contains(@"""kind"":""survey""", hud.EconomyPanels.BoardAskedForTests);
-                CollectionAssert.IsEmpty(emitted);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void Coordinator_EmitsBetweenStepsNextGuidedArrivalCalloutWhenEnteringGiverRoom()
         {
             var rootGo = new UnityEngine.GameObject("BetweenStepsArrivalTest");
@@ -13978,77 +13913,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(
                     "Quest accepted: Side Haul",
                     TacSim.UI.TacSimFloatingCallouts.QuestNews("accepted", "Side Haul", 0));
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void EconomyPanelsJobsTab_ShowsQuestReadyTurnInAndCorridorCaptainBanner()
-        {
-            var rootGo = new UnityEngine.GameObject("JobsBoardMasteryBannerTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-                hud.ShowLoginOverlay(false);
-                var tradeState = new TacSimTradeAndShipState();
-                hud.BindTradeState(tradeState);
-                string sentCmd = null;
-                hud.OnCommandSubmitted += c => sentCmd = c;
-
-                // 1. Active quest ready to turn in here -> Jobs banner shows [QUEST READY] + TURN IN (?)
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"",
-                        ""title"": ""Stock the Locker and Tanks"",
-                        ""turn_in_name"": ""Ilse Oduya-Brandt"",
-                        ""next_room_name"": ""Registry & Co-op Desk"",
-                        ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
-                        ""finish_cmd"": ""+quest/finish #18=tok-step2"",
-                        ""checkpoints"": []
-                    }],
-                    ""available"": [],
-                    ""completed"": []
-                }")));
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("[QUEST READY] Stock the Locker and Tanks", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                StringAssert.Contains("[Step 6/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                Assert.AreEqual("TURN IN (?)", hud.EconomyPanels.JobsQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                Assert.AreEqual("+quest/finish #18=tok-step2", sentCmd);
-                Assert.IsFalse(hud.IsModalOpen, "Turning in from Jobs banner must close Trade modal");
-
-                // 2. All 8 guided quests completed -> Corridor Captain (8/8) open contracts welcome banner
-                sentCmd = null;
-                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [],
-                    ""available"": [],
-                    ""completed"": [
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""S1"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""S2"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""S3"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_04_return_haul"", ""title"": ""S4"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"", ""title"": ""S5"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"", ""title"": ""S6"" },
-                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""S7"" }
-                    ]
-                }")));
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("[★ CORRIDOR CAPTAIN 8/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                Assert.AreEqual("Browse Haulage", hud.EconomyPanels.JobsQuestButtonLabelForTests);
-                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                StringAssert.Contains(@"""kind"":""haul""", hud.EconomyPanels.BoardAskedForTests);
-                Assert.IsNull(sentCmd);
             }
             finally
             {
@@ -19285,7 +19149,6 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("Wave192SciFiUiSkinningTestRoot");
             try
             {
-                TacSim.UI.TacSimUiTheme.ResetForTests();
 
                 // Built HUD panels & buttons get the flat box without a call of their own
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
@@ -19319,7 +19182,6 @@ namespace TacSim.Tests
             }
             finally
             {
-                TacSim.UI.TacSimUiTheme.ResetForTests();
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }

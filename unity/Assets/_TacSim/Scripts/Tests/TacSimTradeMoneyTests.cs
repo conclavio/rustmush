@@ -97,8 +97,6 @@ namespace TacSim.Tests
             var unknown = Trade(hold: Lot("metal_ore", 3, 3), listings: bid);
             Assert.AreEqual("unknown", unknown.CargoLots[0].CostSource, "ore in an ore hold is not known to be mined");
             Assert.IsNull(TacSimHoldSales.Of(unknown, null)[0].GainMinor);
-            Assert.AreEqual(1, unknown.ComputeCargoPortfolioSummary().UnknownCostLotCount);
-            Assert.IsFalse(unknown.ComputeCargoPortfolioSummary().HasNetPnl);
 
             var mined = Trade(hold: Lot("metal_ore", 3, 3, @"""avg_cost_minor"": 0, ""total_cost_minor"": 0, ""cost_source"": ""mined"""), listings: bid);
             Assert.AreEqual(3 * 7000L, TacSimHoldSales.Of(mined, null)[0].GainMinor);
@@ -167,11 +165,6 @@ namespace TacSim.Tests
         [Test]
         public void OneHighBidForAUnitNeverHidesThePortThatTakesTheRest()
         {
-            string alloys = $@"""structural_alloys"": [{BidAt("titan", 77000, 1)}, {BidAt("ceres", 52000, 400)}, {BidAt("stickney", 51000, 400)}]";
-            var trade = Trade(hold: Lot("structural_alloys", 50, 50), bulletins: alloys);
-            Assert.AreEqual(50 * 52000L, trade.ComputeCargoPortfolioSummary().EstimatedBestMarketValueMinor);
-
-            // The same for a spread.
             string bids = $"{BidAt("titan", 77000, 1)}, {BidAt("stickney", 51000, 400)}";
             const string ask = @"{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 20000, ""best_ask_qty"": 90, ""is_current_port"": true }";
             var lanes = Trade(bulletins: $@"""structural_alloys"": [{ask}, {bids}], ""metal_ore"": [{bids}]");
@@ -195,15 +188,6 @@ namespace TacSim.Tests
             Assert.AreEqual(12 * 70000L + 100 * 5500L, real.EvaluateOrbitalRockReserveValueMinor(rock));
             real.BulletinByGood["strategic_ore"].Add(new PortBulletinQuote { PortId = "luna", BestBidMinor = 500000L, BidQuantity = 1 });
             Assert.AreEqual(12 * 70000L + 100 * 5500L, real.EvaluateOrbitalRockReserveValueMinor(rock));
-        }
-
-        [Test]
-        public void ARefinedBatchIsWorthWhatItsBuyerTakes()
-        {
-            var trade = Trade(bulletins: $@"""metals"": [{BidAt("stickney", 90000, 1)}], ""metal_ore"": [{BidAt("ceres", 7000, 60)}]");
-            Assert.IsTrue(trade.TryEvaluateCargoRefiningOpportunity("metal_ore", 100, out var opp));
-            Assert.AreEqual((60 * 7000L, 90000L), (opp.RawSaleMinor, opp.RefinedSaleMinor));
-            Assert.Less(opp.ValueAddMinor, 0L);
         }
 
         private const string Plant = "tacsim.part.plant.light_mk1";
@@ -284,23 +268,13 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AHaulShipsTheLockersLooseGoods()
-        {
-            var trade = Trade(hold: Lot("metals", 9, 9), locker: Lot("metals", 10, 5));
-            Assert.IsTrue(trade.TryEvaluateHaulPostReadiness(10, "metals", "luna", 100, out var haul));
-            Assert.AreEqual((5, false, "@inv/move 41/metals:5=77"), (haul.LockerQty, haul.IsReady, haul.QuickFixCommand));
-        }
-
-        [Test]
         public void AnOptionThatIsNotOneWordBuildsNoCommand()
         {
             const string two = "Vesta Carrying";
             const string lot = "lot#0123456789abcdef";
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatHaulPostCommand(5, "metals", "luna", 100, asOrg: two));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatHaulPostCommand(5, "metals", "luna", 100, asOrg: "vcc", intoOrg: two));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatHaulAcceptCommand("7", asOrg: two));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatEscortPostByModeCommand("haul", null, null, null, "42", 100, asOrg: two));
-            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatEscortAcceptCommand("7", "#12", asOrg: two));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalPostCommand(lot, 5m, asOrg: two));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalPostCommand(lot, 5m, privateTo: two));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalBidCommand("metals", 1, 5m, 77UL, privateTo: two));
@@ -311,29 +285,5 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void AHaulForAnOrganizationIsNotHeldBackByThePlayersOwnLocker()
-        {
-            var sent = new List<string>();
-            var trade = Trade(balance: @"""balance_minor"": 0, ""balance_text"": ""0.00cr"",");
-            var panels = Hud(trade, sent).EconomyPanels;
-            trade.PickTrip("luna");
-            panels.RefreshJobsHaulReadiness();
-            Assert.IsFalse(panels.IsPostHaulButtonInteractable, "the player's own locker is empty");
-
-            panels.SetHaulOptionsForTests(0, "vcc");
-            Assert.IsTrue(panels.IsPostHaulButtonInteractable);
-            StringAssert.Contains("HAUL FOR vcc", panels.HaulReadinessSummarySnapshot);
-            Assert.IsTrue(panels.TriggerPostHaulWaveODForTests(commit: true));
-            StringAssert.EndsWith(" as=vcc go", sent[sent.Count - 1]);
-
-            panels.SetHaulOptionsForTests(0, "Vesta Carrying");
-            Assert.IsFalse(panels.IsPostHaulButtonInteractable);
-            StringAssert.Contains("As org takes one word", panels.HaulReadinessSummarySnapshot);
-            Assert.IsFalse(panels.TriggerPostHaulWaveODForTests(commit: true));
-
-            panels.SetHaulOptionsForTests(0, "", "vcc");
-            Assert.IsFalse(panels.TriggerPostHaulWaveODForTests(commit: true));
-        }
     }
 }

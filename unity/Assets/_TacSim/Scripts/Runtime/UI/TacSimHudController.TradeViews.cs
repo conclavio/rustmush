@@ -104,6 +104,7 @@ namespace TacSim.UI
             else if (ActiveTradeTab == TradeTerminalTab.Industry) Works.Follow();
             else if (ActiveTradeTab == TradeTerminalTab.Money) Money.Follow();
             else if (ActiveTradeTab == TradeTerminalTab.Prices) Prices.Follow();
+            else if (ActiveTradeTab == TradeTerminalTab.Jobs) Jobs.Follow();
         }
     }
 }

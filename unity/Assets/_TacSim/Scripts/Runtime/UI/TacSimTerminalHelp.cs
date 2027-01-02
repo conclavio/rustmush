@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using TacSim.Net;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,6 +15,9 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimTerminalHelp
     {
+        // Review B-158 / B-175: Only strip actual Unity rich-text tags — never delete server command placeholders like `<hull>` or `<qty>`.
+        private static readonly Regex Tags = new Regex(@"</?(?:color(?:=[^>]*)?|b|i|size(?:=[^>]*)?|material(?:=[^>]*)?|quad(?:\s+[^>]*)?)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         internal const string Name = "TradeHelpView", CloseName = "TradeHelpClose", AgainName = "TradeHelpAgain", ContentName = "TradeHelpContent", SaysName = "TradeHelpSays";
         internal const string Loading = "Loading...", NoAnswer = "No answer from the game.";
         internal const float AnswerSeconds = PortFeedStore.AnswerMs / 1000f;
@@ -24,6 +28,30 @@ namespace TacSim.UI
         /// <summary>A line of the page is no wider than this on a wide screen, where nobody would find the start of the next one.</summary>
         internal const float Widest = 860f;
         private const float Side = 16f, HeadHeight = 48f, Air = 14f, Between = 18f;
+
+        /// <summary>
+        /// The page in `docs/help` that holds the rules of a trade tab. Rules text is written once, there
+        /// (Q-53-3). The web's twin is `tradeHelp.ts`.
+        /// </summary>
+        internal static string PageFor(TradeTerminalTab tab) => tab switch
+        {
+            TradeTerminalTab.Prices => "exchange",
+            TradeTerminalTab.Jobs => "exchange",
+            TradeTerminalTab.Money => "exchange",
+            TradeTerminalTab.Industry => "works",
+            TradeTerminalTab.Sailing => "orders",
+            _ => "trade",
+        };
+
+        internal static string StripRichTags(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return string.Empty;
+            string stripped = Tags.Replace(line, string.Empty);
+            // Restore angle-bracket server placeholders escaped by `MushProtocol.EscapeUnityRichText` (`‹hull›` -> `<hull>`).
+            if (stripped.IndexOf('‹') >= 0 || stripped.IndexOf('›') >= 0)
+                stripped = stripped.Replace('‹', '<').Replace('›', '>');
+            return stripped;
+        }
 
         private enum Is { Closed, Waiting, Unanswered, Page }
 

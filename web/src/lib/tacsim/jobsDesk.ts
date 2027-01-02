@@ -1,7 +1,8 @@
 // Jobs, crew, passengers and salvage (doc 53 unit CL.37): what `port.jobs`, `passengers` of `port.fleet`, and `salvage`
 // and `used_hulls` of `port.operations` say, and what the player may do there, as `docs/interface/08-panel-feeds.md`
-// describes it. The twins are Unity's `TacSimJobsDesk` and `jobs.rs` of the terminal. All three make the same rows with
-// the same words, and `fixtures/jobs_desk_words.json` holds them to that. The rules are those of `bayDesk.ts`.
+// describes it. The twin is `jobs.rs` of the terminal. Both make the same rows with the same words, and
+// `fixtures/jobs_desk_words.json` holds them to that. Unity's tab has pages and words of its own. The rules are those of
+// `bayDesk.ts`.
 
 import { gateButton, type FeedParams, type GateButton } from "../stores/portFeeds.svelte";
 import { act, type BayAct, type BayGroup, type BayLine, deed, icTime, line, price, priced } from "./bayDesk";

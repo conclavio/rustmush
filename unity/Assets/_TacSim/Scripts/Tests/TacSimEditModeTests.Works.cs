@@ -13,6 +13,14 @@ namespace TacSim.Tests
     public sealed partial class TacSimEditModeTests
     {
         /// <summary>What the band of the quest says over the open section of the works, with its button. Empty without one.</summary>
+        /// <summary>The words of the band over the jobs, which are those of the other tabs.</summary>
+        private static string JobsBand(TacSim.UI.TacSimHudController hud)
+        {
+            hud.ShowLoginOverlay(false);
+            hud.Jobs.Draw();
+            return hud.Jobs.Host.Band.Words;
+        }
+
         private static string WorksBand(TacSim.UI.TacSimHudController hud)
         {
             hud.ShowLoginOverlay(false);
@@ -32,7 +40,7 @@ namespace TacSim.Tests
         [Test]
         public void TheWorksShowTheRefitOfTheTour()
         {
-            var rootGo = new UnityEngine.GameObject("EconomyPanelsQuestGuidanceRoot");
+            var rootGo = new UnityEngine.GameObject("WorksQuestGuidanceRoot");
             try
             {
                 var trade = new TacSimTradeAndShipState();
@@ -110,7 +118,7 @@ namespace TacSim.Tests
                 var tradeState = new TacSimTradeAndShipState();
                 hud.BindTradeState(tradeState);
 
-                // Step 6: the Exchange and the sailing plan say what is next, and the banner of Jobs & Crew shows [Step 7/8]
+                // Step 6: the Exchange and the sailing plan say what is next, and so does Jobs & crew
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -141,8 +149,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
                 StringAssert.Contains("buy 5 t of metal concentrate", hud.SailingQuestBannerText);
 
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("[Step 7/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                hud.OpenJobs();
+                StringAssert.Contains("buy 5 t of metal concentrate", JobsBand(hud));
 
                 // Step 2: Works & Shipyard refit banner shows [Step 2/8]
                 hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
@@ -333,18 +341,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
                 Assert.IsTrue(hud.IsTradePanelOpen, "the band says how long the rig is at work");
 
-                // The Jobs tab and the works also suppress premature [QUEST READY] with crimson [RECOVER RIG FIRST]
-                sentCmd = null;
+                // The jobs and the works say the same.
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                StringAssert.DoesNotContain("[QUEST READY]", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                Assert.AreEqual("RECOVER RIG", hud.EconomyPanels.JobsQuestButtonLabelForTests);
-                Assert.Greater(hud.EconomyPanels.JobsQuestBannerColorSnapshot.r, 0.28f);
-                Assert.Less(hud.EconomyPanels.JobsQuestBannerColorSnapshot.g, 0.16f);
-                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
-                Assert.AreEqual("+tv/1 recover go", sentCmd);
+                StringAssert.Contains("the carbon ore is still with the rig", JobsBand(hud));
+                StringAssert.DoesNotContain("ready to turn in", JobsBand(hud));
 
                 sentCmd = null;
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
@@ -452,10 +453,10 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible, "one act at a time, and the tracked quest goes first");
                 Assert.IsFalse(hud.TriggerExchangeQuestTurnIn());
 
-                // 3. The Jobs tab surfaces the secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
+                // 3. The jobs and the works speak of the tracked quest alone, as the Exchange does.
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
-                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.JobsQuestBannerTextForTests);
-                StringAssert.DoesNotContain("[Step 7/8]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                StringAssert.Contains("buy 5 t of metal concentrate", JobsBand(hud));
+                StringAssert.DoesNotContain("Assay Receipt Delivery", JobsBand(hud));
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
                 StringAssert.Contains("buy 5 t of metal concentrate", WorksBand(hud), "the works speaks of the tracked quest alone, as the Exchange does");
                 StringAssert.DoesNotContain("Assay Receipt Delivery", WorksBand(hud));
@@ -522,13 +523,12 @@ namespace TacSim.Tests
                     "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
                     "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
                 };
-                // An order that is paid, a debt and a listing are rows of the feed alone.
-                int Rows() => hud.Terminal.Root.GetComponentsInChildren<TacSim.UI.TacSimKitTouch>(true).Count(touch => touch.On?.Id is { } id && new[] { "order:", "orders:", "debt:", "yours:" }.Any(id.StartsWith));
+                // An order that is paid, a debt, a listing, a job and a hire are rows of the feed alone.
+                int Rows() => hud.Terminal.Root.GetComponentsInChildren<TacSim.UI.TacSimKitTouch>(true).Count(touch => touch.On?.Id is { } id && new[] { "order:", "orders:", "debt:", "yours:", "job:", "crew:", "fare:", "hull:" }.Any(id.StartsWith));
                 void AssertNoButton(string surface)
                 {
-                    Assert.IsEmpty(hud.EconomyPanels.JobsTextForTests, $"{surface} made a job card");
                     Assert.IsEmpty(hud.ChatOffersForTests, $"{surface} made an offer");
-                    Assert.AreEqual(0, Rows(), $"{surface} made a row of a book");
+                    Assert.AreEqual(0, Rows(), $"{surface} made a row of a book, a job or a hire");
                 }
                 // A line as the server sends it when another player wrote `words`.
                 void Wrote(string before, string words, string after = "")

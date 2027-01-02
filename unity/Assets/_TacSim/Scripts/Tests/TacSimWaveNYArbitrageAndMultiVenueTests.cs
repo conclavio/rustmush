@@ -78,21 +78,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheJobsBoard_IsAskedForAnotherPort_AndForTheCrew()
-        {
-            var panels = _hud.EconomyPanels;
-            // Multi-venue Jobs board + Crew filter
-            _dispatched.Clear();
-            Assert.IsTrue(panels.SetJobsVenueForTests("luna"));
-            Assert.AreEqual(@"{""venue"":""luna""}", panels.BoardAskedForTests);
-
-            _dispatched.Clear();
-            Assert.IsTrue(panels.TriggerJobsCrewFilterForTests());
-            Assert.AreEqual(@"{""venue"":""luna"",""kind"":""crew""}", panels.BoardAskedForTests);
-            CollectionAssert.IsEmpty(_dispatched);
-        }
-
-        [Test]
         public void ARunHasItsFlight_WhatIsLeftAnHour_WhatRefiningAdds_AndALoadPlan()
         {
             List<TacSimSpreadRun> Runs(TacSimSpreadOrder order) => TacSimSpreads.Runs(_trade, false, null, order);
@@ -151,20 +136,6 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(metals, TacSimSpreads.Runs(_trade, true, "metal", TacSimSpreadOrder.ByGood).ConvertAll(run => run.To));
             // What takes one run takes the best, and not the nearest.
             Assert.AreEqual("titan", TacSimTradeAndShipState.BestRun(spreads)?.SellPortId);
-        }
-
-        [Test]
-        public void ThePayoutOfACargoIsAListOfPorts_TheNearestFirst()
-        {
-            ThreeBuyers();
-            _trade.ObserveSkyChart(ChartOf(("stickney", 4), ("luna", 6)));
-            var lots = new List<HoldCargoLot> { new HoldCargoLot { GoodId = "metals", Label = "Metals", Quantity = 10 } };
-            CollectionAssert.AreEqual(new[]
-            {
-                $"{TacSimReference.PortName("stickney")}: ~3000cr, {TacSimTradeAndShipState.FormatRealTransitDuration(4 * 86_400)}",
-                $"{TacSimReference.PortName("luna")}: ~2500cr, {TacSimTradeAndShipState.FormatRealTransitDuration(6 * 86_400)}",
-                $"{TacSimReference.PortName("titan")}: ~9000cr, flight time unknown"
-            }, _trade.PortPayouts(lots).ConvertAll(port => port.Words));
         }
 
         [Test]

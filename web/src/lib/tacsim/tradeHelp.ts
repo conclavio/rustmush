@@ -1,7 +1,7 @@
 /**
  * The help page that holds the rules of each trade tab. Rules text is written once, in `docs/help`
  * (Q-53-3), and the tab's Help button asks the server for its page. Unity's twin is
- * `TacSimEconomyPanels.HelpPageFor`.
+ * `TacSimTerminalHelp.PageFor`.
  */
 export const TRADE_HELP_PAGES = {
   book: "trade",

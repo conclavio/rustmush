@@ -103,6 +103,8 @@ namespace TacSim.Tests
                 // Character selection in ShowCharacterPicker resets prior state BEFORE OnCharacterSelected runs,
                 // so a [CONNECTED] banner appended during selection is preserved.
                 hud.AppendLogLine("Stale previous character line");
+                hud.SetActiveHullRef("ship");
+                Assert.IsNull(hud.ActiveHullRef, "a command takes a hull by its number alone");
                 hud.SetActiveHullRef("#99");
                 var authSession = new MushAuthSession
                 {

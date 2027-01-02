@@ -1,5 +1,5 @@
 // The words of the jobs, the crew, the passengers and the salvage (doc 53 unit CL.37). `jobs_desk_words.json` is read by
-// the tests of all three clients: the same answer makes the same lines, the same acts and the same reasons in each.
+// the tests of the web and the terminal: the same answer makes the same lines, the same acts and the same reasons in both.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
